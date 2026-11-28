@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Assistant sidebar scrolling</title>
+<style>
+  * { box-sizing: border-box; }
+  body { --size-4-2: 8px; --size-4-3: 12px; --size-4-8: 32px; --safe-area-inset-bottom: 0px; }
+  /* Desktop host rules for a leaf's content and a docked sidebar. */
+  .workspace-leaf-content .view-content {
+    padding: var(--size-4-3) var(--size-4-3) var(--size-4-8);
+    padding-bottom: max(var(--safe-area-inset-bottom), var(--size-4-8));
+    overflow: auto;
+  }
+  .workspace-split.mod-right-split .view-content { height: 100%; overflow: auto; }
+  .workspace-leaf-content { width: 280px; height: 180px; }
+</style>
+<link rel="stylesheet" href="../../styles.css">
+<div class="workspace-split mod-right-split">
+  <div class="workspace-leaf-content" data-type="docwen-proofread-view">
+    <div class="view-content docwen-proofread-root">
+      <div class="docwen-assistant-tabs" role="tablist"><button>Proofreading</button><button>Actions</button></div>
+      <div class="docwen-assistant-panel"><div style="flex: 0 0 600px">Long report</div></div>
+    </div>
+  </div>
+  <div class="workspace-leaf-content" data-type="other"><div class="view-content"></div></div>
+</div>
+<pre id="report"></pre>
+<script>
+  const root = document.querySelector(".docwen-proofread-root");
+  const panel = root.querySelector(".docwen-assistant-panel");
+  const other = document.querySelector('[data-type="other"] .view-content');
+  const failures = [];
+  for (const dir of ["ltr", "rtl"]) {
+    root.dir = dir;
+    const style = getComputedStyle(root);
+    const tabTop = root.firstElementChild.getBoundingClientRect().top;
+    panel.scrollTop = 80;
+    if (style.padding !== "0px" || style.overflowY !== "hidden" || panel.scrollTop <= 0 || root.scrollTop !== 0
+        || root.firstElementChild.clientWidth !== root.clientWidth
+        || root.firstElementChild.getBoundingClientRect().top !== tabTop
+        || getComputedStyle(other).paddingBottom !== "32px" || getComputedStyle(other).overflowY !== "auto") {
+      failures.push({ dir, padding: style.padding, overflow: style.overflowY, panelScroll: panel.scrollTop });
+    }
+    panel.scrollTop = 0;
+  }
+  document.getElementById("report").textContent = JSON.stringify(failures);
+  document.documentElement.dataset.result = failures.length ? "failed" : "passed";
+</script>
+</html>

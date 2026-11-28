@@ -336,7 +336,7 @@
   color: var(--text-muted);
 }
 
-.docwen-proofread-root {
+.workspace-leaf-content[data-type="docwen-proofread-view"] > .view-content.docwen-proofread-root {
   display: flex;
   flex-direction: column;
   height: 100%;
