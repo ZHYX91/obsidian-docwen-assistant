@@ -6,6 +6,31 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class TFile {} }));
 
 describe("VaultReadSnapshot", () => {
+  it.each(["unchanged", "text", "mode"])("publishes the displayed Reading view only while its %s state is current", async (change) => {
+    const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
+    const file = { path: "Reading.md", extension: "md" };
+    let mode = "preview";
+    let shown = "# Current note\n";
+    const editor = { getValue: vi.fn(() => "# Previously cached\n") };
+    const leaf = { view: { file, editor, getViewData: () => shown, getMode: () => mode } };
+    const app = { workspace: { getLeavesOfType: () => [leaf] }, vault: { getFileByPath: () => file } };
+    const commit = vi.fn();
+    const operation = new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async snapshot => {
+      expect(await readFile(snapshot.inputPath, "utf8")).toBe(shown);
+      if (change === "text") shown = "# External update\n";
+      if (change === "mode") mode = "source";
+      return snapshot.publish(commit);
+    });
+    if (change === "unchanged") {
+      await operation;
+      expect(commit).toHaveBeenCalledOnce();
+    } else {
+      await expect(operation).rejects.toMatchObject({ code: change === "text" ? "vault_content_conflict" : "vault_target_changed" });
+      expect(commit).not.toHaveBeenCalled();
+    }
+    expect(editor.getValue).not.toHaveBeenCalled();
+  });
+
   it("retains strict UTF-8 validation when a conversion requests Markdown resources", async () => {
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
     const file = { path: "note.md", extension: "md" };

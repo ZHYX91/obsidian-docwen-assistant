@@ -68,6 +68,8 @@ Export captures the chosen parent directory identity before conversion and probe
 
 Proofreading only reads a report. Numbering is generated in an isolated file, and `VaultWriteTransaction` compares the original snapshot with the uniquely path-matched Markdown leaf, view, and editor state, including the original TFile object, unchanged path, current Vault registration and view.file identity. It commits once through the Editor or Vault API only when all still match. A second matching view, an open/closed transition, plugin unload, view closure, or a conflict cancels or refuses the write.
 
+Export and proofreading capture the active Markdown mode’s text. In Reading view the source editor can still contain older text, so the snapshot reads the Markdown view data and verifies its mode and content before publication. Heading numbering switches the same leaf to editing mode and checks that the source text and file identity survived the transition before starting the transformation.
+
 Once the editor buffer or Vault API confirms the expected content, save scheduling or subsequent identity changes produce warnings. If the host accepts content but does not confirm the write, the result is explicitly unconfirmed and is never retried automatically. This does not claim that an editor buffer has already been persisted to disk.
 
 ## Lifecycle and resources
