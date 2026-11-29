@@ -73,6 +73,38 @@ describe("export directory snapshot", () => {
     expect(commit).toHaveBeenCalledOnce();
   });
 
+  it.each(["flat", "directory"])("keeps a %s editor opened during final preparation unpublished", async (shape) => {
+    const f = await fixture();
+    const snapshot = await f.capture();
+    const root = shape === "flat" ? path.join(f.parent, "report.docx") : f.output;
+    if (shape === "flat") f.leaf.view.file.absolutePath = root;
+    const publish = vi.fn();
+    const commit = async (guard?: () => void) => {
+      await Promise.resolve();
+      f.leaves.push(f.leaf);
+      guard?.();
+      publish();
+    };
+    await expect(snapshot.publish(root, commit)).rejects.toMatchObject({ code: "vault_content_conflict" });
+    expect(publish).not.toHaveBeenCalled();
+    expect(f.leaf.view.editor.getValue()).toBe("unsaved");
+  });
+
+  it("rechecks the captured source while permitting an unrelated late editor", async () => {
+    const f = await fixture();
+    const snapshot = await f.capture();
+    const sourceGuard = vi.fn();
+    const result = await snapshot.publish(f.output, async (guard) => {
+      await Promise.resolve();
+      f.leaf.view.file.absolutePath = path.join(f.parent, "another.md");
+      f.leaves.push(f.leaf);
+      guard?.();
+      return "published";
+    }, sourceGuard);
+    expect(result).toBe("published");
+    expect(sourceGuard).toHaveBeenCalledOnce();
+  });
+
   it("rejects a replaced parent even at the same path", async () => {
     const f = await fixture();
     const snapshot = await f.capture();

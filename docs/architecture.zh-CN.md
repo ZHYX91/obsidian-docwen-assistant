@@ -52,6 +52,8 @@ provider-neutral 的 `resolved_document` + `numbering_export_plan` capability �
 
 声明式 Markdown 输入的图片总预算为 6,000,000 字节。每个唯一图片在读取前先按宿主已知文件大小检查剩余预算，读取后再核对实际字节数并拒绝空内容；缓存大小过期不能绕过实际字节检查。重复引用只读取一次并计入一次预算，取消后不继续构建资源输入。在图片快照准备完成时，Assistant 会核对每个图片路径仍指向最初解析到的文件。读取图片内容前，先核对源文件和去重后的图片总数是否符合 Machine 的输入数量上限。
 
+在文件或目录最终发布前，助手会再次核对源文件，并重新检查目标位置是否有打开的 Markdown 视图。即使目标编辑器是在异步准备产物期间打开，也会保留其未保存内容。
+
 ## 产物与提交
 
 DocWen 只写请求拥有的 staging 目录。Assistant 校验 Bundle v3 身份、图、逻辑路径、角色、关系、普通文件身份、大小与 SHA-256。`docwen.artifact_layout.v1` 转换只接纳与请求目标一致的单个 DOCX 或 XLSX：只有一个首选 primary document，ordinal 为零，没有其他产物或关系，`logical_path` 与 `suggested_name` 是相同的便携文件名。在所选父目录准备文件，以原子 no-replace 硬链接发布。Markdown 和组合输出要求 `docwen.document_node.v1`：在所选目录内准备完整逻辑目录，并以单次原子 no-replace 目录重命名发布；已有结果目录以及最终检查后由外部写者创建的空或非空目录都拒绝覆盖。Windows 使用系统目录重命名的 no-replace 行为；Linux x64 使用随 `main.js` 内嵌、运行时校验 SHA-256 与 Node-API 8 下限的最小 `renameat2(RENAME_NOREPLACE)` 边界，不增加新的插件运行时资产，也没有仓库间运行时依赖。Linux 不支持的架构、运行时、内核或文件系统在发布前失败关闭。普通转换无需节点 JSON，字节数、哈希与关系来自已校验的 Bundle。界面只列业务输出，绑定的布局清单和图片资源不计入输出数量。两种发布形态都在最终原语前复核父目录身份、准备好的文件、取消状态和同步源 guard；都不替换已有目标。

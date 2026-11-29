@@ -197,7 +197,7 @@ export class ExportActions {
         outputDirectory,
         capabilityId: route.capabilityId,
         selectedCapability: route.capability,
-        publish: (root, commit) => snapshot.publish((assertIdentity) => destination.publish(root, () => commit(assertIdentity))),
+        publish: (root, commit) => snapshot.publish((assertIdentity) => destination.publish(root, commit, assertIdentity)),
       };
       if (markdownToWord && settings.proofreadOnConvert) {
         request.checks = buildProofreadChecks(settings);
