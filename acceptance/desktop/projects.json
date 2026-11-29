@@ -1,0 +1,68 @@
+{
+  "chrono-notes": {
+    "base": "6897971c4f9fb18932856a5380489b990f9f299c",
+    "candidates": {
+      "96": "42730a7bacf08bf8bb560326af4550f389a16e8a",
+      "99": "e41553e640349b3b9b2876907287b8e8fc06081e",
+      "100": "71f8bec6de5adb9f5aa5f15010820f6a61eca960",
+      "101": "9390bd568f2790f96331036b0b5b0a59a5eb936e",
+      "102": "0acc9a6c05d743529dcd17b5eb129f126aa702c5",
+      "103": "93072ef2cccae17a852950d52b128805be27b1d3",
+      "104": "15b93613fe79ced6fc3b6562ce7ae7ad8ffd18af",
+      "105": "d4f50f7f1bc765389ed3471eb41a89a4c96c5efe",
+      "106": "1dcf025d5bf59b835f8dd71482c48c0c7ad72806",
+      "107": "652f012479f7786e29403fff38d9c8c9eb64843e",
+      "108": "f985c687c7e695d0336a78ffa20d0fea5d0f5cdb"
+    }
+  },
+  "number-suite": {
+    "base": "8f88aa72769f2cb5964fe75011fd0779a850029d",
+    "candidates": {
+      "100": "0ec48b81741ef308d3cdaf1888afa31569106dc5",
+      "101": "2bb78785bbe586f6844247931894aa2a5c15f4d5",
+      "102": "d1eb866344496f88fd9e0c709b226e2de65f7065",
+      "103": "2b2ea847d8bb0c5c5171bbad6036985d240ef23f"
+    }
+  },
+  "folder-nodes": {
+    "base": "0fdf340ce8fdf65e4042c5d2e2489ab4d7001081",
+    "candidates": {
+      "96": "31a5a63c333630b509d6f1aaf5e3ff21c0c761c4",
+      "97": "1273d263d0641b94d87a19b5d2ec726a59d9aedd",
+      "98": "bf7fe2c3d9a3a0ad0a96578e26b600b913c407f1"
+    }
+  },
+  "property-order": {
+    "base": "8f4702af8eb53ea89dff7aaed3f1691e51d93bde",
+    "candidates": {
+      "88": "ceac78a58d9b8db0eaac7aeaccae1b301d471fb2",
+      "89": "a8ff4dbc80bfd1baf02c802e03c3316ccd5819af",
+      "90": "4b548275d3d0573cc959a495eeb7a798111bdc76"
+    }
+  },
+  "structural-tables": {
+    "base": "d9cd5cd5065adb81aabd5b9fefb313d5bd9e2f24",
+    "candidates": {
+      "175": "eadf5208c9f906adafbf77597a281782b00b5221",
+      "176": "06f9d0bf18945d83f15adc1d81a1b786970d39a7",
+      "177": "c8298c73897b6c0c3576c1ef9c97c7322bc78fa2",
+      "178": "228f77ce25f71c783443af78d5e4791413f3f674"
+    }
+  },
+  "link-integrity": {
+    "base": "5ba18262c7f7ada244624a81d780c2fbcc028e94",
+    "candidates": {
+      "83": "e29a0702eec6f9848adf264aa3d173bc08c0f43c",
+      "84": "01d27b79d8bf6455636e179ddd5d2d85aeba3d23",
+      "85": "ffa9cfcd8dd4a5e321ccd4235985fc36a2c5acbe"
+    }
+  },
+  "docwen-assistant": {
+    "base": "d37ccdb13f3d2d3e90252793961c4a576498b56e",
+    "candidates": {
+      "100": "21a2a81f217c7cd7e4348871293229834cb1d1dd",
+      "101": "9baefcf3c74511918a1618fd57b12350452d4a94",
+      "102": "813611d511393675aaff83636baad06225df11d8"
+    }
+  }
+}

@@ -47,6 +47,8 @@ Local diagnostic commands expose their test scope explicitly:
 
 `npm test`, `npm run test:coverage` and `npm run check` retain the complete default suite. A source-only pass never replaces native process verification on a supported host. The prerequisite check does not change lifecycle deadlines or skip a failing environment.
 
+The Obsidian desktop integration workflow builds the plugin source trees pinned under `acceptance/desktop` and starts the official minimum-version Linux host on an isolated display. The disposable profile verifies co-loading, settings, persisted editor input, window migration and the installed Assistant’s conversion client. The fixture records the candidate SHAs so tests can be repeated without changing a personal vault.
+
 ## Fixed DocWen package
 
 Use `npm run acceptance:docwen-package` with the CLI in a full Windows or Linux x64 package that meets the [platform requirements](cli-integration.md). The runner checks the executable's absolute path, byte size and SHA-256, then requires its exact stable product version during Machine initialization. The [package acceptance instructions](../acceptance/README.md) list the four required environment variables.

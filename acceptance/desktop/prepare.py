@@ -1,0 +1,74 @@
+"""Build the pinned integration trees into an isolated Obsidian test vault."""
+
+import concurrent.futures
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import subprocess
+
+projects = json.loads(Path(__file__).with_name("projects.json").read_text())
+work = Path(os.environ["RUNNER_TEMP"]) / "obsidian-desktop-check"
+work.mkdir()
+vault = work / "vault"
+plugins = vault / ".obsidian" / "plugins"
+plugins.mkdir(parents=True)
+profile = work / "profile"
+profile.mkdir()
+output = work / "exports"
+output.mkdir()
+
+
+def build(item):
+    project, pins = item
+    checkout = work / project
+    checkout.mkdir()
+
+    def run(*args):
+        return subprocess.run(args, cwd=checkout, check=True, capture_output=True, text=True)
+
+    try:
+        shas = [pins["base"], *pins["candidates"].values()]
+        if any(not re.fullmatch("[0-9a-f]{40}", sha) for sha in shas):
+            raise ValueError("Each candidate must pin a full commit SHA")
+        run("git", "init", "-q")
+        run("git", "fetch", "--quiet", "--no-tags", "--depth=120",
+            f"https://github.com/ZHYX91/obsidian-{project}.git", *shas)
+        run("git", "checkout", "--quiet", "--detach", shas[0])
+        for head in shas[1:]:
+            run("git", "-c", "user.name=Desktop acceptance", "-c", "user.email=ci@localhost",
+                "merge", "--quiet", "--no-edit", head)
+        run("npm", "ci", "--no-audit", "--no-fund")
+        run("npm", "run", "build")
+        dist = checkout / "dist"
+        manifest = json.loads((dist / "manifest.json").read_text())
+        plugin_id = manifest["id"]
+        if plugin_id != project:
+            raise ValueError(f"Unexpected plugin id {plugin_id}")
+        folder = plugins / plugin_id
+        folder.mkdir()
+        for name in ("main.js", "manifest.json", "styles.css"):
+            shutil.copyfile(dist / name, folder / name)
+        print(f"{plugin_id} merged tree {run('git','rev-parse','HEAD^{tree}').stdout.strip()} "
+              f"main.js sha256 {hashlib.sha256((folder / 'main.js').read_bytes()).hexdigest()}", flush=True)
+        return plugin_id
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"{project}: {error.stdout[-2000:]} {error.stderr[-2000:]}") from error
+
+
+with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
+    ids = list(pool.map(build, projects.items()))
+(vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
+(vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
+(plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
+    "docwenConnectionMode": "manual",
+    "docwenCliPath": os.environ["DOCWEN_TEST_BINARY"],
+}))
+(vault / "Desktop check.md").write_text("# 1. Desktop check\n\nRenderer conversion witness 317592.\n")
+(profile / "obsidian.json").write_text(json.dumps({
+    "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},
+    "updateDisabled": True,
+    "disableGpu": True,
+}))
