@@ -63,73 +63,72 @@ async function runInVault({ ids, outputDirectory }) {
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
+  const weekSelector = 'button[aria-label^="Choose a week:"]';
+  const picker = doc => doc.querySelector('.chrono-notes-week-picker[role="dialog"]');
+  const traces = [];
+  const watch = doc => {
+    for (const name of ["pointerdown", "click", "keydown", "focusin", "focusout"]) {
+      doc.addEventListener(name, event => {
+        const label = event.target?.getAttribute?.("aria-label") ?? event.target?.className;
+        if (traces.length < 85) traces.push([name, String(label).slice(0, 85), event.isTrusted]);
+      }, true);
+    }
+    doc.defaultView.addEventListener("error", event => traces.push(["error", event.message]));
+    doc.defaultView.addEventListener("unhandledrejection", event => traces.push(["rejection", String(event.reason)]));
+  };
+  const press = async (doc, phase, waitFor, label) => {
+    const win = doc.defaultView;
+    const trigger = calendar.view.contentEl.querySelector(weekSelector);
+    trigger.scrollIntoView({ block: "center" });
+    if (phase === "pointer") trigger.focus();
+    win.desktopProbeInput = phase;
+    try {
+      await until(waitFor, label, 7000);
+    } catch (error) {
+      const rect = trigger.getBoundingClientRect();
+      const hit = doc.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      throw new Error(error.message + " " + JSON.stringify({
+        phase: win.desktopProbeInput, label: trigger.getAttribute("aria-label"),
+        expanded: trigger.getAttribute("aria-expanded"), live: trigger.isConnected,
+        focus: doc.activeElement?.outerHTML.slice(0, 200), hit: hit?.outerHTML.slice(0, 200),
+        rectangle: rect.toJSON(), body: doc.body.className, dialogs: doc.querySelectorAll('[role="dialog"]').length,
+        traces,
+      }));
+    }
+  };
   let popWindow;
   try {
-  const weekControl = await until(() => Array.from(calendar.view.contentEl.querySelectorAll("button"))
-    .find(control => control.textContent.trim() === "Week"), "week mode button");
-  weekControl.click();
-  await until(() => calendar.view.contentEl.querySelector('button[aria-label^="Choose a week:"]'), "week mode");
-  const before = calendar.view.contentEl.querySelector('button[aria-label^="Choose a week:"]');
-  before.focus(); before.click();
-  await until(() => calendar.view.contentEl.querySelector('[role="dialog"]'), "week selector in main window", 4000);
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await until(() => !calendar.view.contentEl.querySelector('[role="dialog"]'), "main selector dismisses", 4000);
-  checks.push("week selector opens and closes in the original main window");
-  const opened = new Promise(resolve => {
-    const ref = app.workspace.on("window-open", (_host, win) => { app.workspace.offref(ref); resolve(win); });
-  });
-  const popout = app.workspace.moveLeafToPopout(calendar);
-  check(popout, "Host did not allocate a pop-out");
-  const content = calendar.view.contentEl;
-  await until(() => content.ownerDocument !== document && content.isConnected, "calendar moved to separate document");
-  popWindow = await Promise.race([opened, delay(5000).then(() => { throw new Error("Missing host window-open"); })]);
-  check(popWindow === content.ownerDocument.defaultView, "Mismatched pop-out document");
-  popWindow.focus();
-  await new Promise(resolve => popWindow.requestAnimationFrame(() => popWindow.requestAnimationFrame(resolve)));
-  check(popWindow && popWindow !== window, "Calendar remained in main window");
-  const button = await until(() => content.querySelector("button:not(:disabled)"), "calendar button in pop-out");
-  button.focus();
-  check(content.ownerDocument.activeElement === button, "Pop-out calendar button lost focus");
-  const pickerTrigger = await until(() => content.querySelector('button[aria-label^="Choose a week:"]'), "week selector in pop-out");
-  const events = [];
-  for (const name of ["pointerdown","pointerup","click","focusin","focusout","keydown"]) {
-    content.ownerDocument.addEventListener(name, event => {
-      const label = event.target?.getAttribute?.("aria-label") ?? event.target?.className;
-      if (events.length < 45) events.push([name, String(label).slice(0,85), event.isTrusted]);
-    }, true);
-  }
-  const changes = new popWindow.MutationObserver(items => {
-    for (const item of items) if (item.type === "attributes" && events.length < 45) {
-      events.push(["expanded", item.oldValue, item.target.getAttribute("aria-expanded")]);
-    }
-  });
-  changes.observe(content, { attributes: true, attributeOldValue: true, subtree: true, attributeFilter: ["aria-expanded"] });
-  pickerTrigger.scrollIntoView({ block: "center" });
-  pickerTrigger.focus();
-  popWindow.desktopProbeInput = "pointer";
-  const selectorDialog = () => content.querySelector('.chrono-notes-week-picker-popover, [role="dialog"]');
-  try {
-    await until(selectorDialog, "week selector dialog", 13000);
-  } catch (error) {
-    throw new Error(error.message + " " + JSON.stringify({
-      triggerLabel: pickerTrigger.getAttribute("aria-label"), expanded: pickerTrigger.getAttribute("aria-expanded"),
-      triggerConnected: pickerTrigger.isConnected, active: content.ownerDocument.activeElement?.className,
-      focused: content.ownerDocument.hasFocus(), events,
-      box: pickerTrigger.getBoundingClientRect().toJSON(), live: calendar.view.contentEl === content,
-      driver: popWindow.desktopProbeInput, documents: [document.title, content.ownerDocument.title],
-      mainDialogs: document.querySelectorAll('[role="dialog"]').length,
-      popDialogs: content.ownerDocument.querySelectorAll('[role="dialog"]').length,
-      weekButtons: [...content.querySelectorAll('[aria-haspopup="dialog"]')].map(node => [node.getAttribute("aria-label"), node.getAttribute("aria-expanded")]),
-    }));
-  }
-  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
-  await delay(75);
-  check(content.ownerDocument.querySelector('[role="dialog"]'), "Main-window Escape dismissed a pop-out dialog");
-  popWindow.desktopProbeInput = "escape";
-  await until(() => !content.ownerDocument.querySelector('[role="dialog"]'), "pop-out Escape dismisses its own picker");
-  check(content.ownerDocument.activeElement === pickerTrigger, "Picker did not restore focus to its own window");
-  checks.push("Chrono migrated to a real pop-out; only pop-out Escape closed its week selector and restored focus");
-  changes.disconnect();
+    watch(document);
+    const weekControl = await until(() => Array.from(calendar.view.contentEl.querySelectorAll("button"))
+      .find(control => control.textContent.trim() === "Week"), "week mode button");
+    weekControl.click();
+    await until(() => calendar.view.contentEl.querySelector(weekSelector), "week view");
+    // Wait until the change of view and its focus cleanup have been painted.
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await press(document, "pointer", () => picker(document), "week selector opens in original window");
+    await press(document, "escape", () => !picker(document), "week selector closes in original window");
+    checks.push("week selector opens and closes in the original main window");
+    const opened = new Promise(resolve => {
+      const ref = app.workspace.on("window-open", (_host, win) => { app.workspace.offref(ref); resolve(win); });
+    });
+    const popout = app.workspace.moveLeafToPopout(calendar);
+    check(popout, "Host did not allocate a pop-out");
+    const content = calendar.view.contentEl;
+    await until(() => content.ownerDocument !== document && content.isConnected, "calendar moved to separate document");
+    popWindow = await Promise.race([opened, delay(5000).then(() => { throw new Error("Missing host window-open"); })]);
+    check(popWindow && popWindow !== window && popWindow === content.ownerDocument.defaultView, "Mismatched pop-out document");
+    popWindow.focus();
+    await new Promise(resolve => popWindow.requestAnimationFrame(() => popWindow.requestAnimationFrame(resolve)));
+    const doc = content.ownerDocument;
+    watch(doc);
+    const trigger = await until(() => content.querySelector(weekSelector), "week selector in pop-out");
+    await press(doc, "pointer", () => picker(doc), "week selector opens in migrated window");
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    await delay(100);
+    check(picker(doc), "Main-window Escape dismissed a pop-out dialog");
+    await press(doc, "escape", () => !picker(doc), "pop-out Escape dismisses its own picker");
+    check(doc.activeElement === trigger, "Week picker did not restore focus to the triggering control");
+    checks.push("Chrono migrated to a real pop-out; only pop-out Escape closed its week selector and restored focus");
   } catch (error) {
     failures.push(String(error));
   } finally {
@@ -187,7 +186,7 @@ async function remote(url) {
   function call(method, params = {}) {
     const id = ++serial;
     return new Promise((resolve, reject) => {
-        pending.set(id, { resolve, reject });
+      pending.set(id, { resolve, reject });
       socket.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -201,42 +200,37 @@ async function remote(url) {
   };
 }
 
-async function drivePopout(stopped) {
-  let driver;
-  try {
-    while (!stopped()) {
-      if (!driver) {
-        const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
-        for (const page of pages.filter(p => p.type === "page" && p.webSocketDebuggerUrl)) {
-          const candidate = await remote(page.webSocketDebuggerUrl);
-          if (await candidate.evaluate("globalThis.desktopProbeInput === 'pointer'")) { driver = candidate; break; }
-          candidate.close();
-        }
-      }
-      if (driver) {
-        const phase = await driver.evaluate("globalThis.desktopProbeInput");
+async function driveDesktop(stopped) {
+  while (!stopped()) {
+    const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+    for (const page of pages.filter(page => page.type === "page" && page.webSocketDebuggerUrl)) {
+      let target;
+      try {
+        target = await remote(page.webSocketDebuggerUrl);
+        const phase = await target.evaluate("globalThis.desktopProbeInput");
+        if (phase !== "pointer" && phase !== "escape") continue;
+        await target.call("Page.bringToFront");
+        await target.evaluate("globalThis.desktopProbeInput = 'sent ' + globalThis.desktopProbeInput");
         if (phase === "pointer") {
-          await driver.call("Page.bringToFront");
-          const point = await driver.evaluate(`(() => {
+          const point = await target.evaluate(`(() => {
             const r = document.querySelector('button[aria-label^="Choose a week:"]').getBoundingClientRect();
-            globalThis.desktopProbeInput = 'sent pointer';
             return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
           })()`);
-          await driver.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
-          for (const type of ["mousePressed","mouseReleased"]) {
-            await driver.call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
+          await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+          for (const type of ["mousePressed", "mouseReleased"]) {
+            await target.call("Input.dispatchMouseEvent", { type, ...point, button: "left", clickCount: 1 });
           }
-        } else if (phase === "escape") {
-          await driver.evaluate("globalThis.desktopProbeInput = 'sent Escape'");
-          for (const type of ["keyDown","keyUp"]) {
-            await driver.call("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+        } else {
+          for (const type of ["keyDown", "keyUp"]) {
+            await target.call("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
           }
-          return;
         }
-      }
-      await delay(120);
+      } catch (error) {
+        if (!stopped()) console.error("Desktop input target:", error.message);
+      } finally { target?.close(); }
     }
-  } finally { driver?.close(); }
+    await delay(100);
+  }
 }
 
 let session;
@@ -256,7 +250,7 @@ try {
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
   const args = { ids: Object.keys(projects), outputDirectory: path.join(work, "exports") };
   let done = false;
-  const driver = drivePopout(() => done).catch(error => console.error("Pop-out input driver:", error.message));
+  const driver = driveDesktop(() => done).catch(error => console.error("Pop-out input driver:", error.message));
   const result = await session.evaluate("(" + runInVault.toString() + ")(" + JSON.stringify(args) + ")").finally(() => { done = true; });
   await driver;
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
