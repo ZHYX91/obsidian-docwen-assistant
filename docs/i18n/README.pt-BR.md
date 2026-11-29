@@ -130,7 +130,7 @@ Governança do repositório: [Registro de alterações](../../CHANGELOG.md) · [
 
 ## Suporte
 
-No Obsidian, abra **Geral → Ajuda** e escolha **Guia do usuário** ou **Relatar um problema**.
+No Obsidian, abra **Geral → Ajuda** e escolha **Guia de uso** ou **Relatar um problema**.
 
 - [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Dúvidas de uso e configuração.
 - [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Ideias iniciais de recursos e fluxos de trabalho.

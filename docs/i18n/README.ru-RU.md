@@ -130,7 +130,7 @@ DocWen Assistant связывает Obsidian с локальной устано�
 
 ## Поддержка
 
-В Obsidian откройте **Общие → Справка** и выберите **Руководство пользователя** или **Сообщить о проблеме**.
+В Obsidian откройте **Общие → Помощь** и выберите **Руководство пользователя** или **Сообщить о проблеме**.
 
 - [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Вопросы по использованию и настройке.
 - [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Предварительные идеи функций и рабочих процессов.

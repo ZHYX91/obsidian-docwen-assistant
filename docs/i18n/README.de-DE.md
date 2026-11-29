@@ -130,7 +130,7 @@ Repository-Governance: [Änderungsprotokoll](../../CHANGELOG.md) · [Mitwirken](
 
 ## Support
 
-In Obsidian finden Sie unter **Allgemein → Hilfe** die **Benutzeranleitung** und **Problem melden**.
+In Obsidian finden Sie unter **Allgemein → Hilfe** das **Benutzerhandbuch** und die Option **Problem melden**.
 
 - [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Fragen zur Nutzung und Konfiguration.
 - [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Erste Ideen für Funktionen und Arbeitsabläufe.

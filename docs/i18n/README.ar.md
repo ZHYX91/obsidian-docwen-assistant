@@ -145,7 +145,7 @@ npm run release
 
 ## الدعم
 
-للمساعدة داخل Obsidian، افتح **عام ← المساعدة** ثم اختر **دليل المستخدم** أو **الإبلاغ عن مشكلة**.
+للمساعدة داخل Obsidian، افتح **عام ← المساعدة** ثم اختر **دليل الاستخدام** أو **الإبلاغ عن مشكلة**.
 
 للاستفسارات استخدم [المناقشات](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions). وللأعطال أو المقترحات، افتح [بلاغًا](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose). إذا كانت المشكلة في التحويل خارج Obsidian فاستخدم [مشكلات DocWen](https://github.com/ZHYX91/docwen/issues). وأبلغ عن الثغرات بشكل خاص عبر [سياسة الأمان](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
 

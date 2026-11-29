@@ -130,7 +130,7 @@ Gouvernance du dépôt : [Journal des modifications](../../CHANGELOG.md) · [Con
 
 ## Assistance
 
-Dans Obsidian, ouvrez **Général → Aide**, puis **Guide utilisateur** ou **Signaler un problème**.
+Dans Obsidian, ouvrez **Général → Aide**, puis **Guide d’utilisation** ou **Signaler un problème**.
 
 - [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Questions d’utilisation et de configuration.
 - [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Premières idées de fonctionnalités et de flux de travail.

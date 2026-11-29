@@ -130,7 +130,7 @@ Node.js 24.19.0과 npm 11.17.0을 사용합니다. `npm ci`, `npm run check`, `n
 
 ## 지원
 
-Obsidian에서는 **일반 → 도움말**에서 **사용자 가이드** 또는 **문제 신고**를 열 수 있습니다.
+Obsidian에서는 **일반 → 도움말**에서 **사용 안내** 또는 **문제 신고**를 열 수 있습니다.
 
 - [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): 사용 및 설정 질문.
 - [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): 초기 기능 및 워크플로 아이디어.
