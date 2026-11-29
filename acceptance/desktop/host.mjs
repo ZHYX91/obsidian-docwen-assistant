@@ -36,7 +36,8 @@ async function runInVault({ ids, outputDirectory }) {
   const trust = await until(() => Array.from(document.querySelectorAll(".modal button"))
     .find(button => button.textContent.trim() === "Trust author and enable plugins"), "fixture vault trust prompt");
   trust.click();
-  await until(() => !trust.isConnected && !document.querySelector(".modal-container"), "vault trust prompt dismissal");
+  await until(() => !trust.isConnected && app.setting.activeTab?.id === "community-plugins",
+    "host to finish enabling plugins and open community settings");
   await until(() => ids.every(id => app.plugins.plugins[id]), "all trusted plugins to finish loading");
   checks.push("confirmed the official first-run prompt for the disposable vault");
   for (const id of ids) {
@@ -44,12 +45,12 @@ async function runInVault({ ids, outputDirectory }) {
     check(app.plugins.enabledPlugins.has(id), "Plugin was not enabled: " + id);
   }
   checks.push("all seven plugin instances loaded together");
-  app.setting.open();
   for (const id of ids) {
     const tab = app.setting.openTabById(id);
     await until(() => tab && tab.containerEl.isConnected && tab.containerEl.textContent.trim().length > 0, "settings for " + id, 5000);
   }
   app.setting.close();
+  await until(() => !document.querySelector(".modal-container"), "settings overlay dismissal");
   checks.push("all seven real settings pages rendered");
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
@@ -87,7 +88,13 @@ async function runInVault({ ids, outputDirectory }) {
     const win = doc.defaultView;
     const trigger = calendar.view.contentEl.querySelector(weekSelector);
     trigger.scrollIntoView({ block: "center" });
-    if (phase === "pointer") trigger.focus();
+    if (phase === "pointer") {
+      await until(() => {
+        const box = trigger.getBoundingClientRect();
+        return trigger.contains(doc.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+      }, "trigger to receive pointer input in its own document");
+      trigger.focus();
+    }
     win.desktopProbeInput = phase;
     try {
       await until(waitFor, label, 7000);
