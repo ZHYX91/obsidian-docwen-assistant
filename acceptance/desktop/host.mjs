@@ -43,6 +43,10 @@ async function runInVault({ ids, outputDirectory }) {
   }
   app.setting.close();
   checks.push("all seven real settings pages rendered");
+  check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
+  const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
+  check(await app.vault.adapter.exists(daily.path), "Daily note did not reach disk");
+  checks.push("Chrono daily-note command created a new Markdown file in the real vault");
   const source = app.vault.getFileByPath("Desktop check.md");
   check(source, "Missing disposable Markdown note");
   const editing = app.workspace.getLeaf(true);
@@ -58,6 +62,10 @@ async function runInVault({ ids, outputDirectory }) {
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
+  const weekControl = await until(() => Array.from(calendar.view.contentEl.querySelectorAll("button"))
+    .find(control => control.textContent.trim() === "Week"), "week mode button");
+  weekControl.click();
+  await until(() => calendar.view.contentEl.querySelector('button[aria-label^="Choose a week"]'), "week mode");
   const popout = app.workspace.moveLeafToPopout(calendar);
   check(popout, "Host did not allocate a pop-out");
   const content = calendar.view.contentEl;
@@ -67,7 +75,16 @@ async function runInVault({ ids, outputDirectory }) {
   const button = await until(() => content.querySelector("button:not(:disabled)"), "calendar button in pop-out");
   button.focus();
   check(content.ownerDocument.activeElement === button, "Pop-out calendar button lost focus");
-  checks.push("Chrono command opened calendar and keyboard focus moved to a real secondary window");
+  const pickerTrigger = await until(() => content.querySelector('button[aria-label^="Choose a week"]'), "week selector in pop-out");
+  pickerTrigger.click();
+  await until(() => content.ownerDocument.querySelector('[role="dialog"]'), "week selector dialog");
+  document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await delay(75);
+  check(content.ownerDocument.querySelector('[role="dialog"]'), "Main-window Escape dismissed a pop-out dialog");
+  content.ownerDocument.dispatchEvent(new popWindow.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  await until(() => !content.ownerDocument.querySelector('[role="dialog"]'), "pop-out Escape dismisses its own picker");
+  check(content.ownerDocument.activeElement === pickerTrigger, "Picker did not restore focus to its own window");
+  checks.push("Chrono migrated to a real pop-out; only pop-out Escape closed its week selector and restored focus");
   popWindow.close();
   await until(() => popWindow.closed, "pop-out close");
   check(app.plugins.plugins["chrono-notes"], "Closing the pop-out unloaded Chrono");
@@ -86,6 +103,13 @@ async function runInVault({ ids, outputDirectory }) {
   });
   check(result.output && result.bundleId, "DOCX conversion did not deliver a bundle");
   checks.push("installed Assistant conversion client delivered a real Core DOCX from the saved note");
+  const clipNote = app.vault.getFileByPath("Clipboard.md");
+  await editing.openFile(clipNote, { active: true, state: { mode: "source" } });
+  app.workspace.setActiveLeaf(editing, { focus: true });
+  editing.view.editor.setCursor({ line: 2, ch: 3 });
+  editing.view.editor.focus();
+  window.focus();
+  check(app.commands.executeCommandById("structural-tables:copy-current-table-as-html"), "Structural Tables HTML copy unavailable");
   return { checks, output: result.output };
 }
 
@@ -115,7 +139,7 @@ async function remote(url) {
       const id = ++serial;
       const result = await new Promise((resolve, reject) => {
         pending.set(id, { resolve, reject });
-        socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true } }));
+        socket.send(JSON.stringify({ id, method: "Runtime.evaluate", params: { expression, awaitPromise: true, returnByValue: true, userGesture: true } }));
       });
       if (result.exceptionDetails) throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
       return result.result.value;
@@ -148,7 +172,28 @@ try {
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
   ].join("\n"), result.output], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
-  console.log(JSON.stringify({ passed: [...result.checks, "reopened the delivered DOCX and verified both editor witnesses"] }));
+  const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
+    encoding: "utf8", timeout: 3500,
+  }).stdout ?? "";
+  let plain = "", html = "";
+  for (let attempt = 0; attempt < 50; attempt++) {
+    plain = externalRead("UTF8_STRING");
+    html = externalRead("text/html");
+    if (plain.includes("Καφές") && html.includes("Καφές")) break;
+    await delay(100);
+  }
+  assert.ok(plain.includes("文本") && plain.includes("🪴") && plain.includes("\n"), "external X11 reader did not receive multiline Unicode plain text");
+  assert.ok(/<table[\s>]/iu.test(html) && html.includes("文本") && html.includes("🪴"), "external X11 reader did not receive table HTML");
+  const externalText = "External X11 owner\n另一行 Καφές 🪴";
+  const owner = spawn("xclip", ["-selection", "clipboard", "-in", "-target", "UTF8_STRING", "-quiet"], { stdio: ["pipe", "ignore", "ignore"] });
+  try {
+    owner.stdin.end(externalText);
+    for (let attempt = 0; attempt < 30 && externalRead("UTF8_STRING") !== externalText; attempt++) await delay(100);
+    const fromSystem = await session.evaluate("navigator.clipboard.readText()");
+    assert.equal(fromSystem, externalText, "Obsidian did not read the externally owned X11 clipboard");
+  } finally { owner.kill(); }
+  console.log(JSON.stringify({ passed: [...result.checks, "reopened the delivered DOCX and verified both editor witnesses",
+    "Structural Tables HTML copy exported Unicode plain text and HTML to xclip; Obsidian read multiline Unicode from xclip"] }));
 } catch (error) {
   console.error(diagnostic);
   throw error;

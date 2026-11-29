@@ -8,6 +8,8 @@ translation_status: synced
 
 [简体中文源文](testing-strategy.zh-CN.md)
 
+The Obsidian desktop integration workflow builds the plugin source trees pinned under `acceptance/desktop` and starts the official minimum-version Linux host on an isolated display. The disposable profile verifies co-loading, settings, persisted editor input, window migration and the installed Assistant’s conversion client. The fixture records the candidate SHAs so tests can be repeated without changing a personal vault.
+
 ## Principles
 
 Tests are separated by the evidence they can support. Source unit tests, mocked process integration, a fixed DocWen package, a real Obsidian host, manual Office checks, and public release state do not substitute for one another. Skips and external prerequisites remain unproven.
@@ -46,8 +48,6 @@ Local diagnostic commands expose their test scope explicitly:
 - `npm run test:native:windows` invokes the hash-pinned paired package gate on Windows. Core owns the native Job tests; absence of a candidate cannot count as package acceptance.
 
 `npm test`, `npm run test:coverage` and `npm run check` retain the complete default suite. A source-only pass never replaces native process verification on a supported host. The prerequisite check does not change lifecycle deadlines or skip a failing environment.
-
-The Obsidian desktop integration workflow builds the plugin source trees pinned under `acceptance/desktop` and starts the official minimum-version Linux host on an isolated display. The disposable profile verifies co-loading, settings, persisted editor input, window migration and the installed Assistant’s conversion client. The fixture records the candidate SHAs so tests can be repeated without changing a personal vault.
 
 ## Fixed DocWen package
 

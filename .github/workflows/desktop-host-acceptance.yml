@@ -27,6 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           npm install --global "$(node -p 'require("./package.json").packageManager')"
+          if ! command -v xclip >/dev/null; then sudo apt-get update && sudo apt-get install --yes xclip; fi
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 --output obsidian.deb \
             https://github.com/obsidianmd/obsidian-releases/releases/download/v1.12.7/obsidian_1.12.7_amd64.deb

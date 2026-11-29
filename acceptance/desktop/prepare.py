@@ -62,11 +62,17 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
     ids = list(pool.map(build, projects.items()))
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
 (vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
+(vault / "Daily").mkdir()
+(plugins / "chrono-notes" / "data.json").write_text(json.dumps({
+    "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
+    "confirmPeriodicNoteCreation": False,
+}))
 (plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
     "docwenConnectionMode": "manual",
     "docwenCliPath": os.environ["DOCWEN_TEST_BINARY"],
 }))
 (vault / "Desktop check.md").write_text("# 1. Desktop check\n\nRenderer conversion witness 317592.\n")
+(vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")
 (profile / "obsidian.json").write_text(json.dumps({
     "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},
     "updateDisabled": True,
