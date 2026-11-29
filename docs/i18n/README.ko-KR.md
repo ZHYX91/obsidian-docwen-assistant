@@ -6,7 +6,47 @@ DocWen Assistant는 Obsidian을 로컬 [DocWen](https://github.com/ZHYX91/docwen
 
 > **DocWen 본체가 필요합니다.** [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97)에서 호환 버전을 설치하거나 [DocWen Releases](https://github.com/ZHYX91/docwen/releases)의 휴대용 ZIP을 완전히 압축 해제하세요.
 
-인터페이스 언어는 Assistant 자체의 문구와 레이아웃만 바꿉니다. 변환 언어, 템플릿 및 OCR은 작업 옵션과 DocWen 설정에서 관리합니다.
+## 요구 사항 및 호환성
+
+Windows 또는 Linux용 Obsidian 데스크톱 1.12.7 이상이 필요합니다. Linux에서는 Word나 Excel 파일 하나만 내보낼 때도 x64 환경과 결과를 안전하게 저장할 수 있는 파일 시스템이 필요합니다.
+
+Windows Store 버전은 `docwen.exe` 별칭으로 자동 감지합니다. 수동으로 연결할 때는 압축을 푼 폴더나 실행 파일(Windows: `DocWen.exe` / `DocWenCLI.exe`, Linux: `DocWen` / `DocWenCLI`)을 선택하세요. 연결 검사에서 업데이트를 요구하면 DocWen을 업데이트한 뒤 다시 시도하세요. DocWen 데스크톱 앱은 별도로 열 수 있습니다.
+
+## 설치
+
+### DocWen과 플러그인 설치
+
+1. Windows에서는 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97)에서 호환되는 DocWen 0.23.0 이상을 설치하거나 [DocWen Releases](https://github.com/ZHYX91/docwen/releases)의 Windows 패키지를 완전히 압축 해제하세요. Linux x64에서는 같은 페이지의 Linux 패키지를 압축 해제합니다.
+2. Community Plugins에서 DocWen Assistant를 설치합니다. 수동 설치는 [플러그인 릴리스](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)에서 `docwen-assistant-x.y.z.zip`을 받은 뒤 `main.js`, `manifest.json`, `styles.css`를 `<Vault>/.obsidian/plugins/docwen-assistant/`에 복사합니다.
+3. Community Plugins를 다시 불러오고 DocWen Assistant를 활성화합니다.
+4. Windows Store 버전은 자동 감지를 사용할 수 있습니다. Windows 휴대용 버전과 Linux에서는 **설정 → DocWen Assistant → 일반**에서 **설치 위치 직접 선택**을 선택하고 압축을 푼 폴더나 실행 파일을 지정하세요.
+
+**첫 노트를 Word로 내보내기** Markdown 노트와 도우미 사이드바를 엽니다. **작업** → **Word로 내보내기**를 선택하고 저장 폴더를 지정한 뒤 내보내기를 확인하세요. 해당 폴더에서 DOCX를 열 수 있으며 원본 노트는 그대로 남습니다.
+
+### 업데이트할 때 설정 유지
+
+수동 업데이트에서는 `main.js`, `manifest.json`, `styles.css`만 교체하세요. 설정을 유지하려면 `data.json`을 보관하고, 초기화할 때만 삭제합니다. 폴더 이름은 `docwen-assistant`로 유지하세요.
+
+## 기능
+
+DocWen에서 파일 열기, 출력 폴더를 선택하는 Word/Excel/Markdown 변환, Markdown 제목 번호 추가·제거, 교정 및 **DocWen 연결 확인** 명령을 제공합니다.
+
+## 사용
+
+**현재 파일에서 가능한 작업만 표시됩니다.** 내보내기 명령은 파일 내용과 연결된 DocWen의 지원 기능에 따라 달라집니다. 내보내기는 선택한 폴더에 별도의 출력을 저장하고, 교정은 노트를 바꾸지 않습니다. **제목 번호 추가·제거는 Markdown 원문을 수정합니다.** 저장되지 않은 편집 내용이나 저장된 파일을 확인한 뒤 반영하며, 같은 경로에 여러 편집기가 있어 하나를 확정할 수 없으면 작업을 중단합니다.
+
+리본 아이콘을 누르거나 **DocWen Assistant 사이드바 열기**를 실행하면 사이드바를 열거나 포커스를 옮깁니다. 열린 파일이 없거나 DocWen을 설정하지 않아도 열 수 있습니다. 다시 열어도 현재 보고서는 유지됩니다.
+
+사이드바에는 두 개의 탭이 있습니다:
+
+- **교정**은 현재 Markdown 노트를 표시하고 교정을 시작하며, 새로 고침, 정렬, 진행 상태와 취소가 있는 보고서를 보여 줍니다. 다른 파일 형식이거나 이 사이드바의 교정 작업이 실행 중이면 시작 버튼이 비활성화됩니다.
+- **작업**은 현재 파일 이름과 경로, 파일과 DocWen이 지원하는 내보내기 형식, **DocWen 열기**, **현재 파일을 DocWen에서 열기**를 순서대로 표시합니다. 로컬 파일이 없으면 파일 작업은 비활성화되지만 DocWen은 열 수 있습니다.
+
+파일을 바꾸면 사용할 수 있는 작업이 바뀝니다. 보고서를 새로 고치면 해당 보고서의 원본 노트를 다시 검사합니다. 사이드바를 닫으면 그 안에서 진행 중인 교정이 중지됩니다.
+
+파일을 마우스 오른쪽 버튼으로 클릭한 뒤 **DocWen**을 열면 그 파일에서 사용할 수 있는 내보내기, 교정, 제목 번호 매기기 작업이 표시됩니다. 연결을 확인하려면 명령 팔레트에서 **DocWen 연결 확인**을 선택하세요. 여기서 파일 없이 DocWen을 실행할 수도 있습니다.
+
+템플릿이나 변환 사전 설정이 표시되면 선택한 뒤 출력 폴더를 지정합니다. 원본, 형식, 저장 위치와 이번 작업의 옵션을 확인하고 **내보내기**를 누르세요. 확인 창은 해당 작업에서 가져온 설정을 사용하며, 취소하면 변환을 시작하지 않습니다. DocWen이 단일 DOCX 또는 XLSX를 반환하면 선택한 폴더에 바로 저장합니다. Markdown과 여러 출력은 이미지 및 첨부 파일을 포함하는 별도 결과 폴더에 저장합니다. 완료 알림의 **결과 폴더 열기**로 확인할 수 있습니다. 출력이 있는 폴더가 열립니다. 기존 파일과 폴더는 덮어쓰지 않습니다.
 
 ## 스크린샷
 
@@ -30,53 +70,6 @@ DocWen Assistant는 Obsidian을 로컬 [DocWen](https://github.com/ZHYX91/docwen
 
 ![DocWen Assistant 기능별 내보내기](../assets/docwen-assistant-export-en.png)
 
-## 기능
-
-DocWen에서 파일 열기, 출력 폴더를 선택하는 Word/Excel/Markdown 변환, Markdown 제목 번호 추가·제거, 교정 및 **DocWen 연결 확인** 명령을 제공합니다.
-
-## 요구 사항 및 호환성
-
-- Windows 또는 Linux와 Obsidian 1.12.7 이상. 플러그인은 데스크톱 전용입니다.
-- Windows에서는 Store 버전 또는 완전히 압축 해제한 휴대용 DocWen 0.23.0 이상을 사용하고, Linux에서는 완전히 압축 해제한 패키지를 수동으로 선택합니다. Linux 내보내기에는 x64와 기존 데이터를 덮어쓰지 않고 결과를 저장할 수 있는 파일 시스템이 필요합니다. 플러그인은 DocWen을 자동으로 다운로드하지 않습니다.
-- 플러그인은 `docwen.machine.v2`과 `docwen.artifact_bundle.v3`이 필요합니다. 호환되지 않는 DocWen은 다른 프로토콜로 전환하지 않고 거부됩니다.
-- 백그라운드 변환 연결이 호환되지 않아도 DocWen 데스크톱 앱은 별도로 열 수 있습니다.
-
-Store 설치 버전이 이 요구 사항을 충족하지 않으면 호환되는 휴대용 패키지를 사용하고 수동 설치에서 선택하세요.
-
-자동 감지는 Windows 전용이며 등록된 `docwen.exe` 별칭을 사용합니다. Linux에서는 수동 설치가 필수이며 압축을 푼 폴더, `DocWen` 또는 `DocWenCLI`를 선택합니다. 디스크에서 다른 프로그램을 검색하지 않으며 소프트웨어를 자동 다운로드하지 않습니다.
-
-## 설치
-
-### DocWen과 플러그인 설치
-
-1. Windows에서는 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97)에서 호환되는 DocWen 0.23.0 이상을 설치하거나 [DocWen Releases](https://github.com/ZHYX91/docwen/releases)의 Windows 패키지를 완전히 압축 해제하세요. Linux x64에서는 같은 페이지의 Linux 패키지를 압축 해제합니다.
-2. Community Plugins에서 DocWen Assistant를 설치합니다. 수동 설치는 [플러그인 릴리스](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)에서 `docwen-assistant-x.y.z.zip`을 받은 뒤 `main.js`, `manifest.json`, `styles.css`를 `<Vault>/.obsidian/plugins/docwen-assistant/`에 복사합니다.
-3. Community Plugins를 다시 불러오고 DocWen Assistant를 활성화합니다.
-4. Windows Store 버전은 자동 감지를 사용할 수 있습니다. Windows 휴대용 버전과 Linux에서는 **설정 → DocWen Assistant → 일반**에서 **설치 위치 직접 선택**을 선택하고 압축을 푼 폴더나 실행 파일을 지정하세요.
-
-### 업데이트할 때 설정 유지
-
-수동 업데이트에서는 `main.js`, `manifest.json`, `styles.css`만 교체하세요. 설정을 유지하려면 `data.json`을 보관하고, 초기화할 때만 삭제합니다. 폴더 이름은 `docwen-assistant`로 유지하세요.
-
-## 사용
-
-**현재 파일에서 가능한 작업만 표시됩니다.** 내보내기 명령은 파일 내용과 연결된 DocWen의 지원 기능에 따라 달라집니다. 내보내기는 선택한 폴더에 별도의 출력을 저장하고, 교정은 노트를 바꾸지 않습니다. **제목 번호 추가·제거는 Markdown 원문을 수정합니다.** 저장되지 않은 편집 내용이나 저장된 파일을 확인한 뒤 반영하며, 같은 경로에 여러 편집기가 있어 하나를 확정할 수 없으면 작업을 중단합니다.
-
-리본 아이콘을 누르거나 **DocWen Assistant 사이드바 열기**를 실행하면 사이드바를 열거나 포커스를 옮깁니다. 열린 파일이 없거나 DocWen을 설정하지 않아도 열 수 있습니다. 다시 열어도 현재 보고서는 유지됩니다.
-
-사이드바에는 두 개의 탭이 있습니다:
-
-- **교정**은 현재 Markdown 노트를 표시하고 교정을 시작하며, 새로 고침, 정렬, 진행 상태와 취소가 있는 보고서를 보여 줍니다. 다른 파일 형식이거나 이 사이드바의 교정 작업이 실행 중이면 시작 버튼이 비활성화됩니다.
-- **작업**은 현재 파일 이름과 경로, 파일과 DocWen이 지원하는 내보내기 형식, **DocWen 열기**, **현재 파일을 DocWen에서 열기**를 순서대로 표시합니다. 로컬 파일이 없으면 파일 작업은 비활성화되지만 DocWen은 열 수 있습니다.
-
-새 사이드바는 교정 탭에서 열리고 선택한 탭을 기억합니다. 탭을 전환해도 보고서와 스크롤 위치가 유지되며 교정은 취소되지 않습니다. 작업 탭을 열거나 내보내기 목록을 새로 고치면 사용 가능한 형식을 확인하며 변환은 시작하지 않습니다. 확인에 실패하면 재시도와 상세 정보 버튼이 표시됩니다. 오른쪽 클릭 메뉴나 명령 팔레트에서 교정을 시작하면 교정 탭으로 전환되지만, 완료 시 작업 탭에서 벗어나게 하지는 않습니다.
-
-파일 작업은 클릭할 때 Obsidian의 현재 파일을 다시 확인하므로 사이드바에 포커스가 있어도 사용할 수 있습니다. 파일을 바꾸면 버튼이 갱신되고 보고서는 유지됩니다. 보고서의 새로 고침 버튼은 계속 원래 노트를 교정합니다. 사이드바를 닫으면 이 사이드바에 속한 교정만 취소됩니다. 데스크톱 앱 제어는 독립적으로 실행됩니다.
-
-파일을 마우스 오른쪽 버튼으로 클릭한 뒤 **DocWen**을 열면 그 파일에서 사용할 수 있는 내보내기, 교정, 제목 번호 매기기 작업이 표시됩니다. 연결을 확인하려면 명령 팔레트에서 **DocWen 연결 확인**을 선택하세요. 여기서 파일 없이 DocWen을 실행할 수도 있습니다.
-
-템플릿이나 변환 사전 설정이 표시되면 선택한 뒤 출력 폴더를 지정합니다. 원본, 형식, 저장 위치와 이번 작업의 옵션을 확인하고 **내보내기**를 누르세요. 확인 창은 해당 작업에서 가져온 설정을 사용하며, 취소하면 변환을 시작하지 않습니다. DocWen이 단일 DOCX 또는 XLSX를 반환하면 선택한 폴더에 바로 저장합니다. Markdown과 여러 출력은 이미지 및 첨부 파일을 포함하는 별도 결과 폴더에 저장합니다. 완료 알림의 **결과 폴더 열기**로 확인할 수 있습니다. 출력이 있는 폴더가 열립니다. 기존 파일과 폴더는 덮어쓰지 않습니다.
-
 ## 설정
 
 Word로 내보내기 전에 **DocWen → 설정 → Markdown 해석**에서 필요한 **입력 확장**을 켜세요. 새 설치에서는 꺼져 있으며, Obsidian 입력 사전 설정으로 관련 확장을 함께 켤 수 있습니다.
@@ -92,11 +85,11 @@ Number Suite가 설치되지 않아도 Word 내보내기는 Markdown의 해당 �
 
 설정은 일반, Markdown으로, Word로, 교정의 네 탭으로 나뉩니다. 각 탭에서 관련 설명을 확인할 수 있습니다. 언어는 기본적으로 Obsidian을 따르며 일반 설정에서 바꿀 수 있습니다. 화살표 키나 Home/End 키로 탭을 전환할 수 있습니다.
 
+인터페이스 언어는 Assistant 자체의 문구와 레이아웃만 바꿉니다. 변환 언어, 템플릿 및 OCR은 작업 옵션과 DocWen 설정에서 관리합니다.
+
 ## 제한 사항
 
 - Markdown을 Word로 내보낼 때는 PNG, JPEG, GIF, BMP, WebP 이미지를 사용할 수 있습니다. SVG 또는 ICO 이미지를 삽입하면 내보내기가 중단됩니다. 이미지의 총 크기는 6 MB(6,000,000바이트)까지이며 같은 이미지는 여러 번 사용해도 한 번만 계산합니다.
-- 호환되는 로컬 DocWen이 설치된 Windows 또는 Linux 데스크톱을 지원합니다. Linux 내보내기에는 x64와 기존 데이터를 덮어쓰지 않고 결과를 저장할 수 있는 파일 시스템이 필요합니다.
-- 선택한 DocWen 폴더 또는 실행 파일 밖을 재귀적으로 검색하지 않습니다.
 - 처리 중 노트가 바뀌거나 결과를 안전하게 저장할 수 없으면 작업을 멈추고 확인을 요청합니다.
 
 Word로 내보낸 뒤 다시 변환해도 원본 Markdown이 그대로 복원되지는 않습니다. 지원되는 표시 내용은 변환되지만 미지원 문법, 포함된 노트의 펼침, 일부 서식은 유지되지 않을 수 있습니다. 원본 노트를 보관하고 다시 변환한 문서를 확인하세요.
@@ -109,6 +102,9 @@ Word로 내보낸 뒤 다시 변환해도 원본 Markdown이 그대로 복원되
 
 ## 다른 플러그인과 함께 사용하기
 
+<details>
+<summary>어떤 플러그인 작업이 노트를 수정하나요?</summary>
+
 | 프로젝트와 사용 안내 | 표시, 원본 편집, 출력 |
 | --- | --- |
 | [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.ko-KR.md) | 변환된 파일을 만듭니다. 입력 확장은 원본 구문을 해석하고, 내보내기 설정은 출력과 번호를 결정합니다. |
@@ -119,6 +115,8 @@ Word로 내보낸 뒤 다시 변환해도 원본 Markdown이 그대로 복원되
 | [Folder Nodes](https://github.com/ZHYX91/obsidian-folder-nodes/blob/main/docs/i18n/README.ko.md) | 화면은 노드 구조를 보여 줍니다. 만들기, 이동, 이름 변경, 병합, 삭제는 노트, 폴더 또는 구조 속성을 변경합니다. |
 | [Number Suite](https://github.com/ZHYX91/obsidian-number-suite/blob/main/docs/i18n/README.ko.md) | 가상 번호는 표시에 반영됩니다. 노트별 설정은 속성에 저장되며, 번호 쓰기·제거·다시 매기기는 제목 텍스트를 변경합니다. |
 | [Structural Tables](https://github.com/ZHYX91/obsidian-structural-tables/blob/main/docs/i18n/README.ko.md) | 표 보기와 모양 예시는 노트를 편집하지 않습니다. 표 편집은 Markdown을 수정하고, Base 변환은 레코드 파일을 만듭니다. |
+
+</details>
 
 ## 개발
 

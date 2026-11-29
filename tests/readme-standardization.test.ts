@@ -41,7 +41,7 @@ describe("README standardization contract", () => {
     expect(runReadmeCheck()).toMatchObject({ status: 0 });
   });
 
-  it("names the actual manual installation option in each setup guide", async () => {
+  it("names the manual installation option and first Word export controls in every setup guide", async () => {
     const localized = await readdir(path.join(projectRoot, "docs/i18n"));
     const guides = ["README.md", ...localized.map((name) => "docs/i18n/" + name)];
     for (const guide of guides) {
@@ -50,6 +50,12 @@ describe("README standardization contract", () => {
       const markdown = await readFile(path.join(projectRoot, guide), "utf8");
       const setupStep = markdown.split("\n").find((line) => line.startsWith("4. "));
       expect(setupStep, guide).toContain("**" + t("settingsConnectionManual") + "**");
+      const actions = "**" + t("sidebarActionsTab") + "**";
+      const word = "**" + t("sidebarExportDocx") + "**";
+      expect(markdown.split("\n").some((line) => line.includes(actions) && line.includes(word)), guide).toBe(true);
+      for (const executable of ["DocWen.exe", "DocWenCLI.exe", "DocWen", "DocWenCLI"]) {
+        expect(markdown, guide).toContain("`" + executable + "`");
+      }
     }
   });
 

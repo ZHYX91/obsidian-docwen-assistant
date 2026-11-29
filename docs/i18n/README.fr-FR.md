@@ -6,7 +6,47 @@ DocWen Assistant relie Obsidian à une installation locale de [DocWen](https://g
 
 > **DocWen est requis.** Installez une version compatible depuis [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), ou extrayez entièrement le ZIP portable proposé dans [DocWen Releases](https://github.com/ZHYX91/docwen/releases).
 
-La langue de l’interface change uniquement les textes et la disposition d’Assistant. La langue de conversion, les modèles et l’OCR dépendent des options de la tâche et des réglages de DocWen.
+## Configuration requise et compatibilité
+
+Utilisez Obsidian Desktop 1.12.7 ou ultérieur sous Windows ou Linux. Sous Linux, tout export exige une machine x64 et un système de fichiers permettant de créer le résultat en toute sécurité, même pour un seul fichier Word ou Excel.
+
+Sous Windows, l’installation du Store est détectée via l’alias `docwen.exe`. Pour une installation manuelle, sélectionnez le dossier extrait ou un exécutable (`DocWen.exe` / `DocWenCLI.exe` sous Windows, `DocWen` / `DocWenCLI` sous Linux). Si le contrôle de connexion demande une mise à jour, mettez DocWen à jour et réessayez. Vous pouvez ouvrir l’application DocWen séparément.
+
+## Installation
+
+### Installer DocWen et le plugin
+
+1. Sous Windows, installez une version compatible de DocWen 0.23.0 ou ultérieure depuis [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), ou extrayez le paquet Windows de [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Sous Linux x64, extrayez entièrement le paquet Linux de la même page.
+2. Installez DocWen Assistant depuis Community Plugins. Pour l’installation manuelle, téléchargez `docwen-assistant-x.y.z.zip` depuis les [versions du plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) et copiez `main.js`, `manifest.json` et `styles.css` dans `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Rechargez Community Plugins et activez DocWen Assistant.
+4. La version Windows du Store peut être détectée automatiquement. Pour Windows portable ou Linux, ouvrez **Paramètres → DocWen Assistant → Général**, choisissez **Choisir l’installation manuellement**, puis le dossier extrait ou l’exécutable.
+
+**Exporter une première note vers Word.** Ouvrez une note Markdown et le panneau latéral de l’assistant. Choisissez **Actions** → **Exporter vers Word**, sélectionnez un dossier et confirmez l’export. Ouvrez le DOCX dans ce dossier. La note d’origine est conservée.
+
+### Conserver les réglages lors des mises à jour
+
+Lors d’une mise à jour manuelle, remplacez seulement `main.js`, `manifest.json` et `styles.css`. Conservez `data.json` pour garder vos réglages ; supprimez-le uniquement pour les réinitialiser. Gardez le nom de dossier `docwen-assistant`.
+
+## Fonctionnalités
+
+Le plugin ouvre les fichiers dans DocWen, exporte vers Word/Excel/Markdown avec une destination explicite, gère la numérotation des titres Markdown, relit le Markdown et propose **Vérifier la connexion à DocWen**.
+
+## Utilisation
+
+**Les commandes proposées dépendent du fichier ouvert.** Une conversion nécessite une capacité compatible du DocWen connecté. L’export enregistre une sortie distincte, tandis que la relecture ne modifie pas la note. **L’ajout ou le retrait de numéros de titres modifie le Markdown.** Le texte de l’éditeur, même non enregistré, ou le fichier enregistré est vérifié avant l’écriture. Si plusieurs éditeurs du même fichier ne peuvent être distingués, l’opération s’arrête.
+
+Cliquez sur l’icône ou lancez **Ouvrir le panneau latéral DocWen Assistant** pour ouvrir ou sélectionner le panneau. Il s’ouvre même sans fichier ouvert ou sans configuration de DocWen. Une nouvelle ouverture conserve le rapport actuel.
+
+La barre latérale comporte deux onglets :
+
+- **Relecture** affiche la note Markdown actuelle, lance la vérification et présente le rapport avec actualisation, tri, progression et annulation. Le lancement est désactivé pour les autres types de fichiers ou pendant une vérification appartenant à cette barre.
+- **Actions** affiche le nom et le chemin du fichier, les formats d’export pris en charge par le fichier et DocWen, puis **Ouvrir DocWen** et **Ouvrir le fichier actuel dans DocWen**. Sans fichier local, les actions sur le fichier sont désactivées ; DocWen peut toujours être ouvert.
+
+Changer de fichier actualise les actions disponibles. Actualiser un rapport relance la vérification de sa note d’origine. Fermer le panneau arrête la relecture qui y est en cours.
+
+Faites un clic droit sur un fichier, puis ouvrez **DocWen** pour voir les actions disponibles : export, relecture et numérotation des titres. Dans la palette de commandes, choisissez **Vérifier la connexion à DocWen**. Vous pouvez aussi y lancer DocWen sans ouvrir de fichier.
+
+Choisissez un modèle ou un préréglage de conversion si proposé, puis un dossier de sortie. Vérifiez la source, le format, la destination et les options, puis cliquez sur **Exporter**. La fenêtre reprend les réglages capturés pour cette tâche ; l’annulation ne lance aucune conversion. Un DOCX ou XLSX unique est enregistré directement dans le dossier choisi lorsque DocWen renvoie un seul fichier. Markdown et les sorties groupées conservent leur propre dossier avec les images et pièces jointes. Après l’export, cliquez sur **Ouvrir le dossier du résultat** dans la notification. Cette action ouvre le dossier contenant la sortie. Les fichiers et dossiers existants ne sont pas remplacés.
 
 ## Captures d’écran
 
@@ -30,53 +70,6 @@ Choisissez le format de sortie, vérifiez les options et indiquez où enregistre
 
 ![Export DocWen Assistant selon les capacités](../assets/docwen-assistant-export-en.png)
 
-## Fonctionnalités
-
-Le plugin ouvre les fichiers dans DocWen, exporte vers Word/Excel/Markdown avec une destination explicite, gère la numérotation des titres Markdown, relit le Markdown et propose **Vérifier la connexion à DocWen**.
-
-## Configuration requise et compatibilité
-
-- Windows ou Linux et Obsidian 1.12.7 ou ultérieur ; le plugin fonctionne uniquement sur ordinateur.
-- Sous Windows, utilisez une version DocWen 0.23.0 ou ultérieure compatible du Store ou un paquet portable entièrement extrait ; sous Linux, utilisez un paquet entièrement extrait sélectionné manuellement. L’export sous Linux nécessite x64 et un système de fichiers capable de créer un dossier de résultat sans écraser les données existantes ; le plugin ne télécharge pas DocWen automatiquement.
-- Le plugin exige `docwen.machine.v2` et `docwen.artifact_bundle.v3` ; une version incompatible de DocWen est refusée au lieu d'utiliser un autre protocole.
-- Même si la connexion pour la conversion en arrière-plan est incompatible, vous pouvez essayer d’ouvrir l’application DocWen séparément.
-
-Si la version du Store ne répond pas à ces exigences, utilisez un paquet portable compatible et sélectionnez-le avec l’installation manuelle.
-
-La détection automatique est réservée à Windows, utilise l’alias enregistré `docwen.exe` et reste valide après les mises à jour Microsoft Store. Sous Linux, l’installation manuelle est obligatoire et accepte le dossier extrait, `DocWen` ou `DocWenCLI`. Le plugin ne recherche pas de programmes dans des dossiers arbitraires et ne télécharge aucun logiciel automatiquement.
-
-## Installation
-
-### Installer DocWen et le plugin
-
-1. Sous Windows, installez une version compatible de DocWen 0.23.0 ou ultérieure depuis [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), ou extrayez le paquet Windows de [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Sous Linux x64, extrayez entièrement le paquet Linux de la même page.
-2. Installez DocWen Assistant depuis Community Plugins. Pour l’installation manuelle, téléchargez `docwen-assistant-x.y.z.zip` depuis les [versions du plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) et copiez `main.js`, `manifest.json` et `styles.css` dans `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Rechargez Community Plugins et activez DocWen Assistant.
-4. La version Windows du Store peut être détectée automatiquement. Pour Windows portable ou Linux, ouvrez **Paramètres → DocWen Assistant → Général**, choisissez **Choisir l’installation manuellement**, puis le dossier extrait ou l’exécutable.
-
-### Conserver les réglages lors des mises à jour
-
-Lors d’une mise à jour manuelle, remplacez seulement `main.js`, `manifest.json` et `styles.css`. Conservez `data.json` pour garder vos réglages ; supprimez-le uniquement pour les réinitialiser. Gardez le nom de dossier `docwen-assistant`.
-
-## Utilisation
-
-**Les commandes proposées dépendent du fichier ouvert.** Une conversion nécessite une capacité compatible du DocWen connecté. L’export enregistre une sortie distincte, tandis que la relecture ne modifie pas la note. **L’ajout ou le retrait de numéros de titres modifie le Markdown.** Le texte de l’éditeur, même non enregistré, ou le fichier enregistré est vérifié avant l’écriture. Si plusieurs éditeurs du même fichier ne peuvent être distingués, l’opération s’arrête.
-
-Cliquez sur l’icône ou lancez **Ouvrir le panneau latéral DocWen Assistant** pour ouvrir ou sélectionner le panneau. Il s’ouvre même sans fichier ouvert ou sans configuration de DocWen. Une nouvelle ouverture conserve le rapport actuel.
-
-La barre latérale comporte deux onglets :
-
-- **Relecture** affiche la note Markdown actuelle, lance la vérification et présente le rapport avec actualisation, tri, progression et annulation. Le lancement est désactivé pour les autres types de fichiers ou pendant une vérification appartenant à cette barre.
-- **Actions** affiche le nom et le chemin du fichier, les formats d’export pris en charge par le fichier et DocWen, puis **Ouvrir DocWen** et **Ouvrir le fichier actuel dans DocWen**. Sans fichier local, les actions sur le fichier sont désactivées ; DocWen peut toujours être ouvert.
-
-Une nouvelle barre s’ouvre sur Relecture et mémorise l’onglet choisi. Changer d’onglet conserve le rapport et le défilement sans annuler la relecture. Ouvrir Actions ou actualiser la liste vérifie les formats disponibles sans lancer de conversion. En cas d’échec, des commandes pour réessayer et afficher les détails sont proposées. Une relecture lancée depuis le menu contextuel ou la palette sélectionne Relecture ; sa fin ne vous fait pas quitter Actions.
-
-Les actions déterminent le fichier actuel d’Obsidian au clic, même quand le panneau a le focus. Changer de fichier actualise les boutons et conserve le rapport. Le bouton d’actualisation du rapport vérifie toujours sa note d’origine. Fermer le panneau annule uniquement sa propre relecture ; le contrôle de l’application de bureau reste indépendant.
-
-Faites un clic droit sur un fichier, puis ouvrez **DocWen** pour voir les actions disponibles : export, relecture et numérotation des titres. Dans la palette de commandes, choisissez **Vérifier la connexion à DocWen**. Vous pouvez aussi y lancer DocWen sans ouvrir de fichier.
-
-Choisissez un modèle ou un préréglage de conversion si proposé, puis un dossier de sortie. Vérifiez la source, le format, la destination et les options, puis cliquez sur **Exporter**. La fenêtre reprend les réglages capturés pour cette tâche ; l’annulation ne lance aucune conversion. Un DOCX ou XLSX unique est enregistré directement dans le dossier choisi lorsque DocWen renvoie un seul fichier. Markdown et les sorties groupées conservent leur propre dossier avec les images et pièces jointes. Après l’export, cliquez sur **Ouvrir le dossier du résultat** dans la notification. Cette action ouvre le dossier contenant la sortie. Les fichiers et dossiers existants ne sont pas remplacés.
-
 ## Paramètres
 
 Avant l’export Word, activez les **extensions d’entrée** nécessaires dans **DocWen → Paramètres → Analyser Markdown**. Elles sont désactivées à l’installation ; le préréglage d’entrée Obsidian active le groupe correspondant.
@@ -92,11 +85,11 @@ L’export Word lit la syntaxe Number Suite même si ce plugin n’est pas insta
 
 Les paramètres sont répartis entre quatre onglets : Général, Exporter en Markdown, Exporter vers Word et Relecture. Chaque onglet contient les explications utiles. La langue suit Obsidian par défaut et peut être choisie dans les paramètres généraux. Utilisez les flèches ou les touches Début/Fin pour changer d’onglet.
 
+La langue de l’interface change uniquement les textes et la disposition d’Assistant. La langue de conversion, les modèles et l’OCR dépendent des options de la tâche et des réglages de DocWen.
+
 ## Limitations
 
 - Pour exporter du Markdown vers Word, utilisez des images PNG, JPEG, GIF, BMP ou WebP. Une image SVG ou ICO intégrée bloque l’export. La taille cumulée des images est limitée à 6 Mo (6 000 000 octets). Une image réutilisée ne compte qu’une fois.
-- Sur ordinateur Windows ou Linux avec une installation locale compatible de DocWen ; l’export sous Linux nécessite x64 et un système de fichiers permettant de sauvegarder les résultats sans écraser les données existantes.
-- Aucune recherche récursive en dehors du dossier ou du programme DocWen sélectionné.
 - Si la note change pendant le traitement ou si le résultat ne peut pas être enregistré en toute sécurité, l’opération s’arrête et vous demande de vérifier.
 
 Un aller-retour par Word ne remplace pas une sauvegarde du Markdown original. Le contenu visible pris en charge peut être reconverti, mais certaines syntaxes, les notes intégrées et des détails de mise en page peuvent être perdus. Conservez la note source et vérifiez le document reconverti.
@@ -109,6 +102,9 @@ L’export écrit dans le dossier choisi. La relecture ne modifie pas la note. L
 
 ## Utiliser les autres extensions
 
+<details>
+<summary>Quelles actions de ces extensions modifient mes notes ?</summary>
+
 | Projet et guide | Affichage, source et sortie |
 | --- | --- |
 | [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.fr-FR.md) | Crée les fichiers convertis. Les extensions d’entrée interprètent la syntaxe source ; les réglages d’export déterminent la sortie et sa numérotation. |
@@ -119,6 +115,8 @@ L’export écrit dans le dossier choisi. La relecture ne modifie pas la note. L
 | [Folder Nodes](https://github.com/ZHYX91/obsidian-folder-nodes/blob/main/docs/i18n/README.fr.md) | Les vues montrent la structure des nœuds. Créer, déplacer, renommer, fusionner et supprimer modifie les notes, les dossiers ou les propriétés structurelles. |
 | [Number Suite](https://github.com/ZHYX91/obsidian-number-suite/blob/main/docs/i18n/README.fr.md) | Les numéros virtuels changent l’affichage. Les réglages par note enregistrent des propriétés ; écrire, supprimer ou renuméroter les numéros modifie le texte des titres. |
 | [Structural Tables](https://github.com/ZHYX91/obsidian-structural-tables/blob/main/docs/i18n/README.fr.md) | La lecture des tableaux et l’exemple d’apparence ne modifient pas les notes. Éditer un tableau écrit du Markdown ; la conversion en Base crée des fichiers d’enregistrement. |
+
+</details>
 
 ## Développement
 

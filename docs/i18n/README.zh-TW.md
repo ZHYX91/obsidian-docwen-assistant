@@ -6,7 +6,51 @@ DocWen Assistant 將 Obsidian 連接到本機 [DocWen](https://github.com/ZHYX91
 
 > **必須安裝 DocWen 本體。** 請從 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安裝相容版本，或完整解壓縮 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 提供的 ZIP 可攜版。
 
-介面語言只改變 Assistant 本身的文字與版面。轉換語言、範本與 OCR 由工作選項及 DocWen 設定控制。
+## 使用要求與相容性
+
+需要 Windows 或 Linux 桌面版 Obsidian 1.12.7 以上版本。Linux 上的所有匯出都需要 x64，以及能安全建立結果的檔案系統；只匯出一份 Word 或 Excel 檔案也一樣。
+
+Windows 商店版可透過 `docwen.exe` 別名自動偵測。手動連線時，可選擇解壓縮後的資料夾或執行檔：Windows 選 `DocWen.exe` / `DocWenCLI.exe` 其中之一，Linux 選 `DocWen` / `DocWenCLI` 其中之一。連線檢查若提示升級，請更新 DocWen 後重試。仍可單獨開啟 DocWen 桌面程式。
+
+## 安裝
+
+### 安裝 DocWen 與外掛
+
+1. Windows 可從 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安裝相容的 DocWen 0.23.0 或更新版本，或從 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 下載並完整解壓縮 Windows 可攜版。Linux x64 請從同一頁面下載並解壓縮 Linux 套件。
+2. 從 Community Plugins 安裝 DocWen Assistant。手動安裝時，從[外掛發行頁](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)下載 `docwen-assistant-x.y.z.zip`，將 `main.js`、`manifest.json`、`styles.css` 複製到 `<Vault>/.obsidian/plugins/docwen-assistant/`。
+3. 重新載入 Community Plugins 並啟用 DocWen Assistant。
+4. Windows 商店版可自動偵測。Windows 可攜版與 Linux 使用者請開啟 **設定 → DocWen Assistant → 一般**，選擇**手動選擇安裝位置**，再選取解壓縮後的資料夾或執行檔。
+
+**試著匯出一份 Word 文件** 開啟一篇 Markdown 筆記，再開啟助手側欄。選擇**操作** → **匯出為 Word**，選好儲存資料夾，確認匯出。到該資料夾開啟 DOCX 即可，原筆記會保留。
+
+### 更新時保留設定
+
+手動更新時只替換 `main.js`、`manifest.json` 和 `styles.css`。保留 `data.json` 才能保留設定；只有想重設設定時才刪除。外掛資料夾名稱保持為 `docwen-assistant`。
+
+## 功能
+
+- 在 DocWen 開啟目前檔案或啟動 DocWen 視窗；
+- 匯出 Word、Excel、Markdown，並明確選擇輸出資料夾；
+- 新增或移除 Markdown 標題編號；
+- 在 Obsidian 側邊欄校對 Markdown；
+- 檢查 DocWen 連線及使用檔案右鍵選單命令。
+
+## 使用
+
+**先確認目前檔案支援哪些操作。** 匯出命令由檔案內容和本機 DocWen 提供的功能決定是否顯示；匯出會在指定目錄儲存獨立輸出，校對不會改動筆記。**新增／移除標題編號會修改 Markdown 原文**，寫入前會核對目前編輯器或已儲存檔案的內容；同一路徑有多個無法唯一判定的編輯器時會停止。
+
+點擊左側圖示，或執行「開啟 DocWen Assistant 側欄」命令，即可開啟或聚焦助手側欄。未開啟檔案或尚未設定 DocWen 時也可開啟，重複開啟會保留目前報告。
+
+側欄分為兩個頁籤：
+
+- **校對**：顯示目前的 Markdown 筆記，提供開始校對、報告、重新整理、排序、進度和取消。其他檔案或本側欄正在校對時，開始校對按鈕停用。
+- **操作**：先顯示目前檔案名稱和路徑，再顯示目前檔案與 DocWen 支援的匯出格式，最後提供**開啟 DocWen**和**在 DocWen 中開啟目前檔案**。沒有本機檔案時停用檔案操作，仍可開啟 DocWen。
+
+切換筆記後，可用操作會隨之更新。重新整理校對報告時，檢查的仍是產生報告的那篇筆記。關閉側欄會停止其中正在進行的校對。
+
+在檔案上按右鍵，開啟 **DocWen** 子選單，即可查看這個檔案可用的匯出、校對和標題編號功能。若要檢查連線，請在命令面板選「檢查 DocWen 連線」。也可以從這裡單獨啟動 DocWen。
+
+若出現範本或轉換預設選項，先完成選擇，再指定輸出目錄。確認來源檔案、格式、儲存位置和本次選項後，按下**匯出**。確認視窗使用本次工作已取得的設定，取消不會開始轉換。DocWen 傳回單一 DOCX 或 XLSX 時，直接儲存在所選目錄；Markdown 和組合輸出仍使用獨立結果資料夾，保留圖片與附件。完成後可在通知中選擇**開啟結果資料夾**，既有檔案與資料夾不會被覆寫；此操作會開啟輸出所在的資料夾。
 
 ## 螢幕截圖
 
@@ -30,57 +74,6 @@ DocWen Assistant 將 Obsidian 連接到本機 [DocWen](https://github.com/ZHYX91
 
 ![DocWen Assistant 匯出檔案](../assets/docwen-assistant-export-en.png)
 
-## 功能
-
-- 在 DocWen 開啟目前檔案或啟動 DocWen 視窗；
-- 匯出 Word、Excel、Markdown，並明確選擇輸出資料夾；
-- 新增或移除 Markdown 標題編號；
-- 在 Obsidian 側邊欄校對 Markdown；
-- 檢查 DocWen 連線及使用檔案右鍵選單命令。
-
-## 使用要求與相容性
-
-- 需要 Windows 或 Linux 和 Obsidian 1.12.7 或以上版本；外掛僅支援桌面端；
-- Windows 可使用 Microsoft Store 安裝版或完整解壓縮的可攜版 DocWen 0.23.0 或更新版本；Linux 使用手動選取的完整解壓縮套件。Linux 匯出需要 x64，以及能安全儲存新結果資料夾而不覆蓋既有資料的檔案系統；外掛不會自動下載 DocWen；
-- 外掛需要 `docwen.machine.v2` 與 `docwen.artifact_bundle.v3`；DocWen 版本不相容時會停止並提示，不會改用其他協定。
-- 即使背景轉換介面不相容，仍可嘗試單獨開啟 DocWen 桌面應用。
-
-Windows 商店安裝版不符合以上要求時，請使用相容的可攜包並透過「手動選擇安裝位置」選取；Linux 一律使用「手動選擇安裝位置」。
-
-自動偵測僅適用於 Windows，並使用已註冊的 `docwen.exe` 別名，Microsoft Store 更新後仍可使用。手動安裝在 Windows 接受解壓縮後的 DocWen 資料夾、`DocWen.exe` 或 `DocWenCLI.exe`，在 Linux 接受資料夾、`DocWen` 或 `DocWenCLI`。外掛不會在硬碟上搜尋其他程式，也不會自動下載軟體。
-
-## 安裝
-
-### 安裝 DocWen 與外掛
-
-1. Windows 可從 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安裝相容的 DocWen 0.23.0 或更新版本，或從 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 下載並完整解壓縮 Windows 可攜版。Linux x64 請從同一頁面下載並解壓縮 Linux 套件。
-2. 從 Community Plugins 安裝 DocWen Assistant。手動安裝時，從[外掛發行頁](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)下載 `docwen-assistant-x.y.z.zip`，將 `main.js`、`manifest.json`、`styles.css` 複製到 `<Vault>/.obsidian/plugins/docwen-assistant/`。
-3. 重新載入 Community Plugins 並啟用 DocWen Assistant。
-4. Windows 商店版可自動偵測。Windows 可攜版與 Linux 使用者請開啟 **設定 → DocWen Assistant → 一般**，選擇**手動選擇安裝位置**，再選取解壓縮後的資料夾或執行檔。
-
-### 更新時保留設定
-
-手動更新時只替換 `main.js`、`manifest.json` 和 `styles.css`。保留 `data.json` 才能保留設定；只有想重設設定時才刪除。外掛資料夾名稱保持為 `docwen-assistant`。
-
-## 使用
-
-**先確認目前檔案支援哪些操作。** 匯出命令由檔案內容和本機 DocWen 提供的功能決定是否顯示；匯出會在指定目錄儲存獨立輸出，校對不會改動筆記。**新增／移除標題編號會修改 Markdown 原文**，寫入前會核對目前編輯器或已儲存檔案的內容；同一路徑有多個無法唯一判定的編輯器時會停止。
-
-點擊左側圖示，或執行「開啟 DocWen Assistant 側欄」命令，即可開啟或聚焦助手側欄。未開啟檔案或尚未設定 DocWen 時也可開啟，重複開啟會保留目前報告。
-
-側欄分為兩個頁籤：
-
-- **校對**：顯示目前的 Markdown 筆記，提供開始校對、報告、重新整理、排序、進度和取消。其他檔案或本側欄正在校對時，開始校對按鈕停用。
-- **操作**：先顯示目前檔案名稱和路徑，再顯示目前檔案與 DocWen 支援的匯出格式，最後提供**開啟 DocWen**和**在 DocWen 中開啟目前檔案**。沒有本機檔案時停用檔案操作，仍可開啟 DocWen。
-
-新側欄預設開啟「校對」，並記住所選頁籤。切換頁籤保留報告和捲動位置，不取消進行中的校對。進入「操作」或重新整理匯出清單時會檢查可用格式，不會自動開始轉換；檢查失敗時提供重試和詳細資料。從右鍵選單或命令面板開始校對會切到「校對」，完成時不會將你從「操作」頁切走。
-
-檔案操作會在點擊時重新取得 Obsidian 的目前檔案，側欄取得焦點也不影響此行為。切換檔案會更新按鈕並保留已顯示的報告；報告的重新整理按鈕仍校對原來的來源筆記。關閉側欄只取消該側欄擁有的校對工作，GUI 控制獨立執行。
-
-在檔案上按右鍵，開啟 **DocWen** 子選單，即可查看這個檔案可用的匯出、校對和標題編號功能。若要檢查連線，請在命令面板選「檢查 DocWen 連線」。也可以從這裡單獨啟動 DocWen。
-
-若出現範本或轉換預設選項，先完成選擇，再指定輸出目錄。確認來源檔案、格式、儲存位置和本次選項後，按下**匯出**。確認視窗使用本次工作已取得的設定，取消不會開始轉換。DocWen 傳回單一 DOCX 或 XLSX 時，直接儲存在所選目錄；Markdown 和組合輸出仍使用獨立結果資料夾，保留圖片與附件。完成後可在通知中選擇**開啟結果資料夾**，既有檔案與資料夾不會被覆寫；此操作會開啟輸出所在的資料夾。
-
 ## 設定
 
 匯出 Word 前，請在 **DocWen → 設定 → 解析 Markdown**啟用需要的**輸入擴充**。新安裝時預設關閉，也可選擇輸入方向的 **使用 Obsidian 擴充預設**。
@@ -96,11 +89,11 @@ Windows 商店安裝版不符合以上要求時，請使用相容的可攜包並
 
 設定分為四頁：一般、轉為 Markdown、轉為 Word、校對。每頁都有相關說明，分頁也可水平捲動。介面語言預設「跟隨 Obsidian」，也可以在「一般」頁手動選擇。Windows 的 Microsoft Store 版可自動偵測；Linux 與 Windows 可攜版需要手動選擇安裝位置。可用方向鍵及 Home/End 切換分頁。
 
+介面語言只改變 Assistant 本身的文字與版面。轉換語言、範本與 OCR 由工作選項及 DocWen 設定控制。
+
 ## 限制
 
 - 將 Markdown 匯出為 Word 時，可使用 PNG、JPEG、GIF、BMP 和 WebP 圖片。嵌入 SVG 或 ICO 會中止匯出。圖片合計上限為 6 MB（6,000,000 位元組），重複引用同一張圖片只計算一次。
-- 支援 Windows 與 Linux 桌面端，且本機必須安裝相容的 DocWen；Linux 匯出需要 x64；如果檔案系統無法安全儲存結果，外掛會停止並提示你選擇其他目錄；
-- Windows 自動模式使用系統註冊的 Microsoft Store 安裝版；手動模式在 Windows 接受 DocWen 資料夾、`DocWen.exe` 或 `DocWenCLI.exe`，在 Linux 接受資料夾、`DocWen` 或 `DocWenCLI`；兩種模式都不會搜尋任意目錄；
 - 筆記在處理中發生變化，或結果無法安全儲存時，操作會停止並提示你檢查。
 
 Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能視為 Markdown 原文的精確備份。未支援的語法、嵌入筆記展開與部分版式可能無法保留；請保留來源筆記並檢查轉回的文件。
@@ -113,6 +106,9 @@ Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能
 
 ## 搭配其他外掛
 
+<details>
+<summary>哪些操作會更動我的筆記？</summary>
+
 | 專案與用法 | 顯示、原文修改與輸出 |
 | --- | --- |
 | [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.zh-TW.md) | 產生轉換後的檔案。輸入擴充解讀原文語法，匯出設定控制輸出及其編號。 |
@@ -123,6 +119,8 @@ Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能
 | [Folder Nodes](https://github.com/ZHYX91/obsidian-folder-nodes/blob/main/docs/i18n/README.zh-TW.md) | 檢視顯示節點結構。建立、移動、重新命名、合併和刪除操作會改動筆記、資料夾或結構屬性。 |
 | [Number Suite](https://github.com/ZHYX91/obsidian-number-suite/blob/main/docs/i18n/README.zh-TW.md) | 虛擬編號改變顯示。單篇筆記的設定會儲存屬性；寫入、移除或重新編號會修改標題文字。 |
 | [Structural Tables](https://github.com/ZHYX91/obsidian-structural-tables/blob/main/docs/i18n/README.zh-TW.md) | 查看表格和外觀範例不修改筆記。編輯表格會寫入 Markdown，轉換為 Base 會建立記錄檔案。 |
+
+</details>
 
 ## 開發
 

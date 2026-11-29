@@ -6,7 +6,47 @@ DocWen Assistant kết nối Obsidian với bản [DocWen](https://github.com/ZH
 
 > **Bắt buộc có DocWen.** Cài bản tương thích từ [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), hoặc giải nén hoàn toàn bản ZIP portable trong [DocWen Releases](https://github.com/ZHYX91/docwen/releases).
 
-Ngôn ngữ giao diện chỉ thay đổi văn bản và bố cục của Assistant. Ngôn ngữ chuyển đổi, mẫu và OCR được điều khiển bằng tùy chọn tác vụ và cài đặt DocWen.
+## Yêu cầu và khả năng tương thích
+
+Dùng Obsidian Desktop 1.12.7 trở lên trên Windows hoặc Linux. Trên Linux, mọi thao tác xuất đều cần kiến trúc x64 và hệ thống tệp cho phép tạo kết quả an toàn, kể cả khi chỉ xuất một tệp Word hay Excel.
+
+Trên Windows, bản Store được nhận diện qua bí danh `docwen.exe`. Khi chọn thủ công, hãy chọn thư mục đã giải nén hoặc tệp thực thi (`DocWen.exe` / `DocWenCLI.exe` trên Windows, `DocWen` / `DocWenCLI` trên Linux). Nếu bước kiểm tra kết nối yêu cầu cập nhật, hãy cập nhật DocWen rồi thử lại. Bạn vẫn có thể mở riêng ứng dụng DocWen.
+
+## Cài đặt
+
+### Cài DocWen và plugin
+
+1. Trên Windows, cài DocWen 0.23.0 trở lên tương thích từ [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), hoặc giải nén gói Windows từ [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Trên Linux x64, giải nén hoàn toàn gói Linux từ cùng trang.
+2. Cài DocWen Assistant từ Community Plugins. Nếu cài thủ công, tải `docwen-assistant-x.y.z.zip` từ [trang phát hành plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) rồi sao chép `main.js`, `manifest.json` và `styles.css` vào `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Tải lại Community Plugins rồi bật DocWen Assistant.
+4. Bản Windows từ Store có thể được nhận diện tự động. Với Windows portable hoặc Linux, mở **Cài đặt → DocWen Assistant → Chung**, chọn **Chọn nơi cài đặt thủ công** rồi chọn thư mục đã giải nén hoặc tệp thực thi.
+
+**Xuất ghi chú đầu tiên sang Word.** Mở một ghi chú Markdown và thanh bên của trợ lý. Chọn **Thao tác** → **Xuất sang Word**, chọn thư mục lưu rồi xác nhận xuất. Mở tệp DOCX trong thư mục đó. Ghi chú gốc được giữ nguyên.
+
+### Giữ thiết lập khi cập nhật
+
+Khi cập nhật thủ công, chỉ thay `main.js`, `manifest.json` và `styles.css`. Giữ `data.json` để giữ thiết lập; chỉ xóa khi muốn đặt lại. Giữ tên thư mục là `docwen-assistant`.
+
+## Tính năng
+
+Plugin mở tệp trong DocWen, xuất Word/Excel/Markdown vào thư mục đích đã chọn, thêm hoặc xóa số thứ tự tiêu đề Markdown, soát lỗi Markdown và chạy lệnh **Kiểm tra kết nối DocWen**.
+
+## Cách sử dụng
+
+**Lệnh khả dụng phụ thuộc vào tệp đang mở.** Chức năng chuyển đổi chỉ xuất hiện nếu DocWen được kết nối hỗ trợ thao tác đó cho nội dung tệp. Xuất lưu kết quả riêng; soát lỗi không sửa ghi chú. **Thêm hoặc xóa số thứ tự tiêu đề sẽ sửa Markdown.** Trước khi ghi, plugin kiểm tra nội dung trình soạn thảo (kể cả thay đổi chưa lưu) hoặc tệp đã lưu; nếu có nhiều trình soạn thảo cùng đường dẫn mà không xác định được nguồn, thao tác dừng lại.
+
+Bấm biểu tượng hoặc chạy **Mở thanh bên DocWen Assistant** để mở hoặc đưa tiêu điểm đến thanh bên. Bạn vẫn mở được thanh bên khi chưa mở tệp hoặc chưa cấu hình DocWen. Mở lại sẽ giữ báo cáo hiện tại.
+
+Thanh bên có hai thẻ:
+
+- **Hiệu đính** hiển thị ghi chú Markdown hiện tại, bắt đầu kiểm tra và hiển thị báo cáo với làm mới, sắp xếp, tiến độ và hủy. Nút bắt đầu bị vô hiệu hóa với loại tệp khác hoặc khi thanh bên này đang chạy tác vụ hiệu đính của nó.
+- **Thao tác** hiển thị tên và đường dẫn tệp, các định dạng xuất mà tệp và DocWen hỗ trợ, rồi **Mở DocWen** và **Mở tệp hiện tại trong DocWen**. Khi không có tệp cục bộ, thao tác với tệp bị vô hiệu hóa nhưng vẫn mở được DocWen.
+
+Khi đổi tệp, các thao tác có thể dùng sẽ thay đổi. Làm mới báo cáo sẽ kiểm tra lại ghi chú đã tạo ra báo cáo đó. Đóng thanh bên sẽ dừng tác vụ hiệu đính đang chạy ở đó.
+
+Nhấp chuột phải vào tệp rồi mở **DocWen** để xem các thao tác xuất, soát lỗi và đánh số tiêu đề có thể dùng cho tệp đó. Trong bảng lệnh, chọn **Kiểm tra kết nối DocWen**. Bạn cũng có thể mở DocWen từ đây mà không mở tệp.
+
+Chọn mẫu hoặc thiết lập chuyển đổi nếu được cung cấp, rồi chọn thư mục đầu ra. Kiểm tra tệp nguồn, định dạng, nơi lưu và các tùy chọn trước khi bấm **Xuất**. Cửa sổ dùng thiết lập đã lấy cho tác vụ này; hủy sẽ không bắt đầu chuyển đổi. Một DOCX hoặc XLSX được lưu trực tiếp vào thư mục đã chọn khi DocWen trả về một tệp. Markdown và các đầu ra theo nhóm giữ thư mục riêng chứa ảnh và tệp đính kèm. Sau khi hoàn tất, chọn **Mở thư mục kết quả** trong thông báo. Thao tác này mở thư mục chứa đầu ra. Tệp và thư mục có sẵn không bị ghi đè.
 
 ## Ảnh chụp màn hình
 
@@ -30,53 +70,6 @@ Chọn định dạng đầu ra, kiểm tra tùy chọn và chọn nơi lưu k�
 
 ![Xuất theo khả năng của DocWen Assistant](../assets/docwen-assistant-export-en.png)
 
-## Tính năng
-
-Plugin mở tệp trong DocWen, xuất Word/Excel/Markdown vào thư mục đích đã chọn, thêm hoặc xóa số thứ tự tiêu đề Markdown, soát lỗi Markdown và chạy lệnh **Kiểm tra kết nối DocWen**.
-
-## Yêu cầu và khả năng tương thích
-
-- Windows hoặc Linux và Obsidian 1.12.7 trở lên; plugin chỉ dành cho máy tính để bàn.
-- Trên Windows, dùng DocWen 0.23.0 trở lên tương thích từ Store hoặc gói portable đã giải nén hoàn toàn; trên Linux, dùng gói đã giải nén hoàn toàn và chọn thủ công. Xuất trên Linux yêu cầu x64 và hệ thống tệp có thể lưu kết quả mới mà không ghi đè dữ liệu hiện có; plugin không tự động tải DocWen.
-- Plugin yêu cầu `docwen.machine.v2` và `docwen.artifact_bundle.v3`; phiên bản DocWen không tương thích sẽ bị từ chối thay vì dùng giao thức khác.
-- Ngay cả khi kết nối chuyển đổi nền không tương thích, bạn vẫn có thể thử mở riêng ứng dụng DocWen.
-
-Nếu bản cài đặt từ Store không đáp ứng các yêu cầu này, hãy dùng gói portable tương thích và chọn gói đó trong chế độ cài đặt thủ công.
-
-Tự động phát hiện chỉ có trên Windows và dùng bí danh `docwen.exe` đã đăng ký. Trên Linux bắt buộc dùng cài đặt thủ công; có thể chọn thư mục đã giải nén, `DocWen` hoặc `DocWenCLI`. Plugin không tìm chương trình trong các thư mục tùy ý và không tự động tải phần mềm.
-
-## Cài đặt
-
-### Cài DocWen và plugin
-
-1. Trên Windows, cài DocWen 0.23.0 trở lên tương thích từ [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), hoặc giải nén gói Windows từ [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Trên Linux x64, giải nén hoàn toàn gói Linux từ cùng trang.
-2. Cài DocWen Assistant từ Community Plugins. Nếu cài thủ công, tải `docwen-assistant-x.y.z.zip` từ [trang phát hành plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) rồi sao chép `main.js`, `manifest.json` và `styles.css` vào `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Tải lại Community Plugins rồi bật DocWen Assistant.
-4. Bản Windows từ Store có thể được nhận diện tự động. Với Windows portable hoặc Linux, mở **Cài đặt → DocWen Assistant → Chung**, chọn **Chọn nơi cài đặt thủ công** rồi chọn thư mục đã giải nén hoặc tệp thực thi.
-
-### Giữ thiết lập khi cập nhật
-
-Khi cập nhật thủ công, chỉ thay `main.js`, `manifest.json` và `styles.css`. Giữ `data.json` để giữ thiết lập; chỉ xóa khi muốn đặt lại. Giữ tên thư mục là `docwen-assistant`.
-
-## Cách sử dụng
-
-**Lệnh khả dụng phụ thuộc vào tệp đang mở.** Chức năng chuyển đổi chỉ xuất hiện nếu DocWen được kết nối hỗ trợ thao tác đó cho nội dung tệp. Xuất lưu kết quả riêng; soát lỗi không sửa ghi chú. **Thêm hoặc xóa số thứ tự tiêu đề sẽ sửa Markdown.** Trước khi ghi, plugin kiểm tra nội dung trình soạn thảo (kể cả thay đổi chưa lưu) hoặc tệp đã lưu; nếu có nhiều trình soạn thảo cùng đường dẫn mà không xác định được nguồn, thao tác dừng lại.
-
-Bấm biểu tượng hoặc chạy **Mở thanh bên DocWen Assistant** để mở hoặc đưa tiêu điểm đến thanh bên. Bạn vẫn mở được thanh bên khi chưa mở tệp hoặc chưa cấu hình DocWen. Mở lại sẽ giữ báo cáo hiện tại.
-
-Thanh bên có hai thẻ:
-
-- **Hiệu đính** hiển thị ghi chú Markdown hiện tại, bắt đầu kiểm tra và hiển thị báo cáo với làm mới, sắp xếp, tiến độ và hủy. Nút bắt đầu bị vô hiệu hóa với loại tệp khác hoặc khi thanh bên này đang chạy tác vụ hiệu đính của nó.
-- **Thao tác** hiển thị tên và đường dẫn tệp, các định dạng xuất mà tệp và DocWen hỗ trợ, rồi **Mở DocWen** và **Mở tệp hiện tại trong DocWen**. Khi không có tệp cục bộ, thao tác với tệp bị vô hiệu hóa nhưng vẫn mở được DocWen.
-
-Thanh bên mới mở ở Hiệu đính và nhớ thẻ đã chọn. Chuyển thẻ giữ báo cáo và vị trí cuộn, không hủy hiệu đính. Mở Thao tác hoặc làm mới danh sách xuất sẽ kiểm tra các định dạng khả dụng mà không bắt đầu chuyển đổi. Nếu kiểm tra thất bại, có nút thử lại và xem chi tiết. Hiệu đính từ menu chuột phải hoặc bảng lệnh sẽ chọn Hiệu đính; khi hoàn tất sẽ không chuyển bạn khỏi Thao tác.
-
-Thao tác với tệp lấy tệp hiện tại của Obsidian ngay khi bấm, kể cả khi thanh bên đang có tiêu điểm. Chuyển tệp sẽ cập nhật các nút và giữ báo cáo. Nút làm mới báo cáo vẫn kiểm tra ghi chú nguồn ban đầu. Đóng thanh bên chỉ hủy tác vụ hiệu đính thuộc thanh bên đó; điều khiển ứng dụng máy tính hoạt động độc lập.
-
-Nhấp chuột phải vào tệp rồi mở **DocWen** để xem các thao tác xuất, soát lỗi và đánh số tiêu đề có thể dùng cho tệp đó. Trong bảng lệnh, chọn **Kiểm tra kết nối DocWen**. Bạn cũng có thể mở DocWen từ đây mà không mở tệp.
-
-Chọn mẫu hoặc thiết lập chuyển đổi nếu được cung cấp, rồi chọn thư mục đầu ra. Kiểm tra tệp nguồn, định dạng, nơi lưu và các tùy chọn trước khi bấm **Xuất**. Cửa sổ dùng thiết lập đã lấy cho tác vụ này; hủy sẽ không bắt đầu chuyển đổi. Một DOCX hoặc XLSX được lưu trực tiếp vào thư mục đã chọn khi DocWen trả về một tệp. Markdown và các đầu ra theo nhóm giữ thư mục riêng chứa ảnh và tệp đính kèm. Sau khi hoàn tất, chọn **Mở thư mục kết quả** trong thông báo. Thao tác này mở thư mục chứa đầu ra. Tệp và thư mục có sẵn không bị ghi đè.
-
 ## Cài đặt plugin
 
 Trước khi xuất Word, bật **phần mở rộng đầu vào** cần thiết tại **DocWen → Cài đặt → Phân tích Markdown**. Chúng mặc định tắt khi cài mới; cấu hình đầu vào Obsidian bật nhóm phần mở rộng liên quan.
@@ -92,11 +85,11 @@ Xuất Word đọc cú pháp Number Suite ngay cả khi không cài plugin này.
 
 Cài đặt được chia thành bốn thẻ: Chung, Xuất sang Markdown, Xuất sang Word và Hiệu đính. Mỗi thẻ có hướng dẫn cho các tùy chọn liên quan. Ngôn ngữ mặc định theo Obsidian và có thể đổi trong phần Chung. Bạn có thể dùng phím mũi tên hoặc Home/End để chuyển thẻ.
 
+Ngôn ngữ giao diện chỉ thay đổi văn bản và bố cục của Assistant. Ngôn ngữ chuyển đổi, mẫu và OCR được điều khiển bằng tùy chọn tác vụ và cài đặt DocWen.
+
 ## Giới hạn
 
 - Khi xuất Markdown sang Word, hãy dùng ảnh PNG, JPEG, GIF, BMP hoặc WebP. Ảnh SVG hoặc ICO nhúng trong ghi chú sẽ làm dừng quá trình xuất. Tổng dung lượng ảnh tối đa là 6 MB (6.000.000 byte). Một ảnh dùng nhiều lần chỉ được tính một lần.
-- Hỗ trợ máy tính để bàn Windows hoặc Linux có bản DocWen cục bộ tương thích; xuất trên Linux yêu cầu x64 và hệ thống tệp có thể lưu kết quả mà không ghi đè dữ liệu hiện có.
-- Không tìm kiếm đệ quy bên ngoài thư mục hoặc chương trình DocWen đã chọn.
 - Nếu ghi chú thay đổi trong khi xử lý hoặc không thể lưu kết quả an toàn, thao tác sẽ dừng và yêu cầu bạn kiểm tra.
 
 Chuyển sang Word rồi chuyển lại không thay thế bản sao lưu Markdown gốc. Nội dung hiển thị được hỗ trợ có thể chuyển lại, nhưng cú pháp chưa hỗ trợ, ghi chú nhúng và một số chi tiết bố cục có thể không được giữ. Hãy giữ ghi chú gốc và kiểm tra tài liệu sau khi chuyển lại.
@@ -109,6 +102,9 @@ Xuất ghi kết quả vào thư mục bạn chọn; soát lỗi không sửa gh
 
 ## Dùng cùng các plugin khác
 
+<details>
+<summary>Thao tác nào của các tiện ích này làm thay đổi ghi chú?</summary>
+
 | Dự án và hướng dẫn | Hiển thị, sửa nguồn và đầu ra |
 | --- | --- |
 | [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.vi-VN.md) | Tạo các tệp đã chuyển đổi. Phần mở rộng đầu vào diễn giải cú pháp nguồn; cài đặt xuất quyết định đầu ra và cách đánh số. |
@@ -119,6 +115,8 @@ Xuất ghi kết quả vào thư mục bạn chọn; soát lỗi không sửa gh
 | [Folder Nodes](https://github.com/ZHYX91/obsidian-folder-nodes/blob/main/docs/i18n/README.vi.md) | Các chế độ xem hiển thị cấu trúc nút. Tạo, di chuyển, đổi tên, gộp và xóa sẽ thay đổi ghi chú, thư mục hoặc thuộc tính cấu trúc. |
 | [Number Suite](https://github.com/ZHYX91/obsidian-number-suite/blob/main/docs/i18n/README.vi.md) | Số ảo thay đổi cách hiển thị. Cài đặt riêng cho ghi chú lưu các thuộc tính; ghi, xóa hoặc đánh số lại sẽ sửa văn bản tiêu đề. |
 | [Structural Tables](https://github.com/ZHYX91/obsidian-structural-tables/blob/main/docs/i18n/README.vi.md) | Xem bảng và mẫu giao diện không sửa ghi chú. Chỉnh sửa bảng ghi vào Markdown; chuyển sang Base tạo các tệp bản ghi. |
+
+</details>
 
 ## Phát triển
 
