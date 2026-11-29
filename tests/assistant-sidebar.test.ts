@@ -378,6 +378,9 @@ describe("Assistant sidebar tabs and exports", () => {
       const selected = root(view).querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
       selected.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
     };
+    const modified = new window.KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, cancelable: true });
+    expect(button(view, "tab-proofread").dispatchEvent(modified)).toBe(true);
+    expect(view.getState().activeTab).toBe("proofread");
     press("ArrowRight");
     expect(root(view).ownerDocument.activeElement).toBe(button(view, "tab-actions"));
     press("ArrowLeft");
