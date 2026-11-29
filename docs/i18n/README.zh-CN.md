@@ -2,7 +2,7 @@
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Español](README.es-ES.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru-RU.md) · [Tiếng Việt](README.vi-VN.md) · [العربية](README.ar.md)
 
-在 Obsidian 里就能用 DocWen 转换文件、校对 Markdown、给标题编号，不用每次切到另一个程序。实际处理由你电脑上安装的 [DocWen](https://github.com/ZHYX91/docwen) 完成；插件负责把 Obsidian 和它连接起来。
+在 Obsidian 里就能用 DocWen 转换文件、校对 Markdown、给标题编号，不用每次切到另一个程序。实际处理由你电脑上安装的 [DocWen](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.zh-CN.md) 完成；插件负责把 Obsidian 和它连接起来。
 
 > **必须安装 DocWen 本体。** Windows 可从 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安装 DocWen 0.23.0 或更高版本，也可使用便携版。Linux 请从 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 下载并完整解压 DocWen 0.17.0 或更高版本。
 

@@ -45,7 +45,11 @@ describe("README standardization contract", () => {
     const root = path.join(projectRoot, "docs/i18n");
     for (const guide of await readdir(root)) {
       const markdown = await readFile(path.join(root, guide), "utf8");
-      expect(markdown, guide).toContain(`https://github.com/ZHYX91/docwen/blob/main/docs/i18n/${guide})`);
+      const link = `(https://github.com/ZHYX91/docwen/blob/main/docs/i18n/${guide})`;
+      const introduction = markdown.split(/^## /mu)[0];
+      const coreRow = markdown.split("\n").find((line) => line.startsWith("| ") && line.includes(link));
+      expect(introduction, guide).toContain(link);
+      expect(coreRow, guide).toBeDefined();
     }
   });
 

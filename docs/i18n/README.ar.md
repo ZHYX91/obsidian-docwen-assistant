@@ -2,7 +2,7 @@
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Español](README.es-ES.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru-RU.md) · [Tiếng Việt](README.vi-VN.md) · [العربية](README.ar.md)
 
-أضف قدرات DocWen إلى Obsidian دون الخروج من ملاحظاتك. يمكنك تحويل الملفات إلى Word أو Excel أو Markdown، وتدقيق النص، وإضافة أرقام للعناوين. تُنفّذ العمليات محليًا عبر برنامج [DocWen](https://github.com/ZHYX91/docwen).
+أضف قدرات DocWen إلى Obsidian دون الخروج من ملاحظاتك. يمكنك تحويل الملفات إلى Word أو Excel أو Markdown، وتدقيق النص، وإضافة أرقام للعناوين. تُنفّذ العمليات محليًا عبر برنامج [DocWen](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.ar.md).
 
 > **يجب تثبيت DocWen أولًا.** استخدم الإصدار 0.23.0 (Windows) / 0.17.0 (Linux) أو أحدث المتوافق مع الإضافة. على Windows يمكنك تثبيته من [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97)، أو تنزيل الحزمة المناسبة من [إصدارات DocWen](https://github.com/ZHYX91/docwen/releases) وفك ضغطها بالكامل.
 
