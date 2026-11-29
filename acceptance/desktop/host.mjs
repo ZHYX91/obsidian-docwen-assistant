@@ -50,22 +50,23 @@ async function runInVault({ ids, outputDirectory }) {
     await until(() => tab && tab.containerEl.isConnected && tab.containerEl.textContent.trim().length > 0, "settings for " + id, 5000);
   }
   app.setting.close();
-  // A fresh desktop may show additional onboarding dialogs. Close their standard
-  // dismiss control as a user would before sending content-area pointer input.
-  const dismissed = [];
   const visibleModal = () => [...document.querySelectorAll(".modal-container")].reverse()
     .find(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== "hidden");
-  for (let attempt = 0; attempt < 4 && visibleModal(); attempt++) {
-    const modal = visibleModal();
-    const title = modal.querySelector(".modal-title")?.textContent.trim() ?? "";
-    const close = modal.querySelector(".modal-close-button");
-    check(close, "Unexpected startup overlay without a dismiss control: " + title);
-    dismissed.push(title);
-    close.click();
-    await until(() => !modal.isConnected || !modal.getBoundingClientRect().width, "close startup overlay " + title, 4000);
+  const describeModal = modal => JSON.stringify({
+    title: modal.querySelector(".modal-title")?.textContent.trim(),
+    buttons: [...modal.querySelectorAll("button")].map(button => button.textContent.trim()),
+  });
+  const onboarding = visibleModal();
+  if (onboarding) {
+    const title = onboarding.querySelector(".modal-title")?.textContent.trim();
+    const dismiss = [...onboarding.querySelectorAll("button")].find(button => button.textContent.trim() === "Got it");
+    check(title === "Quick Start with Chrono Notes" && dismiss, "Unexpected startup dialog: " + describeModal(onboarding));
+    dismiss.click();
+    await until(() => !onboarding.isConnected, "Chrono first-run guide dismissal", 4000);
+    checks.push("dismissed the Chrono first-run guide through its Got it button");
   }
-  check(!visibleModal(), "Startup overlays remained: " + dismissed.join(", "));
-  if (dismissed.length) checks.push("closed desktop onboarding: " + dismissed.join(", "));
+  const remaining = visibleModal();
+  if (remaining) throw new Error("Unexpected remaining startup dialog: " + describeModal(remaining));
   checks.push("all seven real settings pages rendered");
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
