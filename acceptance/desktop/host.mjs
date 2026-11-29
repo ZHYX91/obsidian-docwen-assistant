@@ -31,7 +31,14 @@ async function runInVault({ ids, outputDirectory }) {
   };
   const checks = [];
   const failures = [];
-  await app.plugins.setEnable(true);
+  // A new vault with community plugins opens Obsidian's official trust dialog.
+  // Let the host enable the seven local builds through its normal first-run action.
+  const trust = await until(() => Array.from(document.querySelectorAll(".modal button"))
+    .find(button => button.textContent.trim() === "Trust author and enable plugins"), "fixture vault trust prompt");
+  trust.click();
+  await until(() => !trust.isConnected && !document.querySelector(".modal-container"), "vault trust prompt dismissal");
+  await until(() => ids.every(id => app.plugins.plugins[id]), "all trusted plugins to finish loading");
+  checks.push("confirmed the official first-run prompt for the disposable vault");
   for (const id of ids) {
     check(app.plugins.plugins[id], "Plugin was not loaded: " + id);
     check(app.plugins.enabledPlugins.has(id), "Plugin was not enabled: " + id);
