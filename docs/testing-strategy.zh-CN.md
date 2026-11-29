@@ -46,6 +46,8 @@ Vitest 覆盖固定 LOCALAPPDATA 执行别名、PATH 相对启动目标拒绝、
 
 `npm test`、`npm run test:coverage` 和 `npm run check` 保持默认完整测试集。仅源码测试通过不能替代受支持宿主上的原生进程验证。前提检查不会延长生命周期等待期限，也不会跳过失败环境。
 
+Linux 发布包验收工作流在 Ubuntu x64 上使用正式发布的 CLI 运行现有包级测试，固定压缩包 SHA-256 和解压后的可执行文件身份。可以选择分支手动触发，更改该工作流、验收入口或所列夹具时也会运行。
+
 ## 固定 DocWen 包
 
 使用符合[平台版本要求](cli-integration.md)的完整 Windows 或 Linux x64 软件包，运行 `npm run acceptance:docwen-package`。验收脚本核对 CLI 可执行文件的绝对路径、字节数和 SHA-256，再在 Machine 初始化时核对确切的稳定版本号。[软件包验收说明](../acceptance/README.md)列出了需要设置的四个环境变量。
