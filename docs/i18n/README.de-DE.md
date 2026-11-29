@@ -87,10 +87,12 @@ Die Einstellungen sind auf vier Registerkarten verteilt: Allgemein, In Markdown 
 
 Die Oberflächensprache ändert nur Texte und Layout von Assistant. Ausgabesprache, Vorlagen und OCR werden durch die Aufgabenoptionen und DocWen-Einstellungen gesteuert.
 
+Fehlt nach einem DocWen-Update ein Format, führen Sie in der Befehlspalette **DocWen-Verbindung prüfen** aus. Öffnen Sie in der Seitenleiste **Aktionen** und wählen Sie **Verfügbare Exportformate aktualisieren**, um die Formate für die aktuelle Datei neu zu laden.
+
 ## Einschränkungen
 
 - Beim Word-Export aus Markdown werden PNG, JPEG, GIF, BMP und WebP unterstützt. Eingebettete SVG- oder ICO-Dateien verhindern den Export. Alle Bilder zusammen dürfen bis zu 6 MB (6.000.000 Byte) groß sein. Mehrfach verwendete Bilder zählen nur einmal.
-- Wenn sich die Notiz während der Verarbeitung ändert oder das Ergebnis nicht sicher gespeichert werden kann, hält der Vorgang an und fordert Sie zur Prüfung auf.
+- Hat sich die Datei während der Verarbeitung geändert, prüfen Sie vor dem nächsten Versuch die aktuelle Datei. Lässt sich das Schreiben laut Meldung nicht bestätigen, sehen Sie zuerst im gewählten Ausgabeordner nach, ob die Datei bereits vorhanden ist.
 
 Eine Konvertierung zu Word und zurück ersetzt keine Sicherung des ursprünglichen Markdown. Unterstützte sichtbare Inhalte lassen sich zurückwandeln; nicht unterstützte Syntax, eingebettete Notizen und manche Layoutdetails können verloren gehen. Bewahren Sie die Quellnotiz auf und prüfen Sie das zurückgewandelte Dokument.
 

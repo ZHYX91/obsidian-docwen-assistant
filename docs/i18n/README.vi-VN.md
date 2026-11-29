@@ -87,10 +87,12 @@ Cài đặt được chia thành bốn thẻ: Chung, Xuất sang Markdown, Xuấ
 
 Ngôn ngữ giao diện chỉ thay đổi văn bản và bố cục của Assistant. Ngôn ngữ chuyển đổi, mẫu và OCR được điều khiển bằng tùy chọn tác vụ và cài đặt DocWen.
 
+Nếu thiếu một định dạng sau khi cập nhật DocWen, hãy chạy **Kiểm tra kết nối DocWen** trong bảng lệnh. Mở **Thao tác** trên thanh bên rồi chọn **Làm mới các định dạng xuất khả dụng** để tải lại các định dạng có thể dùng với tệp hiện tại.
+
 ## Giới hạn
 
 - Khi xuất Markdown sang Word, hãy dùng ảnh PNG, JPEG, GIF, BMP hoặc WebP. Ảnh SVG hoặc ICO nhúng trong ghi chú sẽ làm dừng quá trình xuất. Tổng dung lượng ảnh tối đa là 6 MB (6.000.000 byte). Một ảnh dùng nhiều lần chỉ được tính một lần.
-- Nếu ghi chú thay đổi trong khi xử lý hoặc không thể lưu kết quả an toàn, thao tác sẽ dừng và yêu cầu bạn kiểm tra.
+- Nếu tệp thay đổi trong lúc xử lý, hãy kiểm tra tệp hiện tại trước khi bắt đầu lại. Nếu thông báo cho biết chưa thể xác nhận kết quả ghi, hãy mở thư mục đầu ra đã chọn để xem tệp đã được tạo hay chưa trước khi thử lại.
 
 Chuyển sang Word rồi chuyển lại không thay thế bản sao lưu Markdown gốc. Nội dung hiển thị được hỗ trợ có thể chuyển lại, nhưng cú pháp chưa hỗ trợ, ghi chú nhúng và một số chi tiết bố cục có thể không được giữ. Hãy giữ ghi chú gốc và kiểm tra tài liệu sau khi chuyển lại.
 

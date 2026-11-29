@@ -41,13 +41,16 @@ describe("README standardization contract", () => {
     expect(runReadmeCheck()).toMatchObject({ status: 0 });
   });
 
-  it("names the manual installation option and first Word export controls in every setup guide", async () => {
+  it("names the installation, first export and format refresh controls in every guide", async () => {
     const localized = await readdir(path.join(projectRoot, "docs/i18n"));
     const guides = ["README.md", ...localized.map((name) => "docs/i18n/" + name)];
     for (const guide of guides) {
       const locale = /README\.([^.]+)\.md$/u.exec(guide)?.[1] ?? "en";
       initI18n(locale);
       const markdown = await readFile(path.join(projectRoot, guide), "utf8");
+      const refresh = markdown.split("\n\n").find((paragraph) => paragraph.includes(t("sidebarRefreshExports")));
+      expect(refresh, guide).toContain(t("sidebarActionsTab"));
+      expect(refresh, guide).toContain(t("commandDoctor"));
       const setupStep = markdown.split("\n").find((line) => line.startsWith("4. "));
       expect(setupStep, guide).toContain("**" + t("settingsConnectionManual") + "**");
       const actions = "**" + t("sidebarActionsTab") + "**";

@@ -87,10 +87,12 @@ La configuración se divide en cuatro pestañas: General, Exportar a Markdown, E
 
 El idioma de la interfaz solo cambia los textos y el diseño de Assistant. El idioma de conversión, las plantillas y el OCR se controlan mediante las opciones de la tarea y los ajustes de DocWen.
 
+Si falta un formato después de actualizar DocWen, ejecuta **Comprobar conexión con DocWen** en la paleta de comandos. En **Acciones** de la barra lateral, pulsa **Actualizar formatos de exportación disponibles** para volver a cargar los formatos del archivo actual.
+
 ## Limitaciones
 
 - Para exportar Markdown a Word, usa imágenes PNG, JPEG, GIF, BMP o WebP. Una imagen SVG o ICO incrustada impide la exportación. En total se admiten hasta 6 MB (6 000 000 de bytes). Una imagen que se usa varias veces se cuenta una sola vez.
-- Si la nota cambia durante el proceso o el resultado no se puede guardar con seguridad, la operación se detiene y te pide que lo revises.
+- Si el archivo cambia durante el proceso, revísalo antes de volver a empezar. Si el aviso indica que no se pudo confirmar la escritura, comprueba si el archivo ya existe en la carpeta de salida seleccionada antes de reintentar la exportación.
 
 Convertir a Word y volver a Markdown no sustituye una copia del original. El contenido visible compatible se puede recuperar, pero algunas sintaxis, las notas incrustadas y ciertos detalles de formato pueden perderse. Conserva la nota original y revisa el documento convertido.
 

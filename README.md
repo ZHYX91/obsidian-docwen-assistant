@@ -95,10 +95,12 @@ Word export reads Number Suite syntax from Markdown even when Number Suite is no
 
 The interface language changes Assistant’s own text and layout, including proofreading reports that are already open. Conversion language, templates and OCR are controlled by the task options and DocWen settings.
 
+If a format is missing after updating DocWen, run **Check DocWen connection** from the command palette. In the sidebar, open **Actions** and choose **Refresh available export formats** to reload the formats for the current file.
+
 ## Limitations
 
 - When exporting Markdown to Word, use PNG, JPEG, GIF, BMP or WebP images. SVG and ICO stop the export. The images can total up to 6 MB (6,000,000 bytes); an image used several times counts once.
-- If the file changes during processing or the result cannot be saved safely, the plugin stops and asks you to check it.
+- If the file changes during processing, check the current file before starting again. If the notice says the write result could not be confirmed, check the chosen output folder for the file before retrying.
 
 Word round trips have limits. Visible supported content is converted back, but it is not an exact backup of the original Markdown. Unsupported syntax, embedded-note expansion and some layout details may not survive; keep the source note and review the returned document.
 
