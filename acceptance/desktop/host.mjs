@@ -65,19 +65,37 @@ async function runInVault({ ids, outputDirectory }) {
   const weekControl = await until(() => Array.from(calendar.view.contentEl.querySelectorAll("button"))
     .find(control => control.textContent.trim() === "Week"), "week mode button");
   weekControl.click();
-  await until(() => calendar.view.contentEl.querySelector('button[aria-label^="Choose a week"]'), "week mode");
+  await until(() => calendar.view.contentEl.querySelector('button[aria-label^="Choose a week:"]'), "week mode");
+  const opened = new Promise(resolve => {
+    const ref = app.workspace.on("window-open", (_host, win) => { app.workspace.offref(ref); resolve(win); });
+  });
   const popout = app.workspace.moveLeafToPopout(calendar);
   check(popout, "Host did not allocate a pop-out");
   const content = calendar.view.contentEl;
   await until(() => content.ownerDocument !== document && content.isConnected, "calendar moved to separate document");
-  const popWindow = content.ownerDocument.defaultView;
+  const popWindow = await Promise.race([opened, delay(5000).then(() => { throw new Error("Missing host window-open"); })]);
+  check(popWindow === content.ownerDocument.defaultView, "Mismatched pop-out document");
+  popWindow.focus();
+  await new Promise(resolve => popWindow.requestAnimationFrame(() => popWindow.requestAnimationFrame(resolve)));
   check(popWindow && popWindow !== window, "Calendar remained in main window");
   const button = await until(() => content.querySelector("button:not(:disabled)"), "calendar button in pop-out");
   button.focus();
   check(content.ownerDocument.activeElement === button, "Pop-out calendar button lost focus");
-  const pickerTrigger = await until(() => content.querySelector('button[aria-label^="Choose a week"]'), "week selector in pop-out");
+  const pickerTrigger = await until(() => content.querySelector('button[aria-label^="Choose a week:"]'), "week selector in pop-out");
+  pickerTrigger.focus();
   pickerTrigger.click();
-  await until(() => content.ownerDocument.querySelector('[role="dialog"]'), "week selector dialog");
+  const selectorDialog = () => content.querySelector('.chrono-notes-week-picker-popover, [role="dialog"]');
+  try {
+    await until(selectorDialog, "week selector dialog", 6000);
+  } catch (error) {
+    throw new Error(error.message + " " + JSON.stringify({
+      triggerLabel: pickerTrigger.getAttribute("aria-label"), expanded: pickerTrigger.getAttribute("aria-expanded"),
+      triggerConnected: pickerTrigger.isConnected, active: content.ownerDocument.activeElement?.className,
+      focused: content.ownerDocument.hasFocus(), mainDialogs: document.querySelectorAll('[role="dialog"]').length,
+      popDialogs: content.ownerDocument.querySelectorAll('[role="dialog"]').length,
+      weekButtons: [...content.querySelectorAll('[aria-haspopup="dialog"]')].map(node => [node.getAttribute("aria-label"), node.getAttribute("aria-expanded")]),
+    }));
+  }
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
   await delay(75);
   check(content.ownerDocument.querySelector('[role="dialog"]'), "Main-window Escape dismissed a pop-out dialog");
@@ -189,7 +207,7 @@ try {
   try {
     owner.stdin.end(externalText);
     for (let attempt = 0; attempt < 30 && externalRead("UTF8_STRING") !== externalText; attempt++) await delay(100);
-    const fromSystem = await session.evaluate("navigator.clipboard.readText()");
+    const fromSystem = await session.evaluate("Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Clipboard read timed out')),6000))])");
     assert.equal(fromSystem, externalText, "Obsidian did not read the externally owned X11 clipboard");
   } finally { owner.kill(); }
   console.log(JSON.stringify({ passed: [...result.checks, "reopened the delivered DOCX and verified both editor witnesses",
