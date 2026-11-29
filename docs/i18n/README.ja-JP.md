@@ -109,7 +109,7 @@ Word への変換と再変換は、元の Markdown の完全なバックアッ�
 
 | プロジェクトと使い方 | 表示・元のノートの編集・出力 |
 | --- | --- |
-| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.ja-JP.md) | 変換後のファイルを生成します。入力拡張が元の構文を解釈し、エクスポート設定が出力内容と番号を決めます。 |
+| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.ja-JP.md) | 変換後のファイルを生成します。入力拡張が元の構文を解釈し、エクスポート設定が出力内容と番号を決めます。 |
 | [DocWen Assistant](../product-requirements.md) | エクスポートは別の出力を保存し、校正は読み取りのみです。見出し番号の操作を実行すると、元の Markdown を編集します。 |
 | [Chrono Notes](https://github.com/ZHYX91/obsidian-chrono-notes/blob/main/docs/i18n/README.ja-JP.md) | カレンダーとタスクの表示はインデックスを参照します。完了状態や日付の変更は元の Markdown に書き込み、作成操作はノートを追加します。 |
 | [Property Order](https://github.com/ZHYX91/obsidian-property-order/blob/main/docs/i18n/README.ja-JP.md) | 候補の設定はメニューを変えます。値の並べ替えや移動は対象の YAML リストを編集し、文字列以外の値を文字列に変える場合があります。 |

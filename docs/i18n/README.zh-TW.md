@@ -113,7 +113,7 @@ Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能
 
 | 專案與用法 | 顯示、原文修改與輸出 |
 | --- | --- |
-| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.zh-TW.md) | 產生轉換後的檔案。輸入擴充解讀原文語法，匯出設定控制輸出及其編號。 |
+| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.zh-TW.md) | 產生轉換後的檔案。輸入擴充解讀原文語法，匯出設定控制輸出及其編號。 |
 | [DocWen Assistant](../product-requirements.zh-CN.md) | 匯出會儲存獨立輸出，校對僅讀取內容；明確執行標題編號操作時會修改原始 Markdown。 |
 | [Chrono Notes](https://github.com/ZHYX91/obsidian-chrono-notes/blob/main/docs/i18n/README.zh-TW.md) | 日曆與任務檢視讀取索引。勾選任務或調整日期會更新原始 Markdown，建立操作會新增筆記。 |
 | [Property Order](https://github.com/ZHYX91/obsidian-property-order/blob/main/docs/i18n/README.zh-TW.md) | 候選設定改變選單。重排或移動值會修改相關 YAML 清單，也可能把非文字值轉成字串。 |

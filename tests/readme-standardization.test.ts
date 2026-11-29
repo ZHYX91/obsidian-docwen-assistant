@@ -41,6 +41,14 @@ describe("README standardization contract", () => {
     expect(runReadmeCheck()).toMatchObject({ status: 0 });
   });
 
+  it("links each translated guide to the matching DocWen core guide", async () => {
+    const root = path.join(projectRoot, "docs/i18n");
+    for (const guide of await readdir(root)) {
+      const markdown = await readFile(path.join(root, guide), "utf8");
+      expect(markdown, guide).toContain(`https://github.com/ZHYX91/docwen/blob/main/docs/i18n/${guide})`);
+    }
+  });
+
   it("names the installation, first export and format refresh controls in every guide", async () => {
     const localized = await readdir(path.join(projectRoot, "docs/i18n"));
     const guides = ["README.md", ...localized.map((name) => "docs/i18n/" + name)];

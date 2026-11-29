@@ -109,7 +109,7 @@ A exportação grava na pasta escolhida e a revisão não modifica a nota. A num
 
 | Projeto e guia | Exibição, origem e saída |
 | --- | --- |
-| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.pt-BR.md) | Cria os arquivos convertidos. As extensões de entrada interpretam a sintaxe original; as configurações de exportação definem a saída e sua numeração. |
+| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.pt-BR.md) | Cria os arquivos convertidos. As extensões de entrada interpretam a sintaxe original; as configurações de exportação definem a saída e sua numeração. |
 | [DocWen Assistant](../product-requirements.md) | A exportação salva uma saída separada; a revisão apenas lê. As ações explícitas de numeração de títulos editam o Markdown original. |
 | [Chrono Notes](https://github.com/ZHYX91/obsidian-chrono-notes/blob/main/docs/i18n/README.pt-BR.md) | As visualizações do calendário e das tarefas leem o índice. Alterar a conclusão ou a data de uma tarefa modifica seu Markdown original; as ações de criação adicionam notas. |
 | [Property Order](https://github.com/ZHYX91/obsidian-property-order/blob/main/docs/i18n/README.pt-BR.md) | As configurações de sugestões mudam os menus. Reordenar ou mover valores edita as listas YAML envolvidas e pode converter valores não textuais em strings. |

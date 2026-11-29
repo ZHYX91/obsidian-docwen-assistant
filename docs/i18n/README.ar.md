@@ -118,7 +118,7 @@
 
 | المشروع والدليل | العرض وتعديل المصدر والمخرجات |
 | --- | --- |
-| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/user-guides/README.ar.md) | ينشئ الملفات المحوّلة. تفسّر امتدادات الإدخال صياغة المصدر، وتحدّد إعدادات التصدير المخرجات وترقيمها. |
+| [DocWen (Core)](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.ar.md) | ينشئ الملفات المحوّلة. تفسّر امتدادات الإدخال صياغة المصدر، وتحدّد إعدادات التصدير المخرجات وترقيمها. |
 | [DocWen Assistant](../product-requirements.md) | يحفظ التصدير ناتجًا منفصلًا، والتدقيق للقراءة فقط. أما إجراءات ترقيم العناوين الصريحة فتعدّل Markdown المصدر. |
 | [Chrono Notes](https://github.com/ZHYX91/obsidian-chrono-notes/blob/main/docs/i18n/README.ar.md) | تقرأ عروض التقويم والمهام الفهرس. يحدّث تغيير حالة المهمة أو تاريخها Markdown المصدر، وتضيف إجراءات الإنشاء ملاحظات جديدة. |
 | [Property Order](https://github.com/ZHYX91/obsidian-property-order/blob/main/docs/i18n/README.ar.md) | تغيّر إعدادات الاقتراحات القوائم المعروضة. تعيد عمليات ترتيب القيم أو نقلها كتابة قوائم YAML المعنية، وقد تحوّل القيم غير النصية إلى سلاسل نصية. |
