@@ -50,7 +50,22 @@ async function runInVault({ ids, outputDirectory }) {
     await until(() => tab && tab.containerEl.isConnected && tab.containerEl.textContent.trim().length > 0, "settings for " + id, 5000);
   }
   app.setting.close();
-  await until(() => !document.querySelector(".modal-container"), "settings overlay dismissal");
+  // A fresh desktop may show additional onboarding dialogs. Close their standard
+  // dismiss control as a user would before sending content-area pointer input.
+  const dismissed = [];
+  const visibleModal = () => [...document.querySelectorAll(".modal-container")].reverse()
+    .find(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== "hidden");
+  for (let attempt = 0; attempt < 4 && visibleModal(); attempt++) {
+    const modal = visibleModal();
+    const title = modal.querySelector(".modal-title")?.textContent.trim() ?? "";
+    const close = modal.querySelector(".modal-close-button");
+    check(close, "Unexpected startup overlay without a dismiss control: " + title);
+    dismissed.push(title);
+    close.click();
+    await until(() => !modal.isConnected || !modal.getBoundingClientRect().width, "close startup overlay " + title, 4000);
+  }
+  check(!visibleModal(), "Startup overlays remained: " + dismissed.join(", "));
+  if (dismissed.length) checks.push("closed desktop onboarding: " + dismissed.join(", "));
   checks.push("all seven real settings pages rendered");
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
