@@ -24,74 +24,74 @@ const config = {
     {
       label: "English",
       path: "README.md",
-      sections: ["Screenshots", "Features", "Requirements and compatibility", "Installation", "Usage", "Settings", "Limitations", "Privacy and security", "Related plugins", "Development", "Support", "License"],
-      subsections: ["Proofreading sidebar", "Proofreading settings", "Export files", "Install DocWen and the plugin", "Keep your settings when updating"],
+      sections: ["Requirements and compatibility", "Installation", "Features", "Usage", "Screenshots", "Settings", "Limitations", "Privacy and security", "Related plugins", "Development", "Support", "License"],
+      subsections: ["Install DocWen and the plugin", "Keep your settings when updating", "Proofreading sidebar", "Proofreading settings", "Export files"],
     },
     {
       label: "简体中文",
       path: "docs/i18n/README.zh-CN.md",
-      sections: ["截图", "功能", "使用要求与兼容性", "安装", "使用", "设置", "限制", "隐私与安全", "与其他插件配合使用", "开发", "支持", "许可证"],
-      subsections: ["校对侧边栏", "校对设置", "导出文件", "安装 DocWen 与插件", "升级时保留设置"],
+      sections: ["使用要求与兼容性", "安装", "功能", "使用", "截图", "设置", "限制", "隐私与安全", "与其他插件配合使用", "开发", "支持", "许可证"],
+      subsections: ["安装 DocWen 与插件", "升级时保留设置", "校对侧边栏", "校对设置", "导出文件"],
     },
     {
       label: "繁體中文",
       path: "docs/i18n/README.zh-TW.md",
-      sections: ["螢幕截圖", "功能", "使用要求與相容性", "安裝", "使用", "設定", "限制", "隱私與安全性", "搭配其他外掛", "開發", "支援", "授權"],
-      subsections: ["校對側邊欄", "校對設定", "匯出檔案", "安裝 DocWen 與外掛", "更新時保留設定"],
+      sections: ["使用要求與相容性", "安裝", "功能", "使用", "螢幕截圖", "設定", "限制", "隱私與安全性", "搭配其他外掛", "開發", "支援", "授權"],
+      subsections: ["安裝 DocWen 與外掛", "更新時保留設定", "校對側邊欄", "校對設定", "匯出檔案"],
     },
     {
       label: "日本語",
       path: "docs/i18n/README.ja-JP.md",
-      sections: ["スクリーンショット", "機能", "要件と互換性", "インストール", "使用方法", "設定", "制限", "プライバシーとセキュリティ", "ほかのプラグインとの連携", "開発", "サポート", "ライセンス"],
-      subsections: ["校正サイドバー", "校正設定", "ファイルのエクスポート", "DocWen とプラグインをインストール", "更新時に設定を残す"],
+      sections: ["要件と互換性", "インストール", "機能", "使用方法", "スクリーンショット", "設定", "制限", "プライバシーとセキュリティ", "ほかのプラグインとの連携", "開発", "サポート", "ライセンス"],
+      subsections: ["DocWen とプラグインをインストール", "更新時に設定を残す", "校正サイドバー", "校正設定", "ファイルのエクスポート"],
     },
     {
       label: "한국어",
       path: "docs/i18n/README.ko-KR.md",
-      sections: ["스크린샷", "기능", "요구 사항 및 호환성", "설치", "사용", "설정", "제한 사항", "개인정보 보호 및 보안", "다른 플러그인과 함께 사용하기", "개발", "지원", "라이선스"],
-      subsections: ["교정 사이드바", "교정 설정", "파일 내보내기", "DocWen과 플러그인 설치", "업데이트할 때 설정 유지"],
+      sections: ["요구 사항 및 호환성", "설치", "기능", "사용", "스크린샷", "설정", "제한 사항", "개인정보 보호 및 보안", "다른 플러그인과 함께 사용하기", "개발", "지원", "라이선스"],
+      subsections: ["DocWen과 플러그인 설치", "업데이트할 때 설정 유지", "교정 사이드바", "교정 설정", "파일 내보내기"],
     },
     {
       label: "Deutsch",
       path: "docs/i18n/README.de-DE.md",
-      sections: ["Screenshots", "Funktionen", "Voraussetzungen und Kompatibilität", "Installation", "Verwendung", "Einstellungen", "Einschränkungen", "Datenschutz und Sicherheit", "Zusammenspiel mit anderen Plugins", "Entwicklung", "Support", "Lizenz"],
-      subsections: ["Korrekturlese-Seitenleiste", "Einstellungen zum Korrekturlesen", "Dateien exportieren", "DocWen und das Plugin installieren", "Einstellungen beim Update behalten"],
+      sections: ["Voraussetzungen und Kompatibilität", "Installation", "Funktionen", "Verwendung", "Screenshots", "Einstellungen", "Einschränkungen", "Datenschutz und Sicherheit", "Zusammenspiel mit anderen Plugins", "Entwicklung", "Support", "Lizenz"],
+      subsections: ["DocWen und das Plugin installieren", "Einstellungen beim Update behalten", "Korrekturlese-Seitenleiste", "Einstellungen zum Korrekturlesen", "Dateien exportieren"],
     },
     {
       label: "Français",
       path: "docs/i18n/README.fr-FR.md",
-      sections: ["Captures d’écran", "Fonctionnalités", "Configuration requise et compatibilité", "Installation", "Utilisation", "Paramètres", "Limitations", "Confidentialité et sécurité", "Utiliser les autres extensions", "Développement", "Assistance", "Licence"],
-      subsections: ["Barre latérale de relecture", "Paramètres de relecture", "Exporter des fichiers", "Installer DocWen et le plugin", "Conserver les réglages lors des mises à jour"],
+      sections: ["Configuration requise et compatibilité", "Installation", "Fonctionnalités", "Utilisation", "Captures d’écran", "Paramètres", "Limitations", "Confidentialité et sécurité", "Utiliser les autres extensions", "Développement", "Assistance", "Licence"],
+      subsections: ["Installer DocWen et le plugin", "Conserver les réglages lors des mises à jour", "Barre latérale de relecture", "Paramètres de relecture", "Exporter des fichiers"],
     },
     {
       label: "Español",
       path: "docs/i18n/README.es-ES.md",
-      sections: ["Capturas de pantalla", "Funciones", "Requisitos y compatibilidad", "Instalación", "Uso", "Configuración", "Limitaciones", "Privacidad y seguridad", "Uso con otros complementos", "Desarrollo", "Soporte", "Licencia"],
-      subsections: ["Barra lateral de revisión", "Ajustes de corrección", "Exportar archivos", "Instalar DocWen y el complemento", "Conservar los ajustes al actualizar"],
+      sections: ["Requisitos y compatibilidad", "Instalación", "Funciones", "Uso", "Capturas de pantalla", "Configuración", "Limitaciones", "Privacidad y seguridad", "Uso con otros complementos", "Desarrollo", "Soporte", "Licencia"],
+      subsections: ["Instalar DocWen y el complemento", "Conservar los ajustes al actualizar", "Barra lateral de revisión", "Ajustes de corrección", "Exportar archivos"],
     },
     {
       label: "Português (Brasil)",
       path: "docs/i18n/README.pt-BR.md",
-      sections: ["Capturas de tela", "Recursos", "Requisitos e compatibilidade", "Instalação", "Uso", "Configurações", "Limitações", "Privacidade e segurança", "Uso com outros plugins", "Desenvolvimento", "Suporte", "Licença"],
-      subsections: ["Barra lateral de revisão", "Configurações de revisão", "Exportar arquivos", "Instalar o DocWen e o plugin", "Manter configurações ao atualizar"],
+      sections: ["Requisitos e compatibilidade", "Instalação", "Recursos", "Uso", "Capturas de tela", "Configurações", "Limitações", "Privacidade e segurança", "Uso com outros plugins", "Desenvolvimento", "Suporte", "Licença"],
+      subsections: ["Instalar o DocWen e o plugin", "Manter configurações ao atualizar", "Barra lateral de revisão", "Configurações de revisão", "Exportar arquivos"],
     },
     {
       label: "Русский",
       path: "docs/i18n/README.ru-RU.md",
-      sections: ["Снимки экрана", "Возможности", "Требования и совместимость", "Установка", "Использование", "Настройки", "Ограничения", "Конфиденциальность и безопасность", "Работа с другими плагинами", "Разработка", "Поддержка", "Лицензия"],
-      subsections: ["Боковая панель проверки", "Настройки корректуры", "Экспорт файлов", "Установка DocWen и плагина", "Сохранение настроек при обновлении"],
+      sections: ["Требования и совместимость", "Установка", "Возможности", "Использование", "Снимки экрана", "Настройки", "Ограничения", "Конфиденциальность и безопасность", "Работа с другими плагинами", "Разработка", "Поддержка", "Лицензия"],
+      subsections: ["Установка DocWen и плагина", "Сохранение настроек при обновлении", "Боковая панель проверки", "Настройки корректуры", "Экспорт файлов"],
     },
     {
       label: "Tiếng Việt",
       path: "docs/i18n/README.vi-VN.md",
-      sections: ["Ảnh chụp màn hình", "Tính năng", "Yêu cầu và khả năng tương thích", "Cài đặt", "Cách sử dụng", "Cài đặt plugin", "Giới hạn", "Quyền riêng tư và bảo mật", "Dùng cùng các plugin khác", "Phát triển", "Hỗ trợ", "Giấy phép"],
-      subsections: ["Thanh bên soát lỗi", "Cài đặt hiệu đính", "Xuất tệp", "Cài DocWen và plugin", "Giữ thiết lập khi cập nhật"],
+      sections: ["Yêu cầu và khả năng tương thích", "Cài đặt", "Tính năng", "Cách sử dụng", "Ảnh chụp màn hình", "Cài đặt plugin", "Giới hạn", "Quyền riêng tư và bảo mật", "Dùng cùng các plugin khác", "Phát triển", "Hỗ trợ", "Giấy phép"],
+      subsections: ["Cài DocWen và plugin", "Giữ thiết lập khi cập nhật", "Thanh bên soát lỗi", "Cài đặt hiệu đính", "Xuất tệp"],
     },
     {
       label: "العربية",
       path: "docs/i18n/README.ar.md",
-      sections: ["لقطات الشاشة", "الميزات", "المتطلبات والتوافق", "التثبيت", "الاستخدام", "الإعدادات", "القيود", "الخصوصية والأمان", "استخدام الإضافات الأخرى", "التطوير", "الدعم", "الترخيص"],
-      subsections: ["الشريط الجانبي للتدقيق", "إعدادات التدقيق اللغوي", "تصدير الملفات", "تثبيت DocWen والإضافة", "الاحتفاظ بالإعدادات عند التحديث"],
+      sections: ["المتطلبات والتوافق", "التثبيت", "الميزات", "الاستخدام", "لقطات الشاشة", "الإعدادات", "القيود", "الخصوصية والأمان", "استخدام الإضافات الأخرى", "التطوير", "الدعم", "الترخيص"],
+      subsections: ["تثبيت DocWen والإضافة", "الاحتفاظ بالإعدادات عند التحديث", "الشريط الجانبي للتدقيق", "إعدادات التدقيق اللغوي", "تصدير الملفات"],
     },
   ],
   packagedReadmeDir: null,
@@ -271,7 +271,7 @@ function validateReadme(language, title, navigation) {
       return [`**${commandLabel}**`, `**«${commandLabel}»**`]
         .reduce((count, writtenLabel) => count + body.split(writtenLabel).length - 1, 0);
     };
-    if (commandLabel === undefined || mentionsIn(sections[1]) !== 1 || mentionsIn(sections[4]) !== 1) {
+    if (commandLabel === undefined || mentionsIn(sections[2]) !== 1 || mentionsIn(sections[3]) !== 1) {
       errors.push(`${filePath} must use its current translated DocWen connection command in Features and Usage`);
     }
   }
