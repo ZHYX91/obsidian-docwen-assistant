@@ -110,6 +110,7 @@ export class SettingsTabs {
   }
 
   private onKeyDown(event: KeyboardEvent, currentIndex: number): void {
+    if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
     const isRtl = this.tabListEl.ownerDocument.defaultView
       ?.getComputedStyle(this.tabListEl).direction === "rtl";
     let targetIndex: number;

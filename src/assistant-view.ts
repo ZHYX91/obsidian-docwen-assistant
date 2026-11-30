@@ -342,6 +342,7 @@ export class AssistantView extends ItemView {
       };
       button.addEventListener("click", () => select(id));
       button.addEventListener("keydown", (event) => {
+        if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
         let target: AssistantTab;
         if (event.key === "Home") target = "proofread";
         else if (event.key === "End") target = "actions";
