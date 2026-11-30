@@ -11,7 +11,7 @@ import { VaultWriteError } from "./vault-write-transaction";
 export async function captureExportTarget(app: App, directory: string, signal: AbortSignal) {
   const parent = await captureOutputDirectory(directory, signal);
   return {
-    async publish<T>(outputRoot: string, commit: PublicationCommit<T>, assertSource?: PublicationGuard): Promise<T> {
+    async publish<T>(outputRoot: string, commit: PublicationCommit<T>, assertSource: PublicationGuard): Promise<T> {
       if (signal.aborted) throw signal.reason ?? new DOMException("Operation cancelled", "AbortError");
       try {
         await parent.assertCurrent();
@@ -26,12 +26,13 @@ export async function captureExportTarget(app: App, directory: string, signal: A
       } catch (error) {
         if (!isErrno(error, "ENOENT")) throw error;
       }
-      assertNoResultEditor(app, outputRoot);
-      return commit(() => {
+      const assertPublication = () => {
         signal.throwIfAborted();
-        assertSource?.();
+        assertSource();
         assertNoResultEditor(app, outputRoot);
-      });
+      };
+      assertPublication();
+      return commit(assertPublication);
     },
   };
 }
