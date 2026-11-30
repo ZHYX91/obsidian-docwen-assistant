@@ -6,6 +6,11 @@ export interface OpenMarkdownTarget {
   readonly editor: Editor;
 }
 
+/** Reading view owns its current text separately from the hidden source editor. */
+export function openMarkdownText(target: OpenMarkdownTarget): string {
+  return target.view.getMode() === "preview" ? target.view.getViewData() : target.editor.getValue();
+}
+
 export type OpenMarkdownTargetLookup =
   | { readonly kind: "closed" }
   | { readonly kind: "open"; readonly target: OpenMarkdownTarget }

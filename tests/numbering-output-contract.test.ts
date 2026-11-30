@@ -21,7 +21,7 @@ function noteHost(open: boolean) {
       content = transaction.changes[0].text;
     }),
   };
-  const view = { file, editor, requestSave: vi.fn() };
+  const view = { file, editor, getMode: () => "source", requestSave: vi.fn() };
   const leaf = { view };
   const app = {
     workspace: { getLeavesOfType: () => open ? [leaf] : [] },

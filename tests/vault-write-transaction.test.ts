@@ -1,15 +1,56 @@
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {} }));
 
 describe("VaultWriteTransaction", () => {
+  it.each(["unchanged", "changed-on-switch", "returned-to-reading"])("numbers the displayed Reading view from a verified editor (%s)", async (change) => {
+    const { VaultWriteTransaction } = await import("../src/host/vault-write-transaction");
+    const file = { path: "Reading.md", name: "Reading.md" };
+    const displayed = "# Current note\n";
+    let mode = "preview";
+    let text = "# Previously cached\n";
+    const editor = {
+      getValue: () => text,
+      offsetToPos: () => ({ line: 1, ch: 0 }),
+      transaction: vi.fn((transaction: { changes: Array<{ text: string }> }) => { text = transaction.changes[0].text; }),
+    };
+    const view = { file, editor, getMode: () => mode, getViewData: () => displayed, requestSave: vi.fn() };
+    const previousState = { type: "markdown", state: { file: file.path, mode, source: false }, pinned: true };
+    const leaf = {
+      view, getViewState: () => previousState,
+      setViewState: vi.fn(async (next: typeof previousState) => {
+        mode = next.state.mode;
+        text = change === "changed-on-switch" ? "# Different note content\n" : displayed;
+      }),
+    };
+    const app = { workspace: { getLeavesOfType: () => [leaf] }, vault: { getFileByPath: () => file } };
+    const transform = vi.fn(async (input: string, output: string) => {
+      expect(await readFile(input, "utf8")).toBe(displayed);
+      await writeFile(output, "# 1. Current note\n");
+      if (change === "returned-to-reading") mode = "preview";
+    });
+    const operation = new VaultWriteTransaction(app as never).run(file as never, transform, new AbortController().signal);
+    if (change === "unchanged") {
+      await operation;
+      expect(text).toBe("# 1. Current note\n");
+      expect(editor.transaction).toHaveBeenCalledOnce();
+      expect(view.requestSave).toHaveBeenCalledOnce();
+    } else {
+      await expect(operation).rejects.toMatchObject({ code: change === "changed-on-switch" ? "vault_content_conflict" : "vault_target_changed" });
+      expect(editor.transaction).not.toHaveBeenCalled();
+      expect(view.requestSave).not.toHaveBeenCalled();
+      if (change === "changed-on-switch") expect(transform).not.toHaveBeenCalled();
+    }
+    expect(leaf.setViewState).toHaveBeenCalledWith({ ...previousState, state: { ...previousState.state, mode: "source" } });
+  });
+
   it("preserves a confirmed editor commit but does not save a rebound view", async () => {
     const { VaultWriteTransaction } = await import("../src/host/vault-write-transaction");
     const file = { path: "note.md" };
     let value = "# Heading\n";
-    const view = { file, requestSave: vi.fn() };
+    const view = { file, getMode: () => "source", requestSave: vi.fn() };
     const editor = {
       getValue: () => value,
       offsetToPos: () => ({ line: 1, ch: 0 }),
@@ -50,7 +91,7 @@ describe("VaultWriteTransaction", () => {
           value = transaction.changes[0].text;
         }),
       };
-      const view = { file, editor, requestSave: vi.fn() };
+      const view = { file, editor, getMode: () => "source", requestSave: vi.fn() };
       const leaf = { view };
       const app = {
         workspace: { getLeavesOfType: vi.fn(() => [leaf]) },
@@ -83,7 +124,7 @@ describe("VaultWriteTransaction", () => {
     const replacement = { ...file };
     const editor = { getValue: vi.fn(() => "# Heading\n") };
     const app = {
-      workspace: { getLeavesOfType: vi.fn(() => [{ view: { file: replacement, editor } }]) },
+      workspace: { getLeavesOfType: vi.fn(() => [{ view: { file: replacement, editor, getMode: () => "source" } }]) },
       vault: { getFileByPath: vi.fn(() => replacement) },
     };
     const transform = vi.fn();
@@ -105,7 +146,7 @@ describe("VaultWriteTransaction", () => {
       }),
     };
     const file = { path: "note.md", name: "note.md" };
-    const view = { file, editor, requestSave: vi.fn() };
+    const view = { file, editor, getMode: () => "source", requestSave: vi.fn() };
     const leaf = { view };
     const app = {
       workspace: { getLeavesOfType: vi.fn(() => [leaf]) },
@@ -133,7 +174,7 @@ describe("VaultWriteTransaction", () => {
       transaction: vi.fn(),
     };
     const file = { path: "note.md", name: "note.md" };
-    const view = { file, editor, requestSave: vi.fn() };
+    const view = { file, editor, getMode: () => "source", requestSave: vi.fn() };
     const leaf = { view };
     const app = {
       workspace: { getLeavesOfType: vi.fn(() => [leaf]) },
@@ -163,7 +204,7 @@ describe("VaultWriteTransaction", () => {
       transaction: vi.fn(),
     };
     const file = { path: "note.md", name: "note.md" };
-    const view = { file, editor, requestSave: vi.fn() };
+    const view = { file, editor, getMode: () => "source", requestSave: vi.fn() };
     const originalLeaf = { id: "original" };
     let leaves = [{ ...originalLeaf, view }];
     const app = {
@@ -290,7 +331,7 @@ describe("VaultWriteTransaction", () => {
     const vault = {
       readBinary: vi.fn().mockResolvedValue(new TextEncoder().encode("# Heading\n").buffer),
       process: vi.fn(async (_file, update: (value: string) => string) => {
-        leaves = [{ view: { file, editor, requestSave: vi.fn() } }];
+        leaves = [{ view: { file, editor, getMode: () => "source", requestSave: vi.fn() } }];
         return update("# Heading\n");
       }),
       getFileByPath: vi.fn(() => file),

@@ -1,4 +1,4 @@
-import { readEditorInput, readVaultInput } from "./vault-input";
+import { readVaultInput, validateMarkdownInput } from "./vault-input";
 import {
   buildDeclaredMarkdownInputs,
   logicalPathFor,
@@ -20,6 +20,7 @@ import type { FileInspection, RuntimeRoute } from "../docwen/client";
 import {
   isSameOpenMarkdownTarget,
   locateOpenMarkdownTarget,
+  openMarkdownText,
 } from "./open-markdown-target";
 import { VaultWriteError } from "./vault-write-transaction";
 
@@ -98,19 +99,22 @@ export class VaultReadSnapshot {
     if (target !== null && target.view.file !== file) {
       throw new VaultWriteError("vault_target_changed", "The Markdown editor belongs to a different file object.");
     }
-    const editor = target?.editor ?? null;
-    const original = editor ? readEditorInput(editor) : await readVaultInput(this.app.vault, file, signal);
+    const mode = target?.view.getMode();
+    const original = target
+      ? validateMarkdownInput(openMarkdownText(target))
+      : await readVaultInput(this.app.vault, file, signal);
     assertSourceIdentity();
     const contentSha256 = sha256(original);
     let published = false;
     const assertPublicationIdentity = (): void => {
       throwIfAborted(signal);
       assertSourceIdentity();
-      if (editor) {
-        if (target === null || target.view.file !== file || !isSameOpenMarkdownTarget(this.app.workspace, originalPath, target)) {
+      if (target) {
+        if (target.view.file !== file || target.view.getMode() !== mode
+          || !isSameOpenMarkdownTarget(this.app.workspace, originalPath, target)) {
           throw new VaultWriteError("vault_target_changed", "The Markdown editor changed during the DocWen operation.");
         }
-        if (editor.getValue() !== original) {
+        if (openMarkdownText(target) !== original) {
           throw new VaultWriteError("vault_content_conflict", "The editor changed during the DocWen operation.");
         }
       } else {
@@ -120,7 +124,7 @@ export class VaultReadSnapshot {
     };
     const assertCurrent = async (): Promise<void> => {
       assertPublicationIdentity();
-      if (!editor) {
+      if (!target) {
         const current = await readVaultInput(this.app.vault, file, signal);
         assertPublicationIdentity();
         if (sha256(current) !== contentSha256) {
