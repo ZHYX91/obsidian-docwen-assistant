@@ -614,40 +614,6 @@ describe("settings surface lifecycle", () => {
     }
   });
 
-  it.each(["dismiss", "newer chooser"] as const)("ignores a late location after %s", async (change) => {
-    const { DEFAULT_SETTINGS } = await import("../src/settings-model");
-    const { SettingTab } = await import("../src/settings");
-    const root = mkdtempSync(path.join(tmpdir(), "docwen-dismissed-picker-"));
-    try {
-      const cli = path.join(root, process.platform === "win32" ? "DocWenCLI.exe" : "DocWenCLI");
-      writeFileSync(cli, "fixture", { mode: 0o755 });
-      hostState.files.add(cli);
-      type Choice = { canceled: boolean; filePaths: string[] };
-      let complete!: (result: Choice) => void;
-      const choice = new Promise<Choice>((resolve) => { complete = resolve; });
-      hostState.dialog = { showOpenDialog: vi.fn(() => choice) };
-      const plugin = settingsPlugin({ ...DEFAULT_SETTINGS, docwenConnectionMode: "manual" });
-      const tab = new SettingTab({} as never, plugin as never);
-      tab.display();
-      buttons.find((button) => button.label === "Choose program…")!.click!();
-      expect(hostState.dialog.showOpenDialog).toHaveBeenCalledOnce();
-      if (change === "dismiss") tab.hide();
-      else {
-        hostState.dialog = { showOpenDialog: vi.fn().mockResolvedValue({ canceled: true, filePaths: [] }) };
-        buttons.find((button) => button.label === "Choose DocWen folder…")!.click!();
-        expect(hostState.dialog.showOpenDialog).toHaveBeenCalledOnce();
-      }
-      complete({ canceled: false, filePaths: [cli] });
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(plugin.settings.docwenCliPath).toBe("");
-      expect(plugin.saveSettings).not.toHaveBeenCalled();
-      expect(plugin.resetDocWenRuntime).not.toHaveBeenCalled();
-      expect(plugin.runDoctorCheck).not.toHaveBeenCalled();
-    } finally {
-      rmSync(root, { recursive: true, force: true });
-    }
-  });
-
   it("lets the host hide the settings surface before clearing local element references", async () => {
     const { DEFAULT_SETTINGS } = await import("../src/settings-model");
     const { SettingTab } = await import("../src/settings");
@@ -947,6 +913,40 @@ describe("settings surface lifecycle", () => {
     expect([...dropdown.options.keys()]).toEqual(["default", "none", "orphaned-id"]);
     expect(save).not.toHaveBeenCalled();
     cleanup();
+  });
+
+  it.each(["dismiss", "newer chooser"] as const)("ignores a late location after %s", async (change) => {
+    const { DEFAULT_SETTINGS } = await import("../src/settings-model");
+    const { SettingTab } = await import("../src/settings");
+    const root = mkdtempSync(path.join(tmpdir(), "docwen-dismissed-picker-"));
+    try {
+      const cli = path.join(root, process.platform === "win32" ? "DocWenCLI.exe" : "DocWenCLI");
+      writeFileSync(cli, "fixture", { mode: 0o755 });
+      hostState.files.add(cli);
+      type Choice = { canceled: boolean; filePaths: string[] };
+      let complete!: (result: Choice) => void;
+      const choice = new Promise<Choice>((resolve) => { complete = resolve; });
+      hostState.dialog = { showOpenDialog: vi.fn(() => choice) };
+      const plugin = settingsPlugin({ ...DEFAULT_SETTINGS, docwenConnectionMode: "manual" });
+      const tab = new SettingTab({} as never, plugin as never);
+      tab.display();
+      buttons.find((button) => button.label === "Choose program…")!.click!();
+      expect(hostState.dialog.showOpenDialog).toHaveBeenCalledOnce();
+      if (change === "dismiss") tab.hide();
+      else {
+        hostState.dialog = { showOpenDialog: vi.fn().mockResolvedValue({ canceled: true, filePaths: [] }) };
+        buttons.find((button) => button.label === "Choose DocWen folder…")!.click!();
+        expect(hostState.dialog.showOpenDialog).toHaveBeenCalledOnce();
+      }
+      complete({ canceled: false, filePaths: [cli] });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(plugin.settings.docwenCliPath).toBe("");
+      expect(plugin.saveSettings).not.toHaveBeenCalled();
+      expect(plugin.resetDocWenRuntime).not.toHaveBeenCalled();
+      expect(plugin.runDoctorCheck).not.toHaveBeenCalled();
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 });
 
