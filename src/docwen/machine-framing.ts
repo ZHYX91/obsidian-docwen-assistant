@@ -1,5 +1,7 @@
 import { TextDecoder } from "node:util";
 
+import { LocalCliError } from "./errors";
+
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const MAX_MESSAGE_BYTES = 16 * 1024 * 1024;
 const HEADER_LIMIT_BYTES = 64;
@@ -9,9 +11,13 @@ const EMBEDDED_HEADER_PATTERN = new RegExp(HEADER_SOURCE, "gu");
 
 export type JsonObject = Record<string, unknown>;
 
+function frameSizeError(): LocalCliError {
+  return new LocalCliError("cli_machine_frame_too_large", "DocWen Machine message exceeds 16 MiB.", { limitBytes: MAX_MESSAGE_BYTES });
+}
+
 export function encodeMachineFrame(message: JsonObject): Buffer {
   const body = Buffer.from(JSON.stringify(message), "utf8");
-  if (body.length > MAX_MESSAGE_BYTES) throw new Error("docwen_machine_frame_too_large");
+  if (body.length > MAX_MESSAGE_BYTES) throw frameSizeError();
   return Buffer.concat([Buffer.from(`Content-Length: ${body.length}\r\n\r\n`, "ascii"), body]);
 }
 
@@ -61,7 +67,7 @@ export class MachineFrameDecoder {
         if (!match?.[1]) throw new Error("docwen_machine_invalid_frame_header");
         const length = Number(match[1]);
         if (!Number.isSafeInteger(length) || length > MAX_MESSAGE_BYTES)
-          throw new Error("docwen_machine_frame_too_large");
+          throw frameSizeError();
         offset += headerLength - this.header.length;
         this.header = Buffer.alloc(0);
         if (chunk.length - offset >= length) {

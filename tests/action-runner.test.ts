@@ -364,6 +364,14 @@ describe("ActionRunner", () => {
     expect(getErrorDiagnostics(error)).toMatchObject({ message: expect.stringContaining("Check the path") });
   });
 
+  it("shows the frame limit in the user's language and retains it in diagnostics", async () => {
+    const { LocalCliError } = await import("../src/docwen");
+    const { getErrorMessage, getErrorDiagnostics } = await import("../src/actions/action-errors");
+    const issue = new LocalCliError("cli_machine_frame_too_large", "internal", { limitBytes: 16 * 1024 * 1024 });
+    expect(getErrorMessage(issue)).toBe("A DocWen message exceeded the 16 MiB limit.");
+    expect(getErrorDiagnostics(issue)).toMatchObject({ code: "cli_machine_frame_too_large", details: { limitBytes: 16777216 } });
+  });
+
   it("offers diagnostics for ordinary failures from the existing notice", async () => {
     const { LocalCliError } = await import("../src/docwen");
     const { ActionRunner } = await import("../src/actions/action-runner");

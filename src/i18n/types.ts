@@ -136,6 +136,7 @@ export interface Translations {
   errorDocumentProofreadUnavailable: string;
   errorCapabilityUnavailable: string;
   errorContentConflict: string;
+  errorMachineMessageTooLarge: string;
   errorOperationTimeout: string;
   dialogDocWenSetupTitle: string;
   dialogOpenSettings: string;
