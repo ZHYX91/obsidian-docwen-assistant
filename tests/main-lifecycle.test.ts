@@ -499,6 +499,20 @@ describe("DocWenPlugin lifecycle", () => {
     expect(state.cleanup).toEqual(["status", "operations", "capabilities", "client"]);
   });
 
+  it("detaches the Assistant view if host registration fails during load", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const detach = vi.spyOn(plugin.app.workspace, "detachLeavesOfType");
+    const register = vi.spyOn(plugin, "registerView").mockImplementation(() => { throw new Error("view registration failed"); });
+
+    await expect(plugin.onload()).rejects.toThrow("view registration failed");
+
+    expect(register).toHaveBeenCalledOnce();
+    expect(detach).toHaveBeenCalledExactlyOnceWith("docwen-proofread-view");
+    plugin.onunload();
+    expect(detach).toHaveBeenCalledOnce();
+  });
+
   it("does not register runtime resources after unload wins an awaited load", async () => {
     let resolveLoad!: (value: unknown) => void;
     let started!: () => void;
