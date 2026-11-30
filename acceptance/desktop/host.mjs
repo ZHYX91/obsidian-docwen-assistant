@@ -1,5 +1,6 @@
 import { verifyVisiblePasteAndUndo } from "./paste-probe.mjs";
 import { captureNarrowDarkSettings, captureSurface } from "./visual-probes.mjs";
+import { folderRootMenuProbe } from "./folder-root-probe.mjs";
 import { numberSuiteBatchProbe, folderNodesAlbumProbe } from "./number-folder-probes.mjs";
 import { probePropertyAndCurrentLinks } from "./property-link-probes.mjs";
 import assert from "node:assert/strict";
@@ -437,7 +438,7 @@ try {
     return original;
   })()`);
   await chooseNativePath("^Choose program", path.join(alternate, "DocWenCLI"), () => session.evaluate("app.setting.close()"));
-  for (const probe of [numberSuiteBatchProbe, folderNodesAlbumProbe, probePropertyAndCurrentLinks]) {
+  for (const probe of [numberSuiteBatchProbe, folderNodesAlbumProbe, folderRootMenuProbe, probePropertyAndCurrentLinks]) {
     try {
       const observed = await session.evaluate("(" + probe.toString() + ")(globalThis.app)");
       results.push({ name: probe.name, observed });

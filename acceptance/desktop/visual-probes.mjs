@@ -28,7 +28,19 @@ export async function captureNarrowDarkSettings(session, ids, directory, connect
       select.value = value;
       select.dispatchEvent(new owner.Event("change", { bubbles: true }));
     };
-    if (language) change(language, "ar");
+    if (language) {
+      change(language, "ar");
+      const arabicVisible = () => {
+        const surface = app.setting.activeTab.containerEl;
+        const lang = surface.lang || surface.querySelector("[lang]")?.lang;
+        const navigation = surface.querySelector('[role="tablist"]') ?? surface;
+        return lang === "ar" && owner.getComputedStyle(navigation).direction === "rtl";
+      };
+      for (let attempt = 0; attempt < 150 && !arabicVisible(); attempt++) {
+        await new Promise(resolve => setTimeout(resolve, 80));
+      }
+      if (!arabicVisible()) throw new Error("Arabic settings did not finish rendering for " + id);
+    }
     // Clear notifications from the preceding export and paste through their own
     // dismiss controls, so their overlays do not conceal the settings capture.
     for (const notice of owner.document.querySelectorAll(".notice")) {
@@ -43,7 +55,7 @@ export async function captureNarrowDarkSettings(session, ids, directory, connect
       id, dark: owner.document.body.classList.contains("theme-dark"),
       width: surface.clientWidth, scrollWidth: surface.scrollWidth,
       language: surface.lang || surface.querySelector("[lang]")?.lang || null,
-      direction: getComputedStyle(surface.querySelector('[role="tablist"]') ?? surface).direction,
+      direction: owner.getComputedStyle(surface.querySelector('[role="tablist"]') ?? surface).direction,
       arabicSelected: !!language, original,
     };
     return result;
