@@ -13,6 +13,7 @@ export type LocalCliErrorCode =
   | "cli_cancelled"
   | "cli_cleanup_failed"
   | "cli_output_limit"
+  | "cli_machine_frame_too_large"
   | "cli_invalid_envelope"
   | "cli_invalid_response"
   | "cli_document_proofread_unavailable"

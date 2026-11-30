@@ -611,9 +611,10 @@ class MachineSession {
       void this.terminate().catch(() => undefined);
       throw closedFailure;
     }
+    const frame = encodeMachineFrame(message);
     if (writeFailure) this.preferredStdinFailure = writeFailure;
     try {
-      this.child.stdin.write(encodeMachineFrame(message), (error) => {
+      this.child.stdin.write(frame, (error) => {
         if (error) {
           this.handleStdinError(error, writeFailure);
         } else if (writeFailure && this.preferredStdinFailure === writeFailure) {
