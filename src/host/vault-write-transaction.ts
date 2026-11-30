@@ -61,7 +61,7 @@ export class VaultWriteTransaction {
     }
     if (targetLookup.kind === "open") {
       const { target } = targetLookup;
-      if (target.view.getMode?.() !== "preview") return this.runEditor(file, target, transform, signal);
+      if (target.view.getMode() !== "preview") return this.runEditor(file, target, transform, signal);
       const originalPath = file.path;
       this.assertVaultFileIdentity(file, originalPath);
       if (target.view.file !== file) {
@@ -220,7 +220,7 @@ export class VaultWriteTransaction {
     this.assertVaultFileIdentity(file, originalPath);
     if (
       target.view.file !== file
-      || target.view.getMode?.() === "preview"
+      || target.view.getMode() === "preview"
       || !isSameOpenMarkdownTarget(this.app.workspace, originalPath, target)
     ) {
       throw new VaultWriteError("vault_target_changed", "The Markdown editor changed during numbering.");

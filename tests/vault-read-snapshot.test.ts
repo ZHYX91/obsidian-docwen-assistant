@@ -74,7 +74,7 @@ describe("VaultReadSnapshot", () => {
     const file = { path: "note.md", extension: "md" };
     const replacement = { ...file };
     const editor = { getValue: vi.fn(() => "# Unchanged\n") };
-    const view = { file: stage === "capture" ? replacement : file, editor };
+    const view = { file: stage === "capture" ? replacement : file, editor, getMode: () => "source" };
     const leaf = { view };
     const app = {
       workspace: { getLeavesOfType: () => [leaf] },
@@ -304,7 +304,7 @@ describe("VaultReadSnapshot", () => {
     const file = { path: "note.md", extension: "md" };
     let buffer = "# Original\n";
     const editor = { getValue: () => buffer };
-    const leaf = { view: { file, editor } };
+    const leaf = { view: { file, editor, getMode: () => "source" } };
     const app = {
       workspace: { getLeavesOfType: () => [leaf] },
       vault: { getFileByPath: (filePath: string) => filePath === file.path ? file : null, readBinary: vi.fn() },
@@ -402,7 +402,7 @@ describe("VaultReadSnapshot", () => {
     const file = { path: "note.md", extension: "md" };
     const editor = { getValue: () => "# Unchanged\\n" };
     const app = {
-      workspace: { getLeavesOfType: () => [{ view: { file, editor } }] },
+      workspace: { getLeavesOfType: () => [{ view: { file, editor, getMode: () => "source" } }] },
       vault: { getFileByPath: (path: string) => path === file.path ? file : null },
     };
     const publish = vi.fn();
@@ -419,7 +419,7 @@ describe("VaultReadSnapshot", () => {
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
     const file = { path: "note.md", extension: "md" };
     const editor = { getValue: vi.fn(() => "# Unsaved\n") };
-    const view = { file, editor };
+    const view = { file, editor, getMode: () => "source" };
     const leaf = { view };
     const app = {
       workspace: { getLeavesOfType: vi.fn(() => [leaf]) },
@@ -440,7 +440,7 @@ describe("VaultReadSnapshot", () => {
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
     const file = { path: "note.md", extension: "md" };
     const createLeaf = () => ({
-      view: { file, editor: { getValue: vi.fn(() => "# Unsaved\n") } },
+      view: { file, getMode: () => "source", editor: { getValue: vi.fn(() => "# Unsaved\n") } },
     });
     const app = {
       workspace: { getLeavesOfType: vi.fn(() => [createLeaf(), createLeaf()]) },

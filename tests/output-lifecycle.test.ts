@@ -73,7 +73,7 @@ describe("publication and cleanup boundaries", () => {
     };
     const file = { path: "note.md", name: "note.md" };
     const requestSave = vi.fn(() => { if (failure === "save") throw new Error("save scheduling failed"); });
-    const leaf = { view: { file, editor, requestSave } };
+    const leaf = { view: { file, editor, getMode: () => "source", requestSave } };
     const app = {
       workspace: { getLeavesOfType: () => [leaf] },
       vault: { getFileByPath: () => file },

@@ -99,7 +99,7 @@ export class VaultReadSnapshot {
     if (target !== null && target.view.file !== file) {
       throw new VaultWriteError("vault_target_changed", "The Markdown editor belongs to a different file object.");
     }
-    const mode = target?.view.getMode?.();
+    const mode = target?.view.getMode();
     const original = target
       ? validateMarkdownInput(openMarkdownText(target))
       : await readVaultInput(this.app.vault, file, signal);
@@ -110,7 +110,7 @@ export class VaultReadSnapshot {
       throwIfAborted(signal);
       assertSourceIdentity();
       if (target) {
-        if (target.view.file !== file || target.view.getMode?.() !== mode
+        if (target.view.file !== file || target.view.getMode() !== mode
           || !isSameOpenMarkdownTarget(this.app.workspace, originalPath, target)) {
           throw new VaultWriteError("vault_target_changed", "The Markdown editor changed during the DocWen operation.");
         }

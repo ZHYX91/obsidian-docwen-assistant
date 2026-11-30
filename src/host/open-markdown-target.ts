@@ -8,7 +8,7 @@ export interface OpenMarkdownTarget {
 
 /** Reading view owns its current text separately from the hidden source editor. */
 export function openMarkdownText(target: OpenMarkdownTarget): string {
-  return target.view.getMode?.() === "preview" ? target.view.getViewData() : target.editor.getValue();
+  return target.view.getMode() === "preview" ? target.view.getViewData() : target.editor.getValue();
 }
 
 export type OpenMarkdownTargetLookup =
