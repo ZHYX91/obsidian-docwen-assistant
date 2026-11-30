@@ -13,7 +13,6 @@ export async function captureSurface(target, directory, name) {
 }
 
 export async function captureNarrowDarkSettings(session, ids, directory) {
-  const { windowId, bounds } = await session.call("Browser.getWindowForTarget");
   const before = await session.evaluate('({theme: app.vault.getConfig("theme"), size: app.vault.getConfig("baseFontSize")})');
   const results = [];
   async function show(id) {
@@ -37,7 +36,7 @@ export async function captureNarrowDarkSettings(session, ids, directory) {
     return result;
   }
   try {
-    await session.call("Browser.setWindowBounds", { windowId, bounds: { width: 800, height: 800 } });
+    await session.call("Emulation.setDeviceMetricsOverride", { width: 800, height: 800, deviceScaleFactor: 1, mobile: false });
     await session.evaluate('app.changeTheme("obsidian"); app.vault.setConfig("baseFontSize", 18); app.setting.open()');
     for (const id of ids) {
       const result = await session.evaluate("(" + show.toString() + ")(" + JSON.stringify(id) + ")");
@@ -55,7 +54,7 @@ export async function captureNarrowDarkSettings(session, ids, directory) {
     }
   } finally {
     await session.evaluate(`app.setting.close(); app.changeTheme(${JSON.stringify(before.theme ?? "moonstone")}); app.vault.setConfig("baseFontSize", ${JSON.stringify(before.size ?? 16)})`);
-    await session.call("Browser.setWindowBounds", { windowId, bounds: { width: bounds.width, height: bounds.height } });
+    await session.call("Emulation.clearDeviceMetricsOverride");
   }
   await writeFile(path.join(directory, "narrow-settings-measurements.json"), JSON.stringify(results, null, 2));
   return results;
