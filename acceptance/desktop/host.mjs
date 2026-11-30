@@ -40,10 +40,10 @@ async function runInVault({ ids, outputDirectory }) {
       phase: window.desktopProbeInput, displayed, active: document.activeElement?.outerHTML?.slice(0, 150),
     }));
   };
-  async function capture(name) {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    window.desktopScreenshot = name;
-    await until(() => window.desktopScreenshot === null, "capture " + name, 15000);
+  async function capture(name, owner = window) {
+    await new Promise(resolve => owner.requestAnimationFrame(() => owner.requestAnimationFrame(resolve)));
+    owner.desktopScreenshot = name;
+    await until(() => owner.desktopScreenshot === null, "capture " + name, 15000);
   }
   const checks = [];
   const failures = [];
@@ -114,7 +114,7 @@ async function runInVault({ ids, outputDirectory }) {
       check(ratio >= 4.5, "Insufficient connection text contrast " + ratio);
       checks.push("connection contrast " + JSON.stringify({ foreground, background, ratio }));
     }
-    await capture("settings-" + id);
+    await capture("settings-" + id, tab.containerEl.ownerDocument.defaultView);
   }
   app.setting.close();
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
@@ -421,7 +421,7 @@ try {
   const paste = await verifyVisiblePasteAndUndo(session);
   console.log(JSON.stringify({ systemClipboardPaste: paste }));
   const results = [];
-  const layouts = await captureNarrowDarkSettings(session, args.ids, path.join(work, "ui-evidence"));
+  const layouts = await captureNarrowDarkSettings(session, args.ids, path.join(work, "ui-evidence"), remote);
   console.log(JSON.stringify({ layouts }));
   // A native chooser can finish after its originating settings surface closes.
   const alternate = path.join(work, "alternate-cli");
