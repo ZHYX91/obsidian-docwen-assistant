@@ -39,13 +39,32 @@ jobs:
             accel=off
           fi
           sdkmanager 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | avdmanager create avd --name plugin_qa --package 'system-images;android-35;google_apis;x86_64' --force
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/qa-avds"
+          mkdir -p "$ANDROID_AVD_HOME"
+          avdmanager create avd --name plugin_qa --device pixel_6 --force \
+            --package 'system-images;android-35;google_apis;x86_64' --path "$ANDROID_AVD_HOME/plugin_qa.avd"
+          test -s "$ANDROID_AVD_HOME/plugin_qa.avd/config.ini"
+          # New command-line tools and the emulator can use different default AVD index directories.
+          if [[ ! -s "$ANDROID_AVD_HOME/plugin_qa.ini" ]]; then
+            printf 'avd.ini.encoding=UTF-8\npath=%s\ntarget=android-35\n' \
+              "$ANDROID_AVD_HOME/plugin_qa.avd" > "$ANDROID_AVD_HOME/plugin_qa.ini"
+          fi
+          "$ANDROID_HOME/emulator/emulator" -list-avds | grep -Fx plugin_qa
           curl --fail --location --retry 3 --output "$RUNNER_TEMP/obsidian.apk" \
             https://github.com/obsidianmd/obsidian-releases/releases/download/v1.12.7/Obsidian-1.12.7.apk
           echo "74a0741f43b0ebb2e8777d4c22b2c33830a97b6be284385e53c3586117136f84  $RUNNER_TEMP/obsidian.apk" | sha256sum --check --strict
           nohup "$ANDROID_HOME/emulator/emulator" -avd plugin_qa -no-window -no-audio \
             -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel "$accel" -cores 2 -memory 2304 \
             </dev/null >"$RUNNER_TEMP/mobile-evidence/emulator.log" 2>&1 &
+          emulator_pid=$!
+          for attempt in {1..30}; do
+            if ! kill -0 "$emulator_pid" 2>/dev/null; then
+              cat "$RUNNER_TEMP/mobile-evidence/emulator.log"
+              exit 1
+            fi
+            if adb devices | grep -q '^emulator-'; then break; fi
+            sleep 2
+          done
       - name: Build the six pinned mobile-compatible plugins
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
