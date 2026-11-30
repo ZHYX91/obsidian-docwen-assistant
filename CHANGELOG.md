@@ -4,6 +4,14 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+## [3.6.6] - 2026-11-30
+
+- Use the displayed Markdown for Reading view operations. Recheck the source and destination editors before saving export results.
+- Keep the saved Windows connection preference when opening a synced Vault on Linux. Ignore stale program and folder chooser results.
+- Explain when a DocWen Machine request or response exceeds the 16 MiB limit.
+- Keep sidebar layout inside the Assistant view, improve status text contrast, and preserve modified keyboard shortcuts in tabs.
+- Lead with setup and a first Word export in all twelve guides.
+
 ## [3.6.5] - 2026-11-28
 
 - Keep file actions and Word export resources bound to the selected Vault files while the task starts.
