@@ -8,7 +8,7 @@ translation_status: synced
 
 [简体中文源文](testing-strategy.zh-CN.md)
 
-The Obsidian desktop integration workflow builds Assistant from the checkout under review and the six companion plugins from the exact commits in `acceptance/desktop/projects.json`. It starts the official minimum-version Linux host on an isolated display. The disposable profile verifies co-loading, settings, persisted editor input, window migration and the installed Assistant’s conversion client. The job logs the built Git trees and installed bundle digests so a run can be repeated in its disposable vault.
+The Obsidian desktop integration workflow builds Assistant from the checkout under review and the six companion plugins from the exact commits in `acceptance/desktop/projects.json`. It starts the official minimum-version Linux host on an isolated display. The disposable profile verifies co-loading, settings, persisted editor input, window migration and a Word export through the Assistant sidebar. It chooses a template, uses the native folder picker, verifies the export review, confirms the export and independently reopens the published DOCX. The job logs the built Git trees and installed bundle digests so a run can be repeated in its disposable vault.
 
 ## Principles
 

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readFile, readdir } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -170,21 +170,31 @@ async function runInVault({ ids, outputDirectory }) {
     }
   }
   check(app.plugins.plugins["chrono-notes"], "Closing the pop-out unloaded Chrono");
-  const assistant = app.plugins.plugins["docwen-assistant"];
+  app.workspace.setActiveLeaf(editing, { focus: true });
   check(app.commands.executeCommandById("docwen-assistant:open-assistant-sidebar"), "Assistant command unavailable");
   await until(() => app.workspace.getLeavesOfType("docwen-proofread-view").some(leaf =>
     leaf.view.contentEl.isConnected && leaf.view.contentEl.querySelector("button")), "Assistant sidebar");
   checks.push("Assistant command opened its populated sidebar after closing the pop-out");
-  const sourceInput = {
-    path: app.vault.adapter.getFullPath(source.path), kind: "document", role: "source",
-    logicalPath: source.path, mediaType: "text/markdown",
-  };
-  const result = await assistant.docwen.convert({
-    sourceInput, inputs: [sourceInput], outputDirectory, target: "docx",
-    capabilityId: "convert.markdown_source.to_docx",
-  });
-  check(result.output && result.bundleId, "DOCX conversion did not deliver a bundle");
-  checks.push("installed Assistant conversion client delivered a real Core DOCX from the saved note");
+  const sidebar = app.workspace.getLeavesOfType("docwen-proofread-view")[0].view.contentEl;
+  sidebar.querySelector('[data-docwen-view-key="tab-actions"]').click();
+  const exportButton = await until(() => sidebar.querySelector('[data-docwen-view-key="export-docx"]'), "Word export button");
+  exportButton.click();
+  const templateName = "English General Template";
+  const template = await until(() => [...document.querySelectorAll(".suggestion-item")].find(item =>
+    item.textContent.includes(templateName)), "English Word template");
+  window.desktopProbeInput = "folder";
+  template.click();
+  const summary = await until(() => {
+    if (window.desktopFolderError) throw new Error(window.desktopFolderError);
+    return document.querySelector(".docwen-export-summary");
+  }, "export review with the chosen output directory", 60000);
+  const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
+  check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
+    && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
+  summary.closest(".modal").querySelector("button.mod-cta").click();
+  await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
+    "Word export completion notice", 60000);
+  checks.push("exported the saved note from the Assistant sidebar through the template, native folder and final review dialogs");
   const clipNote = app.vault.getFileByPath("Clipboard.md");
   await editing.openFile(clipNote, { active: true, state: { mode: "source" } });
   app.workspace.setActiveLeaf(editing, { focus: true });
@@ -192,7 +202,7 @@ async function runInVault({ ids, outputDirectory }) {
   editing.view.editor.focus();
   window.focus();
   check(app.commands.executeCommandById("structural-tables:copy-current-table-as-html"), "Structural Tables HTML copy unavailable");
-  return { checks, failures, output: result.output };
+  return { checks, failures };
 }
 
 async function remote(url) {
@@ -232,7 +242,28 @@ async function remote(url) {
   };
 }
 
-async function driveDesktop(stopped) {
+async function chooseNativeFolder(directory) {
+  const xdo = (...args) => spawnSync("xdotool", args, { encoding: "utf8", timeout: 3000 });
+  const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — DOCX — Choose output folder$").stdout?.trim();
+  const deadline = Date.now() + 20000;
+  let id;
+  while (!(id = dialog()) && Date.now() < deadline) await delay(100);
+  assert.ok(id, "Native DocWen output folder dialog did not open");
+  const send = (...args) => {
+    const result = xdo(...args);
+    assert.equal(result.status, 0, result.stderr || String(result.error));
+  };
+  send("windowfocus", "--sync", id);
+  send("key", "--clearmodifiers", "ctrl+l");
+  await delay(150);
+  send("type", "--clearmodifiers", directory);
+  send("key", "Return");
+  // Some GTK versions navigate to the typed directory before confirming it.
+  await delay(600);
+  if (dialog() === id) send("key", "Return");
+}
+
+async function driveDesktop(stopped, outputDirectory) {
   while (!stopped()) {
     const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
     for (const page of pages.filter(page => page.type === "page" && page.webSocketDebuggerUrl)) {
@@ -240,6 +271,12 @@ async function driveDesktop(stopped) {
       try {
         target = await remote(page.webSocketDebuggerUrl);
         const phase = await target.evaluate("globalThis.desktopProbeInput");
+        if (phase === "folder") {
+          await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");
+          try { await chooseNativeFolder(outputDirectory); }
+          catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
+          continue;
+        }
         if (phase !== "pointer" && phase !== "escape") continue;
         await target.call("Page.bringToFront");
         await target.evaluate("globalThis.desktopProbeInput = 'sent ' + globalThis.desktopProbeInput");
@@ -284,17 +321,19 @@ try {
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
   const args = { ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports") };
   let done = false;
-  const driver = driveDesktop(() => done).catch(error => console.error("Pop-out input driver:", error.message));
+  const driver = driveDesktop(() => done, args.outputDirectory).catch(error => console.error("Pop-out input driver:", error.message));
   const result = await session.evaluate("(" + runInVault.toString() + ")(" + JSON.stringify(args) + ")").finally(() => { done = true; });
   await driver;
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
-  assert.equal(path.dirname(result.output), args.outputDirectory);
+  const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
+  assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");
+  const output = path.join(args.outputDirectory, files[0].name);
   const inspect = spawnSync("python3", ["-c", [
     "import sys, zipfile, xml.etree.ElementTree as ET",
     "with zipfile.ZipFile(sys.argv[1]) as document: root = ET.fromstring(document.read('word/document.xml'))",
     "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
-  ].join("\n"), result.output], { encoding: "utf8" });
+  ].join("\n"), output], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,
