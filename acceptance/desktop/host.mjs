@@ -1,8 +1,10 @@
+import { verifyVisiblePasteAndUndo } from "./paste-probe.mjs";
+import { captureNarrowDarkSettings, captureSurface } from "./visual-probes.mjs";
 import { numberSuiteBatchProbe, folderNodesAlbumProbe } from "./number-folder-probes.mjs";
 import { probePropertyAndCurrentLinks } from "./property-link-probes.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, symlink } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -290,14 +292,7 @@ async function driveDesktop(stopped, outputDirectory) {
         target = await remote(page.webSocketDebuggerUrl);
         const name = await target.evaluate("globalThis.desktopScreenshot");
         if (name && /^[a-z0-9-]+$/.test(name)) {
-          const folder = path.join(work, "ui-evidence");
-          await mkdir(folder, { recursive: true });
-          const { data } = await target.call("Page.captureScreenshot", { format: "png" });
-          const { nodes } = await target.call("Accessibility.getFullAXTree");
-          await writeFile(path.join(folder, name + ".png"), Buffer.from(data, "base64"));
-          await writeFile(path.join(folder, name + ".json"), JSON.stringify(nodes.filter(n => !n.ignored).map(n => ({
-            role: n.role?.value, label: n.name?.value, properties: n.properties,
-          }))));
+          await captureSurface(target, path.join(work, "ui-evidence"), name);
           await target.evaluate("globalThis.desktopScreenshot = null");
         }
         const phase = await target.evaluate("globalThis.desktopProbeInput");
@@ -385,7 +380,11 @@ try {
     const fromSystem = await session.evaluate("Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Clipboard read timed out')),6000))])");
     assert.equal(fromSystem, externalText, "Obsidian did not read the externally owned X11 clipboard");
   } finally { owner.kill(); }
+  const paste = await verifyVisiblePasteAndUndo(session);
+  console.log(JSON.stringify({ systemClipboardPaste: paste }));
   const results = [];
+  const layouts = await captureNarrowDarkSettings(session, args.ids, path.join(work, "ui-evidence"));
+  console.log(JSON.stringify({ layouts }));
   // A native chooser can finish after its originating settings surface closes.
   const alternate = path.join(work, "alternate-cli");
   await mkdir(alternate);
