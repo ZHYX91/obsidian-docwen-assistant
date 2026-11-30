@@ -23,7 +23,9 @@ vi.mock("../src/host/electron-dialogs", () => ({
   getElectronOpenDialog: () => ({ showOpenDialog: async () => ({ canceled: false, filePaths: ["/output"] }) }),
 }));
 vi.mock("../src/host/export-target-snapshot", () => ({
-  captureExportTarget: async () => ({ publish: async (_root: string, commit: () => Promise<unknown>) => commit() }),
+  captureExportTarget: async () => ({
+    publish: async (_root: string, commit: (guard: () => void) => Promise<unknown>, guard: () => void) => commit(guard),
+  }),
 }));
 
 const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";

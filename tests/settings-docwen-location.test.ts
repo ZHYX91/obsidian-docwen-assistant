@@ -6,13 +6,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { initI18n } from "../src/i18n";
 
 const showOpenDialog = vi.fn();
-const showNotice = vi.fn();
 
 vi.mock("obsidian", () => ({ Setting: class Setting {} }));
 vi.mock("../src/host/electron-dialogs", () => ({
   getElectronOpenDialog: () => ({ showOpenDialog }),
 }));
-vi.mock("../src/host/notices", () => ({ showNotice }));
 
 const workspaces: string[] = [];
 
@@ -24,7 +22,6 @@ describe("DocWen settings location picker", () => {
   beforeEach(() => {
     initI18n("en");
     showOpenDialog.mockReset();
-    showNotice.mockReset();
   });
 
   it.each(["en", "zh-cn"])("shows installed CLI recovery in %s without blaming the target installation", async (locale) => {
@@ -118,6 +115,16 @@ describe("DocWen settings location picker", () => {
     expect(bundleMismatch.message).toContain("docwen.artifact_bundle.v2");
   });
 
+  it("reports when the native dialog cannot open and permits another attempt", async () => {
+    const { pickDocWenCliPath } = await import("../src/settings-docwen-location");
+    showOpenDialog.mockRejectedValueOnce(new Error("native dialog failed"));
+    showOpenDialog.mockResolvedValueOnce({ canceled: true, filePaths: [] });
+    await expect(pickDocWenCliPath("program", "linux")).resolves.toEqual({
+      error: "Could not open the file chooser. Try again.",
+    });
+    await expect(pickDocWenCliPath("program", "linux")).resolves.toBeNull();
+  });
+
   it("accepts the visible GUI and returns only its sibling CLI", async () => {
     const root = workspace();
     const gui = touch(root, "DocWen.exe");
@@ -125,7 +132,7 @@ describe("DocWen settings location picker", () => {
     showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [gui] });
     const { pickDocWenCliPath } = await import("../src/settings-docwen-location");
 
-    await expect(pickDocWenCliPath("program", "win32")).resolves.toBe(cli);
+    await expect(pickDocWenCliPath("program", "win32")).resolves.toEqual({ path: cli });
     expect(showOpenDialog).toHaveBeenCalledWith(expect.objectContaining({ properties: ["openFile"] }));
   });
 
@@ -135,7 +142,7 @@ describe("DocWen settings location picker", () => {
     showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [root] });
     const { pickDocWenCliPath } = await import("../src/settings-docwen-location");
 
-    await expect(pickDocWenCliPath("directory", "win32")).resolves.toBe(cli);
+    await expect(pickDocWenCliPath("directory", "win32")).resolves.toEqual({ path: cli });
     expect(showOpenDialog).toHaveBeenCalledWith({
       title: expect.any(String),
       properties: ["openDirectory"],
@@ -148,8 +155,7 @@ describe("DocWen settings location picker", () => {
     showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [other] });
     const { pickDocWenCliPath } = await import("../src/settings-docwen-location");
 
-    await expect(pickDocWenCliPath("program", "win32")).resolves.toBeNull();
-    expect(showNotice).toHaveBeenCalledOnce();
+    await expect(pickDocWenCliPath("program", "win32")).resolves.toEqual({ error: expect.stringContaining("DocWen") });
   });
 
   it("accepts the Ubuntu executable without applying a Windows extension filter", async () => {
@@ -158,7 +164,7 @@ describe("DocWen settings location picker", () => {
     showOpenDialog.mockResolvedValue({ canceled: false, filePaths: [cli] });
     const { pickDocWenCliPath } = await import("../src/settings-docwen-location");
 
-    await expect(pickDocWenCliPath("program", "linux")).resolves.toBe(cli);
+    await expect(pickDocWenCliPath("program", "linux")).resolves.toEqual({ path: cli });
     expect(showOpenDialog).toHaveBeenCalledWith({
       title: expect.any(String),
       properties: ["openFile"],

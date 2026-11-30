@@ -41,15 +41,41 @@ describe("README standardization contract", () => {
     expect(runReadmeCheck()).toMatchObject({ status: 0 });
   });
 
-  it("names the actual manual installation option in each setup guide", async () => {
+  it("links each translated guide to the matching DocWen core guide", async () => {
+    const root = path.join(projectRoot, "docs/i18n");
+    for (const guide of await readdir(root)) {
+      const markdown = await readFile(path.join(root, guide), "utf8");
+      const link = `(https://github.com/ZHYX91/docwen/blob/main/docs/i18n/${guide})`;
+      const introduction = markdown.split(/^## /mu)[0];
+      const coreRow = markdown.split("\n").find((line) => line.startsWith("| ") && line.includes(link));
+      expect(introduction, guide).toContain(link);
+      expect(coreRow, guide).toBeDefined();
+    }
+  });
+
+  it("names the installation, export, refresh and help controls in every guide", async () => {
     const localized = await readdir(path.join(projectRoot, "docs/i18n"));
     const guides = ["README.md", ...localized.map((name) => "docs/i18n/" + name)];
     for (const guide of guides) {
       const locale = /README\.([^.]+)\.md$/u.exec(guide)?.[1] ?? "en";
       initI18n(locale);
       const markdown = await readFile(path.join(projectRoot, guide), "utf8");
+      const help = markdown.split("\n\n").find((paragraph) =>
+        paragraph.includes(t("settingsUserGuide")) && paragraph.includes(t("settingsReportIssue")),
+      );
+      expect(help, guide).toContain(t("settingsGeneralTitle"));
+      expect(help, guide).toContain(t("settingsHelpTitle"));
+      const refresh = markdown.split("\n\n").find((paragraph) => paragraph.includes(t("sidebarRefreshExports")));
+      expect(refresh, guide).toContain(t("sidebarActionsTab"));
+      expect(refresh, guide).toContain(t("commandDoctor"));
       const setupStep = markdown.split("\n").find((line) => line.startsWith("4. "));
       expect(setupStep, guide).toContain("**" + t("settingsConnectionManual") + "**");
+      const actions = "**" + t("sidebarActionsTab") + "**";
+      const word = "**" + t("sidebarExportDocx") + "**";
+      expect(markdown.split("\n").some((line) => line.includes(actions) && line.includes(word)), guide).toBe(true);
+      for (const executable of ["DocWen.exe", "DocWenCLI.exe", "DocWen", "DocWenCLI"]) {
+        expect(markdown, guide).toContain("`" + executable + "`");
+      }
     }
   });
 

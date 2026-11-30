@@ -11,6 +11,7 @@ import { SettingTab } from "./settings";
 import {
   CURRENT_SETTINGS_SCHEMA_VERSION,
   createSettingsSnapshot,
+  effectiveConnectionMode,
   loadSettingsData,
   SettingsSchemaIncompatibleError,
   type PersistedPluginSettings,
@@ -83,13 +84,13 @@ export default class DocWenPlugin extends Plugin {
   private connectionMonitor!: DocWenConnectionMonitor;
   private guiConnectionMonitor!: DocWenConnectionMonitor;
 
-  private getDocwenLangCode(): string {
-    return getDocWenLanguage(this.settings.language);
+  get connectionMode() {
+    return effectiveConnectionMode(this.settings);
   }
 
   private resolveCliExecutable() {
     return resolveDocWenLaunchTarget(
-      this.settings.docwenConnectionMode,
+      this.connectionMode,
       this.settings.docwenCliPath,
     );
   }
@@ -189,7 +190,7 @@ export default class DocWenPlugin extends Plugin {
     this.docwen = new DocWenClient(
       new DocWenMachineClient(
         () => this.resolveCliExecutable(),
-        () => this.getDocwenLangCode(),
+        () => getDocWenLanguage(this.settings.language),
         undefined,
         processCoordinator,
       ),
@@ -199,14 +200,14 @@ export default class DocWenPlugin extends Plugin {
       processCoordinator,
     );
     this.guiConnectionMonitor = new DocWenConnectionMonitor(
-      () => this.settings.docwenConnectionMode,
+      () => this.connectionMode,
       async (signal) => {
         const report = await this.guiControl.status(signal);
         return { allOk: true, productVersion: report.productVersion, checks: [] };
       },
     );
     this.connectionMonitor = new DocWenConnectionMonitor(
-      () => this.settings.docwenConnectionMode,
+      () => this.connectionMode,
       (signal) => this.docwen.doctor(signal),
     );
     this.runtimeDisposer.add(() => this.docwen.dispose());

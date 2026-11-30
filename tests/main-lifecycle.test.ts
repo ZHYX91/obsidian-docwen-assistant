@@ -499,6 +499,20 @@ describe("DocWenPlugin lifecycle", () => {
     expect(state.cleanup).toEqual(["status", "operations", "capabilities", "client"]);
   });
 
+  it("detaches the Assistant view if host registration fails during load", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const detach = vi.spyOn(plugin.app.workspace, "detachLeavesOfType");
+    const register = vi.spyOn(plugin, "registerView").mockImplementation(() => { throw new Error("view registration failed"); });
+
+    await expect(plugin.onload()).rejects.toThrow("view registration failed");
+
+    expect(register).toHaveBeenCalledOnce();
+    expect(detach).toHaveBeenCalledExactlyOnceWith("docwen-proofread-view");
+    plugin.onunload();
+    expect(detach).toHaveBeenCalledOnce();
+  });
+
   it("does not register runtime resources after unload wins an awaited load", async () => {
     let resolveLoad!: (value: unknown) => void;
     let started!: () => void;
@@ -651,6 +665,21 @@ describe("DocWenPlugin lifecycle", () => {
     expect(state.cancelled).toEqual([9]);
     expect(check("cancel-all-operations")(false)).toBe(true);
     expect(state.cancelAllCalls).toBe(1);
+    plugin.onunload();
+  });
+
+  it("keeps a synced Store preference when another plugin setting is saved", async () => {
+    const { createSettingsSnapshot, normalizeSettings } = await import("../src/settings-model");
+    const stored = createSettingsSnapshot(normalizeSettings({ docwenConnectionMode: "automatic" }, "win32"));
+    state.loadData = async () => stored;
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    expect(plugin.connectionMode).toBe(process.platform === "win32" ? "automatic" : "manual");
+    expect(state.savedData).toEqual([]);
+    plugin.settings.extractImages = false;
+    await plugin.saveSettings();
+    expect(state.savedData).toEqual([{ ...stored, extractImages: false }]);
     plugin.onunload();
   });
 

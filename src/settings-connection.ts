@@ -9,7 +9,8 @@ import packageJson from "../package.json";
 import { isSettingsReadOnly } from "./settings-schema-compatibility";
 
 export function connectionDisplay(plugin: DocWenPlugin): DocWenPathStatus[] {
-  const { docwenConnectionMode: mode, docwenCliPath: path } = plugin.settings;
+  const mode = plugin.connectionMode;
+  const path = plugin.settings.docwenCliPath;
   const gui = plugin.getGuiConnectionStatus();
   const machine = plugin.getDocWenConnectionStatus();
   const application = getDocWenConnectionDisplay(mode, path, gui);
@@ -32,7 +33,7 @@ export function shouldCheckConnection(plugin: DocWenPlugin): boolean {
   const machine = plugin.getDocWenConnectionStatus().state;
   const gui = plugin.getGuiConnectionStatus().state;
   if (machine !== "unchecked" && machine !== "checking" && gui !== "checking") return false;
-  return plugin.settings.docwenConnectionMode === "automatic"
+  return plugin.connectionMode === "automatic"
     || getDocWenPathStatus(plugin.settings.docwenCliPath).state === "valid";
 }
 

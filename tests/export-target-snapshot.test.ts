@@ -23,7 +23,7 @@ async function fixture() {
   const leaves: typeof leaf[] = [];
   const app = { vault: {}, workspace: { getLeavesOfType: () => leaves } };
   const controller = new AbortController();
-  return { parent, output, leaf, leaves, controller, capture: () => captureExportTarget(app as never, parent, controller.signal) };
+  return { parent, output, leaf, leaves, controller, assertSource: vi.fn(), capture: () => captureExportTarget(app as never, parent, controller.signal) };
 }
 
 describe("export directory snapshot", () => {
@@ -34,7 +34,7 @@ describe("export directory snapshot", () => {
     f.leaves.push(f.leaf);
     await writeFile(f.leaf.view.file.absolutePath, "user");
     const commit = vi.fn().mockResolvedValue("published");
-    expect(await snapshot.publish(f.output, commit)).toBe("published");
+    expect(await snapshot.publish(f.output, commit, f.assertSource)).toBe("published");
     expect(commit).toHaveBeenCalledOnce();
   });
 
@@ -44,7 +44,7 @@ describe("export directory snapshot", () => {
     await mkdir(f.output);
     await writeFile(path.join(f.output, "user.md"), "keep");
     const commit = vi.fn();
-    await expect(snapshot.publish(f.output, commit)).rejects.toMatchObject({ code: "vault_content_conflict" });
+    await expect(snapshot.publish(f.output, commit, f.assertSource)).rejects.toMatchObject({ code: "vault_content_conflict" });
     expect(commit).not.toHaveBeenCalled();
     expect(await readFile(path.join(f.output, "user.md"), "utf8")).toBe("keep");
   });
@@ -55,7 +55,7 @@ describe("export directory snapshot", () => {
     const snapshot = await f.capture();
     if (when !== "already open") f.leaves.push(f.leaf);
     const commit = vi.fn();
-    await expect(snapshot.publish(f.output, commit)).rejects.toMatchObject({ code: "vault_content_conflict" });
+    await expect(snapshot.publish(f.output, commit, f.assertSource)).rejects.toMatchObject({ code: "vault_content_conflict" });
     expect(commit).not.toHaveBeenCalled();
   });
 
@@ -66,11 +66,53 @@ describe("export directory snapshot", () => {
     f.leaf.view.file.absolutePath = target;
     f.leaves.push(f.leaf);
     const commit = vi.fn();
-    await expect(snapshot.publish(target, commit)).rejects.toMatchObject({ code: "vault_content_conflict" });
+    await expect(snapshot.publish(target, commit, f.assertSource)).rejects.toMatchObject({ code: "vault_content_conflict" });
     expect(commit).not.toHaveBeenCalled();
     f.leaf.view.file.absolutePath = path.join(f.parent, "other.md");
-    await snapshot.publish(target, commit);
+    await snapshot.publish(target, commit, f.assertSource);
     expect(commit).toHaveBeenCalledOnce();
+  });
+
+  it.each(["flat", "directory"])("keeps a %s editor opened during final preparation unpublished", async (shape) => {
+    const f = await fixture();
+    const snapshot = await f.capture();
+    const root = shape === "flat" ? path.join(f.parent, "report.docx") : f.output;
+    if (shape === "flat") f.leaf.view.file.absolutePath = root;
+    const publish = vi.fn();
+    const commit = async (guard?: () => void) => {
+      await Promise.resolve();
+      f.leaves.push(f.leaf);
+      guard?.();
+      publish();
+    };
+    await expect(snapshot.publish(root, commit, f.assertSource)).rejects.toMatchObject({ code: "vault_content_conflict" });
+    expect(publish).not.toHaveBeenCalled();
+    expect(f.leaf.view.editor.getValue()).toBe("unsaved");
+  });
+
+  it("stops before preparing the publication when the source has already changed", async () => {
+    const f = await fixture();
+    const snapshot = await f.capture();
+    const changed = new Error("source changed during destination checks");
+    const assertSource = () => { throw changed; };
+    const commit = vi.fn(async (guard?: () => void) => guard?.());
+    await expect(snapshot.publish(f.output, commit, assertSource)).rejects.toBe(changed);
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it("rechecks the captured source while permitting an unrelated late editor", async () => {
+    const f = await fixture();
+    const snapshot = await f.capture();
+    const sourceGuard = vi.fn();
+    const result = await snapshot.publish(f.output, async (guard) => {
+      await Promise.resolve();
+      f.leaf.view.file.absolutePath = path.join(f.parent, "another.md");
+      f.leaves.push(f.leaf);
+      guard?.();
+      return "published";
+    }, sourceGuard);
+    expect(result).toBe("published");
+    expect(sourceGuard).toHaveBeenCalledTimes(2);
   });
 
   it("rejects a replaced parent even at the same path", async () => {
@@ -78,13 +120,13 @@ describe("export directory snapshot", () => {
     const snapshot = await f.capture();
     await rename(f.parent, `${f.parent}-moved`);
     await mkdir(f.parent);
-    await expect(snapshot.publish(f.output, vi.fn())).rejects.toMatchObject({ code: "vault_content_conflict" });
+    await expect(snapshot.publish(f.output, vi.fn(), f.assertSource)).rejects.toMatchObject({ code: "vault_content_conflict" });
   });
 
   it("rejects a root outside the selected parent", async () => {
     const f = await fixture();
     const snapshot = await f.capture();
-    await expect(snapshot.publish(path.join(f.parent, "nested", "root"), vi.fn())).rejects.toMatchObject({ code: "vault_content_conflict" });
+    await expect(snapshot.publish(path.join(f.parent, "nested", "root"), vi.fn(), f.assertSource)).rejects.toMatchObject({ code: "vault_content_conflict" });
   });
 
   it("preserves cancellation before publication", async () => {
@@ -92,7 +134,7 @@ describe("export directory snapshot", () => {
     const snapshot = await f.capture();
     f.controller.abort();
     const commit = vi.fn();
-    await expect(snapshot.publish(f.output, commit)).rejects.toMatchObject({ name: "AbortError" });
+    await expect(snapshot.publish(f.output, commit, f.assertSource)).rejects.toMatchObject({ name: "AbortError" });
     expect(commit).not.toHaveBeenCalled();
   });
 });

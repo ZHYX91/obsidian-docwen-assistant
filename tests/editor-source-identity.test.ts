@@ -11,7 +11,7 @@ describe.each(["export", "numbering"] as const)("%s editor source", action => {
     const file = { path: "Note.md" };
     const editor = { getValue: () => current, offsetToPos: () => ({ line: 0, ch: text.length }),
       transaction: vi.fn(({ changes }: { changes: { text: string }[] }) => { current = changes[0].text; }) };
-    const view = { file, editor, requestSave: vi.fn() };
+    const view = { file, editor, getMode: () => "source", requestSave: vi.fn() };
     const leaf = { view };
     const app = { workspace: { getLeavesOfType: () => [leaf] }, vault: { getFileByPath: () => file } };
     const work = vi.fn(() => { if (edit !== undefined) current = edit; });

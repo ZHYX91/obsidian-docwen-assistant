@@ -88,6 +88,7 @@ export interface Translations {
   settingsCliPath: string;
   settingsCliPathDesc: string;
   settingsCliPathPlaceholder: string;
+  settingsFileChooserFailed: string;
   settingsSelectProgram: string;
   settingsSelectFolder: string;
   settingsDownloadDocWen: string;
@@ -136,6 +137,7 @@ export interface Translations {
   errorDocumentProofreadUnavailable: string;
   errorCapabilityUnavailable: string;
   errorContentConflict: string;
+  errorMachineMessageTooLarge: string;
   errorOperationTimeout: string;
   dialogDocWenSetupTitle: string;
   dialogOpenSettings: string;

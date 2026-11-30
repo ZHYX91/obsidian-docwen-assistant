@@ -1,6 +1,6 @@
 # DocWen Assistant documentation
 
-Start with the [project README](../README.md) for installation and everyday use.
+For installation and everyday use, open the [English guide](../README.md) or [简体中文使用指南](i18n/README.zh-CN.md). The language menu at the top of either guide links to all 12 editions.
 
 | Topic | English | 简体中文 |
 | --- | --- | --- |
@@ -9,7 +9,7 @@ Start with the [project README](../README.md) for installation and everyday use.
 | Architecture | [Read](architecture.md) | [阅读](architecture.zh-CN.md) |
 | Testing strategy | [Read](testing-strategy.md) | [阅读](testing-strategy.zh-CN.md) |
 
-- [CLI integration](cli-integration.md): protocol and executable integration.
+- [CLI integration (English)](cli-integration.md) describes the protocol and how the plugin locates DocWen.
 
 [Contributing](../CONTRIBUTING.md) · [Security](../SECURITY.md) · [Changelog](../CHANGELOG.md)
 

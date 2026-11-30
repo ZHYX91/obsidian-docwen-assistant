@@ -9,7 +9,7 @@ translation_status: source
 
 ## 分层
 
-`src/main.ts` 只负责插件组合与生命周期。`src/actions/` 编排用户操作，`src/docwen/` 拥有路径、Machine 协议与 Artifact Bundle 边界，`src/host/` 封装 Obsidian、Electron 与文件系统，`src/runtime/` 管理并发与释放。顶部页签设置界面使用一个共享页面模型，且不依赖兄弟仓库。设置持久化使用 schema v2：无版本及 v1 数据规范化为拥有所有权的 v2 快照；已规范化的 v2 快照不再迁移。显式 schema 无效或高于当前版本时只读打开，绝不回写。本地化使用一个共享模型。`linux-native-owner.ts` 选择绑定架构的静态原生 lifetime owner，Linux 不再回退到 JavaScript 进程组／procfs 清理；`declared-markdown-snapshot.ts` 负责声明式图片与导航输入，`vault-read-snapshot.ts` 负责源捕获与发布检查。Assistant 不生成 resolved-document 或 Number Suite interop 快照。
+`src/main.ts` 只负责插件组合与生命周期。`src/actions/` 编排用户操作，`src/docwen/` 拥有路径、Machine 协议与 Artifact Bundle 边界，`src/host/` 封装 Obsidian、Electron 与文件系统，`src/runtime/` 管理并发与释放。顶部页签设置界面使用一个共享页面模型，且不依赖兄弟仓库。设置持久化使用 schema v2：无版本及 v1 数据规范化为拥有所有权的 v2 快照；已规范化的 v2 快照即使 JSON 字段顺序不同也不再迁移。同一个 Vault 在 Linux 打开时仍保留 Windows 的连接偏好，Linux 在本机使用手动选择。显式 schema 无效或高于当前版本时只读打开，绝不回写。本地化使用一个共享模型。`linux-native-owner.ts` 选择绑定架构的静态原生 lifetime owner，Linux 不再回退到 JavaScript 进程组／procfs 清理；`declared-markdown-snapshot.ts` 负责声明式图片与导航输入，`vault-read-snapshot.ts` 负责源捕获与发布检查。Assistant 不生成 resolved-document 或 Number Suite interop 快照。
 
 `src/host/assistant-sidebar.ts` 是打开或聚焦侧栏的唯一宿主入口，合并尚未完成的打开请求，使用 Obsidian 的正式 deferred-leaf 恢复接口，并在视图关闭或插件卸载后拒绝旧请求。迟到的清理只作用于本次运行时创建且生命周期仍有效的视图，不能关闭重载后替换的视图。`src/assistant-view.ts` 负责通用动作区及既有校对报告；视图类型保持 `docwen-proofread-view`，工作区恢复继续使用同一契约。打开侧栏不分配任务 lease，不清空报告，也不调用 DocWen。`ProofreadActions` 复用该入口后才开始显式校对，GUI 按钮继续委托 `GuiActions`。文件动作每次从 `workspace.getActiveFile()` 获取身份，侧栏不维护第二份当前文件缓存；文件事件只刷新按钮和上下文。
 
@@ -52,6 +52,8 @@ provider-neutral 的 `resolved_document` + `numbering_export_plan` capability �
 
 声明式 Markdown 输入的图片总预算为 6,000,000 字节。每个唯一图片在读取前先按宿主已知文件大小检查剩余预算，读取后再核对实际字节数并拒绝空内容；缓存大小过期不能绕过实际字节检查。重复引用只读取一次并计入一次预算，取消后不继续构建资源输入。在图片快照准备完成时，Assistant 会核对每个图片路径仍指向最初解析到的文件。读取图片内容前，先核对源文件和去重后的图片总数是否符合 Machine 的输入数量上限。
 
+在文件或目录最终发布前，助手会再次核对源文件，并重新检查目标位置是否有打开的 Markdown 视图。即使目标编辑器是在异步准备产物期间打开，也会保留其未保存内容。
+
 ## 产物与提交
 
 DocWen 只写请求拥有的 staging 目录。Assistant 校验 Bundle v3 身份、图、逻辑路径、角色、关系、普通文件身份、大小与 SHA-256。`docwen.artifact_layout.v1` 转换只接纳与请求目标一致的单个 DOCX 或 XLSX：只有一个首选 primary document，ordinal 为零，没有其他产物或关系，`logical_path` 与 `suggested_name` 是相同的便携文件名。在所选父目录准备文件，以原子 no-replace 硬链接发布。Markdown 和组合输出要求 `docwen.document_node.v1`：在所选目录内准备完整逻辑目录，并以单次原子 no-replace 目录重命名发布；已有结果目录以及最终检查后由外部写者创建的空或非空目录都拒绝覆盖。Windows 使用系统目录重命名的 no-replace 行为；Linux x64 使用随 `main.js` 内嵌、运行时校验 SHA-256 与 Node-API 8 下限的最小 `renameat2(RENAME_NOREPLACE)` 边界，不增加新的插件运行时资产，也没有仓库间运行时依赖。Linux 不支持的架构、运行时、内核或文件系统在发布前失败关闭。普通转换无需节点 JSON，字节数、哈希与关系来自已校验的 Bundle。界面只列业务输出，绑定的布局清单和图片资源不计入输出数量。两种发布形态都在最终原语前复核父目录身份、准备好的文件、取消状态和同步源 guard；都不替换已有目标。
@@ -65,6 +67,8 @@ source-native Markdown 转 DOCX 包含一个首选 DOCX 和一个 primary entry�
 导出在转换前记录所选父目录身份，并在该文件系统的自有空目录上探测原子发布及拒绝覆盖的能力。预检失败会在 Machine 转换前停止，提示选择其他输出目录或检查权限。探测结果不缓存，也不替代提交检查。发布前再次核对父目录、源快照和准备好的文件字节，拒绝已存在的输出目标或该目标及其结果目录内打开的编辑器，并在原子 no-replace 发布前检查取消状态。最终碰撞检查只用于尽早给出清晰错误；安全性不依赖检查与重命名之间没有外部写者。父目录中的其他文件或编辑器不阻止导出。
 
 校对只读取报告。编号在隔离文件中生成，并由 `VaultWriteTransaction` 比对原快照及按路径唯一匹配的 Markdown leaf、view 与编辑器状态，同时核对原 TFile 对象、未变的路径、当前 Vault 注册与 view.file 身份；只有全部仍一致时才经 Editor 或 Vault API 一次提交。出现第二个匹配 view、打开/关闭状态切换、插件卸载、视图关闭或冲突都会取消或拒绝写入。
+
+导出与校对读取当前 Markdown 模式的文本。阅读模式下，隐藏的编辑器可能保留旧内容，因此快照读取 Markdown 视图数据，并在交付前重新核对模式与内容。标题编号会将同一面板切换到编辑模式，核对文件身份及切换前后的文本，再开始处理。
 
 编辑器缓冲区或 Vault API 确认预期内容后，保存调度失败或后续身份变化返回警告。宿主已接收内容但未确认写入时，结果明确为未确认，不自动重试；编辑器缓冲区确认不代表内容已经持久化到磁盘。
 
