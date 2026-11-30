@@ -291,7 +291,7 @@
 }
 
 .docwen-settings-schema-warning .setting-item-name {
-  color: var(--text-error);
+  color: color-mix(in srgb, var(--text-error), var(--text-normal));
   font-weight: var(--font-semibold);
 }
 
@@ -317,15 +317,11 @@
 }
 
 .docwen-settings-status-valid {
-  color: var(--text-success);
-}
-
-.docwen-settings-status-warning {
-  color: var(--text-warning);
+  color: color-mix(in srgb, var(--text-success), var(--text-normal));
 }
 
 .docwen-settings-status-error {
-  color: var(--text-error);
+  color: color-mix(in srgb, var(--text-error), var(--text-normal));
 }
 
 .docwen-settings-status-loading {
@@ -682,7 +678,7 @@ button.docwen-proofread-item {
 }
 
 .docwen-proofread-error {
-  color: var(--text-error);
+  color: color-mix(in srgb, var(--text-error), var(--text-normal));
 }
 
 .docwen-proofread-arrow {
@@ -690,7 +686,7 @@ button.docwen-proofread-item {
 }
 
 .docwen-proofread-suggestion {
-  color: var(--text-success);
+  color: color-mix(in srgb, var(--text-success), var(--text-normal));
 }
 
 .docwen-settings-panel .docwen-settings-connection.setting-item {
