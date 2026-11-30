@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Assistant status text contrast</title>
+<link rel="stylesheet" href="../../styles.css">
+<style>
+  /* Obsidian 1.12.7 default light and dark semantic colours on settings cards. */
+  .light { --text-normal: #222; --text-success: #08b94e; --text-error: #e93147; --text-warning: #ec7500; background: #fafafa; }
+  .dark { --text-normal: #dadada; --text-success: #44cf6e; --text-error: #fb464c; --text-warning: #e9973f; background: #242424; }
+</style>
+<div id="surfaces"></div>
+<pre id="report"></pre>
+<script>
+  const samples = [
+    ["docwen-settings-status-valid", "Connected"],
+    ["docwen-settings-status-error", "Connection failed"],
+    ["docwen-proofread-error", "Original"],
+    ["docwen-proofread-suggestion", "Correction"],
+    ["setting-item-name", "Settings are read-only"],
+  ];
+  const pixel = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+  function luminance(color) {
+    pixel.fillStyle = color;
+    pixel.fillRect(0, 0, 1, 1);
+    const channels = Array.from(pixel.getImageData(0, 0, 1, 1).data).slice(0, 3).map(value => {
+      const v = value / 255;
+      return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+    });
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722;
+  }
+  const results = [];
+  for (const theme of ["light", "dark"]) {
+    const region = document.getElementById("surfaces").appendChild(document.createElement("section"));
+    region.className = theme + " docwen-settings-schema-warning";
+    const background = luminance(getComputedStyle(region).backgroundColor);
+    for (const [selector, label] of samples) {
+      const element = region.appendChild(document.createElement("p"));
+      element.className = selector;
+      element.textContent = label;
+      const foreground = luminance(getComputedStyle(element).color);
+      const ratio = (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+      results.push({ theme, selector, ratio });
+    }
+  }
+  document.getElementById("report").textContent = JSON.stringify(results);
+  document.documentElement.dataset.result = results.every(row => row.ratio >= 4.5) ? "passed" : "failed";
+</script>
+</html>

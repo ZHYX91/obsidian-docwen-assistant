@@ -1,0 +1,54 @@
+name: Obsidian Android integration
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/android-host-acceptance.yml
+      - acceptance/android/**
+      - acceptance/desktop/projects.json
+
+permissions:
+  contents: read
+
+jobs:
+  six-plugin-vault:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 32
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+      - name: Prepare Android 15 emulator and the official Obsidian APK
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/mobile-evidence"
+          command -v adb
+          test -c /dev/kvm
+          sudo chmod a+rw /dev/kvm
+          sdk_bin="$ANDROID_HOME/cmdline-tools/latest/bin"
+          "$sdk_bin/sdkmanager" 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo no | "$sdk_bin/avdmanager" create avd --name plugin_qa --package 'system-images;android-35;google_apis;x86_64' --force
+          curl --fail --location --retry 3 --output "$RUNNER_TEMP/obsidian.apk" \
+            https://github.com/obsidianmd/obsidian-releases/releases/download/v1.12.7/Obsidian-1.12.7.apk
+          echo "74a0741f43b0ebb2e8777d4c22b2c33830a97b6be284385e53c3586117136f84  $RUNNER_TEMP/obsidian.apk" | sha256sum --check --strict
+          nohup "$ANDROID_HOME/emulator/emulator" -avd plugin_qa -no-window -no-audio \
+            -no-snapshot -no-boot-anim -gpu swiftshader_indirect -accel on -cores 2 -memory 2304 \
+            </dev/null >"$RUNNER_TEMP/mobile-evidence/emulator.log" 2>&1 &
+      - name: Build the six pinned mobile-compatible plugins
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          python3 acceptance/android/prepare.py
+      - name: Open the disposable vault and operate the installed plugins on Android
+        run: python3 acceptance/android/host.py
+      - name: Preserve emulator, installation and interaction evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: six-plugin-android-api35-evidence
+          path: ${{ runner.temp }}/mobile-evidence/
+          if-no-files-found: warn
+          retention-days: 7

@@ -83,6 +83,32 @@ async function runInVault({ ids, outputDirectory }) {
   for (const id of ids) {
     const tab = app.setting.openTabById(id);
     await until(() => tab?.containerEl.isShown() && tab.containerEl.textContent.trim(), "visible settings " + id);
+    if (id === "docwen-assistant") {
+      const status = await until(() => tab.containerEl.querySelector(".docwen-settings-status-valid"), "connected status");
+      const drawn = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+      function sample(color) {
+        drawn.fillStyle = color;
+        drawn.fillRect(0, 0, 1, 1);
+        return Array.from(drawn.getImageData(0, 0, 1, 1).data).slice(0, 3);
+      }
+      const chain = [];
+      for (let el = status; el; el = el.parentElement) chain.push(getComputedStyle(el).backgroundColor);
+      sample("white");
+      for (const color of chain.reverse()) sample(color);
+      const background = sample("transparent");
+      const foreground = sample(getComputedStyle(status).color);
+      function luminance(channels) {
+        const linear = channels.map(value => {
+          const v = value / 255;
+          return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        });
+        return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+      }
+      const values = [luminance(background), luminance(foreground)].sort((a, b) => a - b);
+      const ratio = (values[1] + 0.05) / (values[0] + 0.05);
+      check(ratio >= 4.5, "Insufficient connection text contrast " + ratio);
+      checks.push("connection contrast " + JSON.stringify({ foreground, background, ratio }));
+    }
     await capture("settings-" + id);
   }
   app.setting.close();

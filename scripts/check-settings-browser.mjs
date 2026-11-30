@@ -1,6 +1,6 @@
 import { execFileSync } from "node:child_process";
 
-for (const name of ["settings-dropdown", "sidebar-layout"]) {
+for (const name of ["settings-dropdown", "sidebar-layout", "status-contrast"]) {
   const fixture = new URL(`../tests/browser/${name}.html`, import.meta.url);
   const html = execFileSync(process.env.CHROME_BIN ?? "google-chrome", [
     "--headless", "--disable-gpu", "--dump-dom", fixture.href,
