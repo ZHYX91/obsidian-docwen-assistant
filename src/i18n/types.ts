@@ -88,6 +88,7 @@ export interface Translations {
   settingsCliPath: string;
   settingsCliPathDesc: string;
   settingsCliPathPlaceholder: string;
+  settingsFileChooserFailed: string;
   settingsSelectProgram: string;
   settingsSelectFolder: string;
   settingsDownloadDocWen: string;
