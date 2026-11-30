@@ -152,6 +152,7 @@ export const AR_TRANSLATIONS: Translations = {
   errorDocumentProofreadUnavailable: "لا يدعم إصدار DocWen هذا تدقيق مستندات Word المصدّرة. حدّث DocWen، أو عطّل تدقيق تصدير Word في إعدادات Assistant ثم أعد المحاولة.",
   errorCapabilityUnavailable: "الميزة المطلوبة غير متاحة في تثبيت DocWen الحالي. راجع التفاصيل لمعرفة ما ينقص.",
   errorContentConflict: "تغيّر الملف أو النص المفتوح، لذا لم تُحفظ النتيجة تجنبًا لفقدان البيانات. راجع المحتوى ثم حاول مجددًا.",
+  errorMachineMessageTooLarge: "تجاوز حجم رسالة DocWen الحد الأقصى البالغ 16 MiB.",
   errorOperationTimeout: "انتهت مهلة العملية. تحقّق من حالة DocWen ثم حاول مرة أخرى.",
   settingsDoctorDesc: "تأكّد من تثبيت DocWen وتوافقه وجاهزيته للعمل.",
   dialogDocWenSetupTitle: "DocWen غير متصل",

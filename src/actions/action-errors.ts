@@ -33,6 +33,7 @@ export function getErrorMessage(error: unknown, showImageName = false): string {
   if (code === "cli_health_failed") return t("settingsConnectionHealthFailed");
   if (code === "cli_document_proofread_unavailable") return t("errorDocumentProofreadUnavailable");
   if (code === "cli_capability_unavailable") return t("errorCapabilityUnavailable");
+  if (code === "cli_machine_frame_too_large") return t("errorMachineMessageTooLarge");
   if (code === "cli_timeout") return t("errorOperationTimeout");
   if (code === "cli_output_filesystem_unsupported") return t("errorOutputFilesystemUnsupported");
   if (code === "cli_output_preflight_failed") return t("errorOutputPreflightFailed");

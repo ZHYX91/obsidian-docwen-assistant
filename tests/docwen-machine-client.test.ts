@@ -947,6 +947,34 @@ describe("DocWenMachineClient", () => {
     }
   });
 
+  it("reports an oversized task plan before writing it to the child", async () => {
+    const root = await temporaryRoot();
+    const request = taskRequest(root, path.join(root, "input.md"), Buffer.from("# Input"));
+    request.options = { text: "a".repeat(16 * 1024 * 1024) };
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.runTask(request)).rejects.toMatchObject({
+      code: "cli_machine_frame_too_large",
+      details: { limitBytes: 16 * 1024 * 1024 },
+    });
+    expect(serverState.requests.some(message => message.method === "task/plan")).toBe(false);
+    expect((spawnMock.mock.results[0].value as FakeChild).killed).toBe(true);
+  });
+
+  it("reports the same 16 MiB limit when the response is too large", async () => {
+    const child = new FakeChild();
+    spawnMock.mockReturnValueOnce(child);
+    serverState.holdHealth = true;
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const failure = expect(client.query("health/check", {})).rejects.toMatchObject({
+      code: "cli_machine_frame_too_large",
+      details: { limitBytes: 16 * 1024 * 1024 },
+    });
+    await vi.waitFor(() => expect(serverState.requests.some(message => message.method === "health/check")).toBe(true));
+    child.stdout.write(Buffer.from("Content-Length: 16777217\r\n\r\n"));
+    await failure;
+    expect(child.killed).toBe(true);
+  });
+
   it("bounds queued progress that cannot be coalesced", async () => {
     serverState.progressDelivery = "noncoalescing";
     const root = await temporaryRoot();
