@@ -47,6 +47,8 @@ Local diagnostic commands expose their test scope explicitly:
 
 `npm test`, `npm run test:coverage` and `npm run check` retain the complete default suite. A source-only pass never replaces native process verification on a supported host. The prerequisite check does not change lifecycle deadlines or skip a failing environment.
 
+The Linux packaged Core acceptance workflow runs the existing package suite on an Ubuntu x64 runner with the published CLI. It pins the archive SHA-256 and the extracted executable identity. It can be run manually for a selected ref and also runs when its own fixtures, harness, or workflow change.
+
 ## Fixed DocWen package
 
 Use `npm run acceptance:docwen-package` with the CLI in a full Windows or Linux x64 package that meets the [platform requirements](cli-integration.md). The runner checks the executable's absolute path, byte size and SHA-256, then requires its exact stable product version during Machine initialization. The [package acceptance instructions](../acceptance/README.md) list the four required environment variables.
