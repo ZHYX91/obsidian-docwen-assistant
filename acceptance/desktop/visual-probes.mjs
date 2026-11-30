@@ -25,12 +25,21 @@ export async function captureNarrowDarkSettings(session, ids, directory) {
       select.dispatchEvent(new Event("change", { bubbles: true }));
     };
     if (language) change(language, "ar");
-    await new Promise(resolve => setTimeout(resolve, 300));
+    // Clear notifications from the preceding export and paste through their own
+    // dismiss controls, so their overlays do not conceal the settings capture.
+    for (const notice of document.querySelectorAll(".notice")) {
+      (notice.querySelector(".docwen-notice-actions button:last-child") ?? notice).click();
+    }
+    for (let i = 0; i < 60 && [...document.querySelectorAll(".notice")].some(n => n.getBoundingClientRect().width > 0); i++) {
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     const surface = app.setting.activeTab.containerEl;
     const result = {
       id, dark: document.body.classList.contains("theme-dark"),
       width: surface.clientWidth, scrollWidth: surface.scrollWidth,
-      language: surface.querySelector("[lang]")?.lang ?? null,
+      language: surface.lang || surface.querySelector("[lang]")?.lang || null,
+      direction: getComputedStyle(surface.querySelector('[role="tablist"]') ?? surface).direction,
       arabicSelected: !!language, original,
     };
     return result;
