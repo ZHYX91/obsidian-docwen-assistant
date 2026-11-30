@@ -1,6 +1,8 @@
+import { numberSuiteBatchProbe, folderNodesAlbumProbe } from "./number-folder-probes.mjs";
+import { probePropertyAndCurrentLinks } from "./property-link-probes.mjs";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, symlink, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -257,13 +259,14 @@ async function remote(url) {
   };
 }
 
-async function chooseNativeFolder(directory) {
+async function chooseNativePath(titlePattern, selection, beforeConfirm) {
   const xdo = (...args) => spawnSync("xdotool", args, { encoding: "utf8", timeout: 3000 });
-  const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — DOCX — Choose output folder$").stdout?.trim();
+  const dialog = () => xdo("search", "--onlyvisible", "--name", titlePattern).stdout?.trim();
   const deadline = Date.now() + 20000;
   let id;
   while (!(id = dialog()) && Date.now() < deadline) await delay(100);
-  assert.ok(id, "Native DocWen output folder dialog did not open");
+  assert.ok(id, "Native path chooser did not open: " + titlePattern);
+  await beforeConfirm?.();
   const send = (...args) => {
     const result = xdo(...args);
     assert.equal(result.status, 0, result.stderr || String(result.error));
@@ -271,7 +274,7 @@ async function chooseNativeFolder(directory) {
   send("windowfocus", "--sync", id);
   send("key", "--clearmodifiers", "ctrl+l");
   await delay(150);
-  send("type", "--clearmodifiers", directory);
+  send("type", "--clearmodifiers", selection);
   send("key", "Return");
   // Some GTK versions navigate to the typed directory before confirming it.
   await delay(600);
@@ -300,7 +303,7 @@ async function driveDesktop(stopped, outputDirectory) {
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
           await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");
-          try { await chooseNativeFolder(outputDirectory); }
+          try { await chooseNativePath("^DocWen — DOCX — Choose output folder$", outputDirectory); }
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
           continue;
         }
@@ -382,6 +385,36 @@ try {
     const fromSystem = await session.evaluate("Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Clipboard read timed out')),6000))])");
     assert.equal(fromSystem, externalText, "Obsidian did not read the externally owned X11 clipboard");
   } finally { owner.kill(); }
+  const results = [];
+  // A native chooser can finish after its originating settings surface closes.
+  const alternate = path.join(work, "alternate-cli");
+  await mkdir(alternate);
+  await symlink(process.env.DOCWEN_TEST_BINARY, path.join(alternate, "DocWenCLI"));
+  const originalPath = await session.evaluate(`(() => {
+    app.setting.open();
+    const tab = app.setting.openTabById("docwen-assistant");
+    const choose = [...tab.containerEl.querySelectorAll("button")].find(b => b.textContent.trim() === "Choose program…");
+    if (!choose) throw new Error("Missing program picker");
+    const original = app.plugins.plugins["docwen-assistant"].settings.docwenCliPath;
+    choose.click();
+    return original;
+  })()`);
+  await chooseNativePath("^Choose program", path.join(alternate, "DocWenCLI"), () => session.evaluate("app.setting.close()"));
+  for (const probe of [numberSuiteBatchProbe, folderNodesAlbumProbe, probePropertyAndCurrentLinks]) {
+    try {
+      const observed = await session.evaluate("(" + probe.toString() + ")(globalThis.app)");
+      results.push({ name: probe.name, observed });
+    } catch (error) {
+      result.failures.push(probe.name + ": " + error.message);
+      for (const type of ["keyDown", "keyUp"]) {
+        await session.call("Input.dispatchKeyEvent", { type, key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+      }
+    }
+  }
+  assert.equal(await session.evaluate('app.plugins.plugins["docwen-assistant"].settings.docwenCliPath'), originalPath);
+  const savedSettings = JSON.parse(await readFile(path.join(work, "vault/.obsidian/plugins/docwen-assistant/data.json"), "utf8"));
+  assert.equal(savedSettings.docwenCliPath, originalPath);
+  console.log(JSON.stringify({ candidateUserFlows: results, failures: result.failures, lateChooserPreservedSettings: true }));
   console.log(JSON.stringify({ passed: [...result.checks, "reopened the delivered DOCX and verified both editor witnesses",
     "Structural Tables HTML copy exported Unicode plain text and HTML to xclip; Obsidian read multiline Unicode from xclip"] }));
   assert.deepEqual(result.failures, []);
