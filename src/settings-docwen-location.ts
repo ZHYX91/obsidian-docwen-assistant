@@ -6,7 +6,6 @@ import type { DocWenConnectionStatus } from "./docwen/connection-status";
 import { DOCWEN_RELEASES_URL, DOCWEN_STORE_URL } from "./docwen/links";
 import { resolveDocWenCliPath } from "./docwen/path";
 import { getElectronOpenDialog } from "./host/electron-dialogs";
-import { showNotice } from "./host/notices";
 import { t } from "./i18n";
 import type { DocWenConnectionMode } from "./settings-model";
 
@@ -185,37 +184,38 @@ export function getDocWenPathStatus(
     const cliPath = resolveDocWenCliPath(value, platform);
     return { message: `${t("settingsPathValid")}: ${cliPath}`, state: "valid" };
   } catch (error) {
-    if (!(error instanceof LocalCliError)) {
-      return { message: t("settingsPathInvalid"), state: "error" };
-    }
-    if (error.code === "cli_path_not_configured") {
-      return { message: t("settingsCliPathNotSet"), state: "empty" };
-    }
-    if (error.code === "cli_not_file") {
-      return { message: t("settingsPathNotFile"), state: "error" };
-    }
-    if (error.code === "cli_not_executable") {
-      return { message: t("settingsPathNotExecutable"), state: "error" };
-    }
-    if (error.code === "cli_platform_unsupported") {
-      return { message: t("settingsPlatformUnsupported"), state: "error" };
-    }
-    if (error.code === "cli_wrong_filename") {
-      return { message: t("settingsPathUnsupportedSelection"), state: "error" };
-    }
+    return pathErrorStatus(error);
+  }
+}
+
+function pathErrorStatus(error: unknown): DocWenPathStatus {
+  if (!(error instanceof LocalCliError)) {
     return { message: t("settingsPathInvalid"), state: "error" };
   }
+  if (error.code === "cli_path_not_configured") {
+    return { message: t("settingsCliPathNotSet"), state: "empty" };
+  }
+  if (error.code === "cli_not_file") {
+    return { message: t("settingsPathNotFile"), state: "error" };
+  }
+  if (error.code === "cli_not_executable") {
+    return { message: t("settingsPathNotExecutable"), state: "error" };
+  }
+  if (error.code === "cli_platform_unsupported") {
+    return { message: t("settingsPlatformUnsupported"), state: "error" };
+  }
+  if (error.code === "cli_wrong_filename") {
+    return { message: t("settingsPathUnsupportedSelection"), state: "error" };
+  }
+  return { message: t("settingsPathInvalid"), state: "error" };
 }
 
 export async function pickDocWenCliPath(
   kind: DocWenLocationKind,
   platform: NodeJS.Platform = process.platform,
-): Promise<string | null> {
+): Promise<{ path: string } | { error: string } | null> {
   const dialog = getElectronOpenDialog();
-  if (!dialog) {
-    showNotice(t("noticeLaunchFailed", { error: "dialog_unavailable" }));
-    return null;
-  }
+  if (!dialog) return { error: t("settingsFileChooserFailed") };
   const programOptions = {
     title: t("settingsSelectProgram"),
     properties: ["openFile"],
@@ -226,15 +226,19 @@ export async function pickDocWenCliPath(
       ],
     } : {}),
   };
-  const result = await dialog.showOpenDialog(kind === "program" ? programOptions : {
-    title: t("settingsSelectFolder"),
-    properties: ["openDirectory"],
-  });
-  if (result.canceled || result.filePaths.length === 0) return null;
-  const status = getDocWenPathStatus(result.filePaths[0], platform);
-  if (status.state !== "valid") {
-    showNotice(status.message);
-    return null;
+  let result;
+  try {
+    result = await dialog.showOpenDialog(kind === "program" ? programOptions : {
+      title: t("settingsSelectFolder"),
+      properties: ["openDirectory"],
+    });
+  } catch {
+    return { error: t("settingsFileChooserFailed") };
   }
-  return resolveDocWenCliPath(result.filePaths[0], platform);
+  if (result.canceled || result.filePaths.length === 0) return null;
+  try {
+    return { path: resolveDocWenCliPath(result.filePaths[0], platform) };
+  } catch (error) {
+    return { error: pathErrorStatus(error).message };
+  }
 }

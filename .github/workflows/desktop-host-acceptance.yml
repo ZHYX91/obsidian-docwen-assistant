@@ -50,3 +50,11 @@ jobs:
         run: python3 acceptance/desktop/prepare.py
       - name: Start the real desktop host and run the user-facing probes
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" node acceptance/desktop/host.mjs
+      - name: Preserve screenshots and accessibility trees of the disposable vault
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: seven-plugin-desktop-evidence
+          path: ${{ runner.temp }}/obsidian-desktop-check/ui-evidence/
+          if-no-files-found: warn
+          retention-days: 7

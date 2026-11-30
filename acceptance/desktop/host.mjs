@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
@@ -31,6 +31,11 @@ async function runInVault({ ids, outputDirectory }) {
     }
     throw new Error("Timed out waiting for " + label);
   };
+  async function capture(name) {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.desktopScreenshot = name;
+    await until(() => window.desktopScreenshot === null, "capture " + name, 15000);
+  }
   const checks = [];
   const failures = [];
   // A new vault with community plugins opens Obsidian's official trust dialog.
@@ -70,6 +75,13 @@ async function runInVault({ ids, outputDirectory }) {
   const remaining = visibleModal();
   if (remaining) throw new Error("Unexpected remaining startup dialog: " + describeModal(remaining));
   checks.push("all seven real settings pages rendered");
+  app.setting.open();
+  for (const id of ids) {
+    const tab = app.setting.openTabById(id);
+    await until(() => tab?.containerEl.isShown() && tab.containerEl.textContent.trim(), "visible settings " + id);
+    await capture("settings-" + id);
+  }
+  app.setting.close();
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
   check(await app.vault.adapter.exists(daily.path), "Daily note did not reach disk");
@@ -178,16 +190,19 @@ async function runInVault({ ids, outputDirectory }) {
   const sidebar = app.workspace.getLeavesOfType("docwen-proofread-view")[0].view.contentEl;
   sidebar.querySelector('[data-docwen-view-key="tab-actions"]').click();
   const exportButton = await until(() => sidebar.querySelector('[data-docwen-view-key="export-docx"]'), "Word export button");
+  await capture("assistant-actions");
   exportButton.click();
   const templateName = "English General Template";
   const template = await until(() => [...document.querySelectorAll(".suggestion-item")].find(item =>
     item.textContent.includes(templateName)), "English Word template");
+  await capture("assistant-template-picker");
   window.desktopProbeInput = "folder";
   template.click();
   const summary = await until(() => {
     if (window.desktopFolderError) throw new Error(window.desktopFolderError);
     return document.querySelector(".docwen-export-summary");
   }, "export review with the chosen output directory", 60000);
+  await capture("assistant-export-review");
   const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
   check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
     && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
@@ -270,6 +285,18 @@ async function driveDesktop(stopped, outputDirectory) {
       let target;
       try {
         target = await remote(page.webSocketDebuggerUrl);
+        const name = await target.evaluate("globalThis.desktopScreenshot");
+        if (name && /^[a-z0-9-]+$/.test(name)) {
+          const folder = path.join(work, "ui-evidence");
+          await mkdir(folder, { recursive: true });
+          const { data } = await target.call("Page.captureScreenshot", { format: "png" });
+          const { nodes } = await target.call("Accessibility.getFullAXTree");
+          await writeFile(path.join(folder, name + ".png"), Buffer.from(data, "base64"));
+          await writeFile(path.join(folder, name + ".json"), JSON.stringify(nodes.filter(n => !n.ignored).map(n => ({
+            role: n.role?.value, label: n.name?.value, properties: n.properties,
+          }))));
+          await target.evaluate("globalThis.desktopScreenshot = null");
+        }
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
           await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");

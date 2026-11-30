@@ -99,6 +99,7 @@ export const AR_TRANSLATIONS: Translations = {
   settingsCliPath: "موقع تثبيت DocWen",
   settingsCliPathDesc: "اختر مجلد DocWen بعد فك ضغطه أو الملف التنفيذي.",
   settingsCliPathPlaceholder: "لم يتم اختيار تثبيت DocWen",
+  settingsFileChooserFailed: "تعذّر فتح نافذة اختيار الملفات. حاول مجددًا.",
   settingsSelectProgram: "اختيار البرنامج…",
   settingsSelectFolder: "اختيار مجلد DocWen…",
   settingsDownloadDocWen: "تنزيل DocWen",

@@ -40,6 +40,7 @@ export class SettingTab extends PluginSettingTab {
   private saveFeedback: HTMLElement | null = null;
   private readonly expandedHelp = new Set<string>();
   private surfaceGeneration = 0;
+  private locationRequest = 0;
 
   constructor(app: App, plugin: DocWenPlugin) {
     super(app, plugin);
@@ -277,14 +278,20 @@ export class SettingTab extends PluginSettingTab {
   private async selectDocWenLocation(kind: DocWenLocationKind): Promise<void> {
     assertSettingsWritable(this.plugin.getSettingsCompatibility());
     let generation = this.surfaceGeneration;
-    const cliPath = await pickDocWenCliPath(kind);
-    if (!cliPath) return;
-    this.plugin.settings.docwenCliPath = cliPath;
+    const request = ++this.locationRequest;
+    const isCurrent = () => request === this.locationRequest && this.isCurrentSurface(generation);
+    const choice = await pickDocWenCliPath(kind);
+    if (!isCurrent() || !choice) return;
+    if ("error" in choice) {
+      showNotice(choice.error);
+      return;
+    }
+    this.plugin.settings.docwenCliPath = choice.path;
     this.plugin.resetDocWenRuntime();
     try {
       await this.plugin.saveSettings();
     } catch {
-      if (this.isCurrentSurface(generation)) {
+      if (isCurrent()) {
         this.refreshPathStatus();
         this.refreshSettingsUi();
       }
@@ -292,13 +299,12 @@ export class SettingTab extends PluginSettingTab {
     } finally {
       this.refreshSaveFeedback();
     }
-    if (this.isCurrentSurface(generation)) {
-      this.refreshSettingsUi();
-      generation = this.surfaceGeneration;
-    }
+    if (!isCurrent()) return;
+    this.refreshSettingsUi();
+    generation = this.surfaceGeneration;
     showNotice(t("noticePathUpdated"));
     await this.plugin.runDoctorCheck();
-    if (this.isCurrentSurface(generation)) this.refreshPathStatus();
+    if (isCurrent()) this.refreshPathStatus();
   }
 
   private isCurrentSurface(generation: number): boolean {
