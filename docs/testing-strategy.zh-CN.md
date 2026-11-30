@@ -7,7 +7,7 @@ translation_status: source
 
 [English synced translation](testing-strategy.md)
 
-Obsidian 桌面集成工作流按 `acceptance/desktop` 下固定的候选源码构建各插件，在隔离显示环境中启动最低支持版本的官方 Linux 宿主。临时配置用于核对七插件共同加载、设置页、编辑内容落盘、窗口迁移，以及已安装助手的转换客户端。夹具保留各候选提交，可复跑，无需使用个人仓库。
+Obsidian 桌面集成工作流从本次待验证的源码构建 DocWen Assistant，并按 `acceptance/desktop/projects.json` 中的固定提交构建其他六个插件，然后在隔离显示环境中启动最低支持版本的官方 Linux 宿主。临时配置用于核对七插件共同加载、设置页、编辑内容落盘、窗口迁移，以及已安装助手的转换客户端。工作流记录每个插件的源码树和实际安装包的摘要，可在临时 Vault 中复跑。
 
 ## 原则
 

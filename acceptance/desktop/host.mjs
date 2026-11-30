@@ -5,7 +5,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
-const projects = JSON.parse(await readFile(new URL("./projects.json", import.meta.url), "utf8"));
+const peers = JSON.parse(await readFile(new URL("./projects.json", import.meta.url), "utf8"));
 const executable = path.join(process.env.RUNNER_TEMP, "obsidian-release/opt/Obsidian/obsidian");
 const runtime = spawn(executable, [
   "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--remote-debugging-address=127.0.0.1",
@@ -278,7 +278,7 @@ try {
     if (!session) await delay(400);
   }
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
-  const args = { ids: Object.keys(projects), outputDirectory: path.join(work, "exports") };
+  const args = { ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports") };
   let done = false;
   const driver = driveDesktop(() => done).catch(error => console.error("Pop-out input driver:", error.message));
   const result = await session.evaluate("(" + runInVault.toString() + ")(" + JSON.stringify(args) + ")").finally(() => { done = true; });
