@@ -7,6 +7,8 @@ translation_status: source
 
 [English synced translation](testing-strategy.md)
 
+Obsidian 桌面集成工作流从本次待验证的源码构建 DocWen Assistant，并按 `acceptance/desktop/projects.json` 中的固定提交构建其他六个插件，然后在隔离显示环境中启动最低支持版本的官方 Linux 宿主。临时配置用于核对七插件共同加载、设置页、编辑内容落盘、窗口迁移，以及从助手侧栏导出 Word 的整条路径。验收会选择模板，通过系统文件夹窗口指定输出位置，核对导出预览后确认，并独立打开生成的 DOCX 检查正文。工作流记录每个插件的源码树和实际安装包的摘要，可在临时 Vault 中复跑。
+
 ## 原则
 
 测试按可声明的证据层分开。源码单元测试、模拟进程集成、固定 DocWen 包、真实 Obsidian 宿主、人工 Office 检查和公开发布状态不能互相替代；跳过项与外部门槛必须保留为未证明。
@@ -45,6 +47,8 @@ Vitest 覆盖固定 LOCALAPPDATA 执行别名、PATH 相对启动目标拒绝、
 - `npm run test:native:windows` 在 Windows 调用哈希绑定的配对实包门禁；原生 Job 测试由 Core 拥有，没有候选不能算实包验收通过。
 
 `npm test`、`npm run test:coverage` 和 `npm run check` 保持默认完整测试集。仅源码测试通过不能替代受支持宿主上的原生进程验证。前提检查不会延长生命周期等待期限，也不会跳过失败环境。
+
+Linux 发布包验收工作流在 Ubuntu x64 上使用正式发布的 CLI 运行现有包级测试，固定压缩包 SHA-256 和解压后的可执行文件身份。可以选择分支手动触发，更改该工作流、验收入口或所列夹具时也会运行。
 
 ## 固定 DocWen 包
 

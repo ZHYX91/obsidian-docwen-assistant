@@ -29,7 +29,7 @@ it("uses the open editor's current content even when the on-disk file was larger
   const file = { path: "edited.md", stat: { size: INPUT_HANDLE_LIMITS.fileBytes + 1, mtime: 1, ctime: 1 } };
   const editor = { getValue: () => "# Shortened note\n" };
   const readBinary = vi.fn();
-  const leaf = { view: { file, editor } };
+  const leaf = { view: { file, editor, getMode: () => "source" } };
   const app = { workspace: { getLeavesOfType: () => [leaf] }, vault: { getFileByPath: () => file, readBinary } };
   const result = await new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async () => "done");
   expect(result.value).toBe("done");

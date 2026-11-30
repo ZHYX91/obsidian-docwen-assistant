@@ -8,6 +8,8 @@ translation_status: synced
 
 [简体中文源文](testing-strategy.zh-CN.md)
 
+The Obsidian desktop integration workflow builds Assistant from the checkout under review and the six companion plugins from the exact commits in `acceptance/desktop/projects.json`. It starts the official minimum-version Linux host on an isolated display. The disposable profile verifies co-loading, settings, persisted editor input, window migration and a Word export through the Assistant sidebar. It chooses a template, uses the native folder picker, verifies the export review, confirms the export and independently reopens the published DOCX. The job logs the built Git trees and installed bundle digests so a run can be repeated in its disposable vault.
+
 ## Principles
 
 Tests are separated by the evidence they can support. Source unit tests, mocked process integration, a fixed DocWen package, a real Obsidian host, manual Office checks, and public release state do not substitute for one another. Skips and external prerequisites remain unproven.
@@ -46,6 +48,8 @@ Local diagnostic commands expose their test scope explicitly:
 - `npm run test:native:windows` invokes the hash-pinned paired package gate on Windows. Core owns the native Job tests; absence of a candidate cannot count as package acceptance.
 
 `npm test`, `npm run test:coverage` and `npm run check` retain the complete default suite. A source-only pass never replaces native process verification on a supported host. The prerequisite check does not change lifecycle deadlines or skip a failing environment.
+
+The Linux packaged Core acceptance workflow runs the existing package suite on an Ubuntu x64 runner with the published CLI. It pins the archive SHA-256 and the extracted executable identity. It can be run manually for a selected ref and also runs when its own fixtures, harness, or workflow change.
 
 ## Fixed DocWen package
 

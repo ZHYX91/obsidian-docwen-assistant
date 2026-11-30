@@ -1,7 +1,7 @@
 import type { Setting, SettingDefinition } from "obsidian";
 import { t } from "./i18n";
 import { languageDropdownOptions } from "./language-options";
-import type { PluginSettings, SettingsControlKey } from "./settings-model";
+import { effectiveConnectionMode, type PluginSettings, type SettingsControlKey } from "./settings-model";
 export type { SettingsControlKey } from "./settings-model";
 type NumberingAddKey = "docToMdAddNumbering" | "mdToDocAddNumbering";
 
@@ -51,7 +51,7 @@ export function getSettingsPages(
           name: t("settingsCliPath"),
           desc: t("settingsCliPathDesc"),
           render: context.renderCliPath,
-          visible: () => context.settings.docwenConnectionMode === "manual",
+          visible: () => effectiveConnectionMode(context.settings, platform) === "manual",
         },
         { name: t("settingsCliPathStatus"), render: context.renderCliStatus },
         { name: t("settingsDownloadDocWen"), desc: t("settingsDownloadDocWenDesc"), render: context.renderDocWenDownload },

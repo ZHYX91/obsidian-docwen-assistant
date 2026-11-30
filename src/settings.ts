@@ -90,6 +90,7 @@ export class SettingTab extends PluginSettingTab {
 
   override getControlValue(key: string): unknown {
     if (!(key in this.plugin.settings)) return undefined;
+    if (key === "docwenConnectionMode") return this.plugin.connectionMode;
     return this.plugin.settings[key as SettingsControlKey];
   }
 

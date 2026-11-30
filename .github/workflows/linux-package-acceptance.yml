@@ -1,0 +1,49 @@
+name: Linux packaged Core acceptance
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/linux-package-acceptance.yml
+      - scripts/run-docwen-package-acceptance.mjs
+      - tests/docwen-machine-integration.test.ts
+      - tests/export-detected-package-integration.test.ts
+      - acceptance/fixtures/Formats/**
+
+permissions:
+  contents: read
+
+jobs:
+  package-acceptance:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      DOCWEN_TEST_VERSION: 0.24.1
+      ARCHIVE_SHA256: 473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e
+      DOCWEN_TEST_SHA256: 0a29a5ea4da2f364af0400cd237b60e8796297bd300a42e3af18a8b08a7ada54
+      DOCWEN_TEST_SIZE_BYTES: 21247760
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .node-version
+          cache: npm
+      - name: Install the consumer toolchain
+        run: |
+          npm install --global "$(node -p 'require("./package.json").packageManager')"
+          npm ci
+      - name: Verify and unpack the pinned public Linux CLI
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          package="DocWenCLI-${DOCWEN_TEST_VERSION}-linux-x64"
+          curl --fail --location --retry 3 --output "$package.tar.gz" \
+            "https://github.com/ZHYX91/docwen/releases/download/$DOCWEN_TEST_VERSION/$package.tar.gz"
+          echo "$ARCHIVE_SHA256  $package.tar.gz" | sha256sum --check --strict
+          tar -xzf "$package.tar.gz"
+          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/$package/DocWenCLI" >> "$GITHUB_ENV"
+      - name: Exercise the native owner and real Machine conversions
+        run: npm run acceptance:docwen-package

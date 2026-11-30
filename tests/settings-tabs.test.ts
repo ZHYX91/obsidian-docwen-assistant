@@ -32,6 +32,18 @@ describe("settings top tabs", () => {
     return !element.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   }
 
+  it("leaves modified and previously handled navigation to its owner", () => {
+    const { buttons, controller } = mount();
+    for (const modifiers of [{ altKey: true }, { ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+      const event = new window.KeyboardEvent("keydown", { key: "ArrowRight", ...modifiers, cancelable: true });
+      expect(buttons[0].dispatchEvent(event)).toBe(true);
+    }
+    const handled = new window.KeyboardEvent("keydown", { key: "End", cancelable: true });
+    handled.preventDefault();
+    buttons[0].dispatchEvent(handled);
+    expect(controller.activePageId).toBe("general");
+  });
+
   it("renders complete tab semantics without a duplicate heading", () => {
     const { buttons, panel, list, container, renderPage } = mount();
     expect(list.getAttribute("aria-label")).toBe("Settings");

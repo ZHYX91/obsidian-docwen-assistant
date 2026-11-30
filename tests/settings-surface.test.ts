@@ -584,7 +584,7 @@ describe("settings surface lifecycle", () => {
     expect(plugin.resetDocWenRuntime).toHaveBeenCalledOnce();
   });
 
-  it("resets the full DocWen runtime after selecting a manual executable", async () => {
+  it.each(["saved", "rejected"] as const)("checks a selected program only after its setting is saved (%s)", async (outcome) => {
     const { DEFAULT_SETTINGS } = await import("../src/settings-model");
     const { SettingTab } = await import("../src/settings");
     const root = mkdtempSync(path.join(tmpdir(), "docwen-settings-surface-"));
@@ -596,22 +596,40 @@ describe("settings surface lifecycle", () => {
       hostState.dialog = {
         showOpenDialog: vi.fn().mockResolvedValue({ canceled: false, filePaths: [cliPath] }),
       };
-      const plugin = settingsPlugin({ ...DEFAULT_SETTINGS, docwenConnectionMode: "manual" });
+      let finishSave!: () => void;
+      const save = vi.fn(() => new Promise<void>((resolve, reject) => {
+        finishSave = outcome === "saved" ? resolve : () => reject(new Error("cannot persist settings"));
+      }));
+      const plugin = settingsPlugin({ ...DEFAULT_SETTINGS, docwenConnectionMode: "manual" }, save);
       const tab = new SettingTab({} as never, plugin as never);
       tab.display();
       expect(texts.at(-1)?.value).toBe("");
 
-      await (tab as unknown as {
-        selectDocWenLocation(kind: "program"): Promise<void>;
-      }).selectDocWenLocation("program");
-
+      const chooseProgram = buttons.find((button) => button.label === "Choose program…");
+      expect(chooseProgram?.disabled).toBe(false);
+      chooseProgram!.click!();
+      await vi.waitFor(() => expect(save).toHaveBeenCalledOnce());
       expect(plugin.settings.docwenCliPath).toBe(cliPath);
-      expect(texts.at(-1)?.value).toBe(cliPath);
       expect(plugin.resetDocWenRuntime).toHaveBeenCalledOnce();
-      expect(plugin.runDoctorCheck).toHaveBeenCalledOnce();
+      expect(plugin.runDoctorCheck).not.toHaveBeenCalled();
+
+      finishSave();
+      await vi.waitFor(() => expect(texts.at(-1)?.value).toBe(cliPath));
+      expect(plugin.runDoctorCheck).toHaveBeenCalledTimes(outcome === "saved" ? 1 : 0);
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it.each(["win32", "linux"] as const)("offers the portable release and platform installation links on %s", async (platform) => {
+    const { configureDocWenDownloadSetting } = await import("../src/settings-docwen-location");
+    const setting = new FakeSetting(new FakeElement());
+    configureDocWenDownloadSetting(setting as never, platform);
+    const links = setting.descEl.children.map((child) => child.href).filter(Boolean);
+    expect(links).toEqual(platform === "win32" ? [
+      "https://apps.microsoft.com/detail/9NR2211SJH97",
+      "https://github.com/ZHYX91/docwen/releases",
+    ] : ["https://github.com/ZHYX91/docwen/releases"]);
   });
 
   it("lets the host hide the settings surface before clearing local element references", async () => {
@@ -928,6 +946,7 @@ function settingsPlugin(
   let connectionStatus: Record<string, unknown> = { state: "unchecked" };
   return {
     settings: { ...defaults },
+    get connectionMode() { return this.settings.docwenConnectionMode; },
     fetchNumberingSchemes: vi.fn().mockResolvedValue([]),
     getSettingsSaveState: vi.fn((): SettingsSaveState => compatibility.status === "incompatible" ? "blocked" : "saved"),
     getSettingsCompatibility: vi.fn(() => compatibility),

@@ -61,7 +61,7 @@ export function buildConversionMachineOptions(request: ConvertRequest, inputMedi
     if (!isFixedLayout || request.imageMode === "file") setOption("image_mode", request.imageMode);
     setOption("image_link_style", request.imageLinkStyle);
     setOption("ocr_placement", request.ocrPlacement);
-    setOption("table_merge_strategy", request.tableMergeStrategy === "replicate" ? "fill" : request.tableMergeStrategy);
+    setOption("table_merge_strategy", request.tableMergeStrategy);
     setOption("render_dpi", request.renderDpi);
   }
   if (request.cleanNumbering) setOption("remove_numbering", request.cleanNumbering === "remove");
