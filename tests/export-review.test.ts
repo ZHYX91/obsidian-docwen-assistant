@@ -120,7 +120,7 @@ describe("export summary", () => {
   });
 
   it("uses the same option aliases and normalization as spreadsheet conversion", () => {
-    const rows = buildExportSummary(request({ target: "md", extractImages: true, enableOcr: false, tableMergeStrategy: "replicate", supportedOptions: ["to_md_keep_images", "to_md_enable_ocr", "table_merge_strategy"] }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    const rows = buildExportSummary(request({ target: "md", extractImages: true, enableOcr: false, tableMergeStrategy: "fill", supportedOptions: ["to_md_keep_images", "to_md_enable_ocr", "table_merge_strategy"] }), "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
     expect(rows).toContainEqual({ label: t("settingsExtractImages"), value: t("exportReviewEnabled") });
     expect(rows).toContainEqual({ label: t("settingsEnableOcr"), value: t("exportReviewDisabled") });
     expect(rows).toContainEqual({ label: t("settingsTableMergeStrategy"), value: t("settingsTableMergeStrategyFill") });

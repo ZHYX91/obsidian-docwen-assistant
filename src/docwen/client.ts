@@ -74,7 +74,7 @@ export interface ConvertOptions {
   ocrLanguage?: "auto" | "chinese" | "chinese_cht" | "english" | "japanese" | "korean" | "latin" | "cyrillic";
   imageMode?: "file" | "base64" | "embed" | "omit";
   imageLinkStyle?: "wiki_embed" | "wiki_link" | "markdown_embed" | "markdown_link";
-  tableMergeStrategy?: "fill" | "empty" | "marker" | "replicate";
+  tableMergeStrategy?: "fill" | "empty" | "marker";
   ocrPlacement?: "image_md" | "main_md";
   renderDpi?: number;
   markdownExtensions?: Partial<Record<"input" | "output", Partial<Record<

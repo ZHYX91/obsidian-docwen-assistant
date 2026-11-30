@@ -12,7 +12,10 @@ export async function readVaultInput(vault: Vault, file: TFile, signal: AbortSig
 }
 
 export function readEditorInput(editor: Editor): string {
-  const text = editor.getValue();
+  return validateMarkdownInput(editor.getValue());
+}
+
+export function validateMarkdownInput(text: string): string {
   assertInputFileSize(Buffer.byteLength(text, "utf8"));
   // UTF-8 encoding would silently replace an unpaired UTF-16 code unit with U+FFFD.
   if (/[\uD800-\uDFFF]/u.test(text)) {

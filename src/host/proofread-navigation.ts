@@ -1,6 +1,6 @@
 import { MarkdownView, TFile, type App, type Editor, type EditorPosition, type WorkspaceLeaf } from "obsidian";
 import type { ProofreadIssue } from "../docwen";
-import { locateOpenMarkdownTarget, type OpenMarkdownTarget } from "./open-markdown-target";
+import { locateOpenMarkdownTarget, openMarkdownText, type OpenMarkdownTarget } from "./open-markdown-target";
 import { normalizeProofreadText, proofreadSourceDigest } from "./proofread-source";
 
 type NavigationResult = "selected" | "stale" | "needs-editor" | "superseded";
@@ -19,10 +19,6 @@ function shareTransition(leaf: WorkspaceLeaf, file: TFile, begin: () => Promise<
   return ready;
 }
 
-function sourceText(target: OpenMarkdownTarget): string {
-  return target.view.getMode() === "preview" ? target.view.getViewData() : target.editor.getValue();
-}
-
 export async function selectProofreadIssue(
   app: App, path: string, digest: string, issue: ProofreadIssue, isCurrent: () => boolean,
 ): Promise<NavigationResult> {
@@ -35,7 +31,7 @@ export async function selectProofreadIssue(
   const leaf = existing?.leaf ?? app.workspace.getLeaf(false);
   const transition = transitions.get(leaf);
   const pending = transition?.file === file ? transition.ready : null;
-  if (existing && (existing.view.file !== file || (!pending && proofreadSourceDigest(sourceText(existing)) !== digest))) {
+  if (existing && (existing.view.file !== file || (!pending && proofreadSourceDigest(openMarkdownText(existing)) !== digest))) {
     return "stale";
   }
   const currentTarget = (): OpenMarkdownTarget | null => {
@@ -52,7 +48,7 @@ export async function selectProofreadIssue(
   let target = currentTarget();
   if (!target || (existing && !pending && (existing.view !== target.view || existing.editor !== target.editor))) return "stale";
   if (target.view.getMode() === "preview") {
-    if (proofreadSourceDigest(sourceText(target)) !== digest) return "stale";
+    if (proofreadSourceDigest(openMarkdownText(target)) !== digest) return "stale";
     await shareTransition(leaf, file, () => {
       const state = leaf.getViewState();
       return leaf.setViewState({ ...state, state: { ...state.state, file: path, mode: "source" } });

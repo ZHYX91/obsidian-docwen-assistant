@@ -1,4 +1,4 @@
-import { readEditorInput, readVaultInput } from "./vault-input";
+import { readEditorInput, readVaultInput, validateMarkdownInput } from "./vault-input";
 import { operationWarning, recordFailureWarning, type Completed, type OperationWarning } from "../docwen/operation-outcome";
 import { createHash } from "node:crypto";
 import { readFile, rm, writeFile } from "node:fs/promises";
@@ -60,7 +60,28 @@ export class VaultWriteTransaction {
       );
     }
     if (targetLookup.kind === "open") {
-      return this.runEditor(file, targetLookup.target, transform, signal);
+      const { target } = targetLookup;
+      if (target.view.getMode() !== "preview") return this.runEditor(file, target, transform, signal);
+      const originalPath = file.path;
+      this.assertVaultFileIdentity(file, originalPath);
+      if (target.view.file !== file) {
+        throw new VaultWriteError("vault_target_changed", "The reading view belongs to a different file.");
+      }
+      throwIfAborted(signal);
+      const source = validateMarkdownInput(target.view.getViewData());
+      const state = target.leaf.getViewState();
+      await target.leaf.setViewState({ ...state, state: { ...state.state, file: originalPath, mode: "source" } });
+      throwIfAborted(signal);
+      this.assertVaultFileIdentity(file, originalPath);
+      const current = locateOpenMarkdownTarget(this.app.workspace, originalPath);
+      if (current.kind !== "open" || current.target.leaf !== target.leaf
+        || current.target.view.file !== file || current.target.view.getMode() !== "source") {
+        throw new VaultWriteError("vault_target_changed", "The reading view could not be bound to a source editor.");
+      }
+      if (current.target.editor.getValue() !== source) {
+        throw new VaultWriteError("vault_content_conflict", "The note changed while switching to the source editor.");
+      }
+      return this.runEditor(file, current.target, transform, signal);
     }
     return this.runVault(file, transform, signal);
   }
@@ -199,6 +220,7 @@ export class VaultWriteTransaction {
     this.assertVaultFileIdentity(file, originalPath);
     if (
       target.view.file !== file
+      || target.view.getMode() === "preview"
       || !isSameOpenMarkdownTarget(this.app.workspace, originalPath, target)
     ) {
       throw new VaultWriteError("vault_target_changed", "The Markdown editor changed during numbering.");

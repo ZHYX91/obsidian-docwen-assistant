@@ -654,6 +654,21 @@ describe("DocWenPlugin lifecycle", () => {
     plugin.onunload();
   });
 
+  it("keeps a synced Store preference when another plugin setting is saved", async () => {
+    const { createSettingsSnapshot, normalizeSettings } = await import("../src/settings-model");
+    const stored = createSettingsSnapshot(normalizeSettings({ docwenConnectionMode: "automatic" }, "win32"));
+    state.loadData = async () => stored;
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    expect(plugin.connectionMode).toBe(process.platform === "win32" ? "automatic" : "manual");
+    expect(state.savedData).toEqual([]);
+    plugin.settings.extractImages = false;
+    await plugin.saveSettings();
+    expect(state.savedData).toEqual([{ ...stored, extractImages: false }]);
+    plugin.onunload();
+  });
+
   it("migrates legacy unversioned settings through the serialized persistence boundary", async () => {
     state.loadData = async () => ({
       docwenCliPath: "D:\\DocWen\\DocWenCLI.exe",
