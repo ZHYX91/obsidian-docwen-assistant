@@ -11,7 +11,7 @@ from xml.etree import ElementTree as ET
 
 root = Path(os.environ["RUNNER_TEMP"])
 evidence = root / "mobile-evidence"
-remote = "/sdcard/Download/PluginQA"
+remote = "/sdcard/Documents/PluginQA"
 package = "md.obsidian"
 checks = {}
 
@@ -107,7 +107,11 @@ def onboarding():
         is_picker = any("documentsui" in n.get("package", "") for n in nodes.iter("node"))
         if is_picker:
             confirm = find(nodes, "Use this folder")
-            if chose_test_folder and confirm is not None:
+            in_test_folder = any(
+                node.get("text") == "PluginQA" and node.get("resource-id", "").endswith(":id/breadcrumb_text")
+                for node in nodes.iter("node")
+            )
+            if chose_test_folder and in_test_folder and confirm is not None:
                 tap(confirm)
                 continue
             folder = find(nodes, "PluginQA")
@@ -115,7 +119,7 @@ def onboarding():
                 chose_test_folder = True
                 tap(folder)
                 continue
-            location = find(nodes, "Downloads", "Download")
+            location = find(nodes, "Documents")
             if location is not None:
                 tap(location)
                 continue
@@ -172,6 +176,7 @@ def probe(name, command, expected, *, file="Start", action=None):
             print("Could not capture", capture_error, flush=True)
     finally:
         save_results()
+        print("Probe:", name, checks[name], flush=True)
         shell("input", "keyevent", "KEYCODE_ESCAPE")
 
 
@@ -199,7 +204,8 @@ def main():
     shell("wm", "dismiss-keyguard")
     adb("install", "-r", str(root / "obsidian.apk"), timeout=120)
     shell("appops", "set", package, "MANAGE_EXTERNAL_STORAGE", "allow")
-    adb("push", str(root / "PluginQA"), "/sdcard/Download/", timeout=120)
+    shell("mkdir", "-p", "/sdcard/Documents")
+    adb("push", str(root / "PluginQA"), "/sdcard/Documents/", timeout=120)
     identity = json.loads((evidence / "plugin-builds.json").read_text())
     for name, info in identity.items():
         for asset, digest in info["sha256"].items():
