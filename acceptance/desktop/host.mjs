@@ -33,7 +33,12 @@ async function runInVault({ ids, outputDirectory }) {
       if (value) return value;
       await delay(100);
     }
-    throw new Error("Timed out waiting for " + label);
+    const displayed = [...document.querySelectorAll(".modal, .prompt, .notice")]
+      .filter(el => el.getBoundingClientRect().width > 0)
+      .map(el => el.innerText?.trim().slice(0, 350));
+    throw new Error("Timed out waiting for " + label + " " + JSON.stringify({
+      phase: window.desktopProbeInput, displayed, active: document.activeElement?.outerHTML?.slice(0, 150),
+    }));
   };
   async function capture(name) {
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -307,6 +312,13 @@ async function chooseNativePath(titlePattern, selection, beforeConfirm) {
   // Some GTK versions navigate to the typed directory before confirming it.
   await delay(600);
   if (dialog() === id) send("key", "Return");
+  // Some GTK choosers navigate to the directory without activating Open.
+  // The keyboard mnemonic presses the window's own confirmation button.
+  for (let i = 0; i < 15 && dialog() === id; i++) await delay(100);
+  if (dialog() === id) send("key", "--clearmodifiers", "alt+o");
+  for (let i = 0; i < 25 && dialog() === id; i++) await delay(100);
+  assert.notEqual(dialog(), id, "Native chooser still open after choosing " + selection);
+  console.log("Confirmed native selection " + titlePattern);
 }
 
 async function driveDesktop(stopped, outputDirectory) {
@@ -444,6 +456,16 @@ try {
     "Structural Tables HTML copy exported Unicode plain text and HTML to xclip; Obsidian read multiline Unicode from xclip"] }));
   assert.deepEqual(result.failures, []);
 } catch (error) {
+  if (session) {
+    try {
+      const folder = path.join(work, "ui-evidence");
+      await captureSurface(session, folder, "failure-renderer");
+      const windows = spawnSync("xdotool", ["search", "--onlyvisible", "--name", ".", "getwindowname", "%@"], {encoding:"utf8"});
+      console.error("Visible fixture windows", windows.stdout);
+      spawnSync("import", ["-window", "root", path.join(folder, "failure-desktop.png")], {timeout:5000});
+      console.error("Visible notices", await session.evaluate('[...document.querySelectorAll(".notice")].map(n=>n.innerText)'));
+    } catch (snapshotError) { console.error("Could not capture diagnostic", snapshotError.message); }
+  }
   console.error(diagnostic);
   throw error;
 } finally {

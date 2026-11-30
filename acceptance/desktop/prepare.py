@@ -62,6 +62,16 @@ def build_peer(item):
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
     assistant = pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2])
     ids = [*pool.map(build_peer, projects.items()), assistant.result()]
+evidence = work / "ui-evidence"
+evidence.mkdir(exist_ok=True)
+identities = {
+    plugin_id: {
+        name: hashlib.sha256((plugins / plugin_id / name).read_bytes()).hexdigest()
+        for name in ("main.js", "manifest.json", "styles.css")
+    }
+    for plugin_id in ids
+}
+(evidence / "installed-assets.json").write_text(json.dumps(identities, indent=2))
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
 (vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
 (vault / "Daily").mkdir()
