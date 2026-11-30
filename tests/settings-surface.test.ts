@@ -928,6 +928,7 @@ function settingsPlugin(
   let connectionStatus: Record<string, unknown> = { state: "unchecked" };
   return {
     settings: { ...defaults },
+    get connectionMode() { return this.settings.docwenConnectionMode; },
     fetchNumberingSchemes: vi.fn().mockResolvedValue([]),
     getSettingsSaveState: vi.fn((): SettingsSaveState => compatibility.status === "incompatible" ? "blocked" : "saved"),
     getSettingsCompatibility: vi.fn(() => compatibility),

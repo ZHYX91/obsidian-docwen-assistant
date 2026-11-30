@@ -3,6 +3,7 @@ import {
   CURRENT_SETTINGS_SCHEMA_VERSION,
   DEFAULT_SETTINGS,
   createSettingsSnapshot,
+  effectiveConnectionMode,
   loadSettingsData,
   normalizeSettings,
 } from "../src/settings-model";
@@ -47,8 +48,23 @@ describe("settings model", () => {
 
   it("uses manual installation on Linux and unsupported desktop platforms", () => {
     expect(normalizeSettings({}, "linux").docwenConnectionMode).toBe("manual");
-    expect(normalizeSettings({ docwenConnectionMode: "automatic" }, "linux").docwenConnectionMode).toBe("manual");
-    expect(normalizeSettings({ docwenConnectionMode: "automatic" }, "darwin").docwenConnectionMode).toBe("manual");
+    expect(effectiveConnectionMode({ docwenConnectionMode: "automatic" }, "linux")).toBe("manual");
+    expect(effectiveConnectionMode({ docwenConnectionMode: "automatic" }, "darwin")).toBe("manual");
+  });
+
+  it("does not migrate an unchanged v2 document when JSON keys are reordered", () => {
+    const snapshot = createSettingsSnapshot(normalizeSettings({}, "win32"));
+    const reordered = Object.fromEntries(Object.entries(snapshot).reverse());
+    expect(loadSettingsData(reordered, "win32").migration).toBeNull();
+  });
+
+  it("preserves the saved Windows connection choice when a synced vault opens on Linux", () => {
+    const windows = createSettingsSnapshot(normalizeSettings({ docwenConnectionMode: "automatic" }, "win32"));
+    const linux = loadSettingsData(windows, "linux");
+    expect(linux.migration).toBeNull();
+    expect(effectiveConnectionMode(linux.settings, "linux")).toBe("manual");
+    const savedOnLinux = createSettingsSnapshot({ ...linux.settings, extractImages: false });
+    expect(loadSettingsData(savedOnLinux, "win32").settings.docwenConnectionMode).toBe("automatic");
   });
 
   it("migrates unversioned settings once into the current canonical schema", () => {
