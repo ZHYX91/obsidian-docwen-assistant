@@ -134,9 +134,16 @@ export function normalizeSettings(
   ) {
     normalized.docwenConnectionMode = "manual";
   }
-  if (platform !== "win32") normalized.docwenConnectionMode = "manual";
   if (input.tableMergeStrategy === "replicate") normalized.tableMergeStrategy = "fill";
   return normalized;
+}
+
+/** Store the chosen mode in the vault; only the Windows host can use Store discovery. */
+export function effectiveConnectionMode(
+  settings: Pick<PluginSettings, "docwenConnectionMode">,
+  platform: NodeJS.Platform = process.platform,
+): DocWenConnectionMode {
+  return platform === "win32" ? settings.docwenConnectionMode : "manual";
 }
 
 /** Resolve persisted data into a runtime view and an optional safe migration. */
@@ -182,7 +189,9 @@ export function loadSettingsData(
   }
 
   const snapshot = createSettingsSnapshot(settings);
-  const canonical = input !== null && JSON.stringify(input) === JSON.stringify(snapshot);
+  const canonical = input !== null
+    && Object.keys(input).length === Object.keys(snapshot).length
+    && Object.entries(snapshot).every(([key, value]) => input[key] === value);
   return {
     settings,
     compatibility: {
