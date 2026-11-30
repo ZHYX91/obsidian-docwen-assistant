@@ -11,6 +11,8 @@ const runtime = spawn(executable, [
   "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage", "--remote-debugging-address=127.0.0.1",
   "--remote-debugging-port=9222", "--user-data-dir=" + path.join(work, "profile"),
 ], { stdio: ["ignore", "pipe", "pipe"] });
+let launchError;
+runtime.once("error", error => { launchError = error; });
 let diagnostic = "";
 for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk => {
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
@@ -268,7 +270,9 @@ try {
   const deadline = Date.now() + 90000;
   let pages = [];
   while (!session && Date.now() < deadline) {
-    if (runtime.exitCode !== null) throw new Error("Obsidian exited with " + runtime.exitCode);
+    if (launchError) throw new Error("Could not start Obsidian", { cause: launchError });
+    if (runtime.signalCode) throw new Error("Obsidian exited on signal " + runtime.signalCode);
+    if (runtime.exitCode !== null) throw new Error("Obsidian exited with code " + runtime.exitCode);
     try { pages = await (await fetch("http://127.0.0.1:9222/json/list")).json(); } catch { /* Booting. */ }
     for (const page of pages.filter(page => page.type === "page" && page.webSocketDebuggerUrl)) {
       const candidate = await remote(page.webSocketDebuggerUrl);
