@@ -219,7 +219,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     const diskDuringStale = await app.vault.read(fileA);
     if (diskDuringStale === diskBefore) checks.push("Assistant: an unsaved editor edit immediately invalidated the cached report before Vault bytes changed");
     else limitations.push("Assistant: Obsidian autosaved before the disk sample; editor-event invalidation passed but this run did not observe an unsaved interval");
-    leafA.view.editor.exec("undo");
+    leafA.view.editor.undo();
     await until(() => leafA.view.editor.getValue() === sourceA && state(root()) === "ready", "undo restoring the exact cached source");
     check(validateCalls === 1, "Undo ran a fresh validation instead of reusing matching content");
     await leafA.view.save();
