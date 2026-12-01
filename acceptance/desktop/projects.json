@@ -1,8 +1,38 @@
 {
-  "chrono-notes": "45d85dc23d2215ab41939368564608ee9ed2defd",
-  "number-suite": "9dcafcdd17be8403b80be719d95627b48b60f4e4",
-  "folder-nodes": "fee2f52d83c7508ccd38014e3d7ab1fb1cf034fb",
-  "property-order": "a3759b73438592655cbf2728b50dd47b247c8a48",
-  "structural-tables": "b2642ecfc7ad4be73419df7c72ac9231d5227e05",
-  "link-integrity": "67467bcc47d0f9b6e11e698fbd0697c40742ad37"
+  "chrono-notes": [
+    "45d85dc23d2215ab41939368564608ee9ed2defd",
+    "e9f9839fd9370fdfc64cc70771a4620a2778c780",
+    "0a4d87dcb10090d2015c3566806fc30e8a2f0ba5",
+    "6e89c6f03740018361886e7c570093d6dba43a72",
+    "5320f333844ba5781828d025b64953621c458de2"
+  ],
+  "number-suite": [
+    "8467b6031288a097ec0bfdd9bfe7268531e50d9f",
+    "96496053f75a3cf6ab0c4755e8706a672cfc1e3b",
+    "76f1ca4c6e2b623dffe574d944c11e80488616e8",
+    "aeee5c48811a1948225d5748f97f5e0da8986ca6"
+  ],
+  "folder-nodes": [
+    "286cb7a63b26091849f7ee6df6b203433448ac03",
+    "6a8abb1c53f593e9dd81acf7a383db8cd28f4093",
+    "0d0c34c05c81d9f4a5ca34e3bedcf8d8d4d14e86",
+    "b5cb211237a595eae05101356785ca8ccebc55f0",
+    "da7ce45a126fd36d56abb7c0e43e3422065e51ca",
+    "4c2a3bca0b828095c817c189eaac44baad3dc815"
+  ],
+  "property-order": [
+    "a3759b73438592655cbf2728b50dd47b247c8a48",
+    "bf063216cb889641c5ed77299f63eee5610c1a95",
+    "15a9de619a3468791dc179d43675526e1a597666"
+  ],
+  "structural-tables": [
+    "724b685c3f74c0e2f300c0135e7e461077fddc34",
+    "75b2c32f535ed64a6ec14bfed2807f2b478f323d",
+    "1009bba10abc0c89e8ae74d9f90553d4118f4bd2"
+  ],
+  "link-integrity": [
+    "f1771e632fa175f742142254768eda4bf8194f8e",
+    "8f5792a9ead80c8c5579f68a5a2c52a55565a82f",
+    "807820436cd593ddf9cbcb196f31bd925d64b37c"
+  ]
 }

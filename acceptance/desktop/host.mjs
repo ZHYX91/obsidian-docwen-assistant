@@ -1,10 +1,16 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { runNumberPropertyHostProbes } from "./number-property.mjs";
+import { runGraphTableHostProbes } from "./graph-tables.mjs";
 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
+const evidence = path.join(work, "evidence");
+await mkdir(evidence, { recursive: true });
+const captures = [];
 const peers = JSON.parse(await readFile(new URL("./projects.json", import.meta.url), "utf8"));
 const executable = path.join(process.env.RUNNER_TEMP, "obsidian-release/opt/Obsidian/obsidian");
 const runtime = spawn(executable, [
@@ -18,7 +24,7 @@ for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk =
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
 });
 
-async function runInVault({ ids, outputDirectory }) {
+async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   const app = globalThis.app;
   const delay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
   const check = (value, message) => { if (!value) throw new Error(message); };
@@ -33,6 +39,79 @@ async function runInVault({ ids, outputDirectory }) {
   };
   const checks = [];
   const failures = [];
+  const settingsCoverage = [];
+  const limitations = [];
+  const peerResults = {};
+  const contrast = [];
+  const screenshot = async label => {
+    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    window.desktopProbeScreenshot = label;
+    await until(() => window.desktopProbeScreenshot === null, "screenshot " + label, 15000);
+  };
+  const key = async (name, code) => {
+    window.desktopProbeKey = { key: name, code: name, windowsVirtualKeyCode: code };
+    await until(() => window.desktopProbeKey === null, "trusted key " + name, 7000);
+  };
+  const chooseTheme = async name => {
+    app.setting.open();
+    const appearance = app.setting.openTabById("appearance");
+    const control = await until(() => [...appearance.containerEl.querySelectorAll("select")]
+      .find(select => [...select.options].some(option => option.text === "Light")
+        && [...select.options].some(option => option.text === "Dark")), "base color scheme control");
+    control.value = [...control.options].find(option => option.text === name).value;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => document.body.classList.contains("theme-" + name.toLowerCase()), "host theme " + name);
+  };
+  const reviewSettings = async () => {
+    for (const theme of ["Light", "Dark"]) {
+      await chooseTheme(theme);
+      for (const id of ids) {
+        const tab = app.setting.openTabById(id);
+        await until(() => tab?.containerEl.isConnected && tab.containerEl.textContent.trim(), "settings for " + id, 5000);
+        const tabs = () => [...tab.containerEl.querySelectorAll('[role="tab"]')];
+        const language = () => [...tab.containerEl.querySelectorAll("select")].find(select =>
+          [...select.options].some(option => option.text === "English"));
+        const selectLanguage = async label => {
+          tabs()[0]?.click();
+          const control = language();
+          const option = control && [...control.options].find(item => item.text === label);
+          if (!option) return false;
+          control.value = option.value;
+          control.dispatchEvent(new Event("change", { bubbles: true }));
+          await until(() => language()?.selectedOptions[0]?.text === label, id + " language " + label);
+          return true;
+        };
+        await selectLanguage("English");
+        const labels = tabs().map(control => control.textContent.trim());
+        for (let index = 0; index < Math.max(1, labels.length); index++) {
+          tabs()[index]?.click();
+          if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " selected tab " + index);
+          await screenshot(`${id}-${theme.toLowerCase()}-tab-${index}`);
+        }
+        tabs()[0]?.click();
+        if (theme === "Light" && labels.length > 1) {
+          tabs()[0].focus();
+          await key("End", 35);
+          check(tabs().at(-1)?.getAttribute("aria-selected") === "true", id + " End did not select its final tab");
+          await key("Home", 36);
+          check(tabs()[0]?.getAttribute("aria-selected") === "true", id + " Home did not restore its first tab");
+        }
+        const locales = ["English"];
+        if (theme === "Light") {
+          for (const [label, locale] of [["简体中文", "zh-CN"], ["العربية", "ar"]]) {
+            if (await selectLanguage(label)) {
+              locales.push(locale);
+              await screenshot(`${id}-light-${locale}`);
+            }
+          }
+          await selectLanguage("English");
+        }
+        settingsCoverage.push({ id, theme, tabs: labels, locales });
+      }
+    }
+    await chooseTheme("Light");
+    app.setting.close();
+  };
   // A new vault with community plugins opens Obsidian's official trust dialog.
   // Let the host enable the seven local builds through its normal first-run action.
   const trust = await until(() => Array.from(document.querySelectorAll(".modal button"))
@@ -47,10 +126,6 @@ async function runInVault({ ids, outputDirectory }) {
     check(app.plugins.enabledPlugins.has(id), "Plugin was not enabled: " + id);
   }
   checks.push("all seven plugin instances loaded together");
-  for (const id of ids) {
-    const tab = app.setting.openTabById(id);
-    await until(() => tab && tab.containerEl.isConnected && tab.containerEl.textContent.trim().length > 0, "settings for " + id, 5000);
-  }
   app.setting.close();
   const visibleModal = () => [...document.querySelectorAll(".modal-container")].reverse()
     .find(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== "hidden");
@@ -69,7 +144,14 @@ async function runInVault({ ids, outputDirectory }) {
   }
   const remaining = visibleModal();
   if (remaining) throw new Error("Unexpected remaining startup dialog: " + describeModal(remaining));
-  checks.push("all seven real settings pages rendered");
+  try {
+    await reviewSettings();
+    checks.push("all seven real settings pages and their tabs rendered in both host themes; sampled languages and trusted Home/End keys recorded");
+  } catch (error) {
+    failures.push("settings matrix: " + String(error));
+    await screenshot("settings-matrix-failure");
+    app.setting.close();
+  }
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
   check(await app.vault.adapter.exists(daily.path), "Daily note did not reach disk");
@@ -89,6 +171,65 @@ async function runInVault({ ids, outputDirectory }) {
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
+  await screenshot("chrono-calendar");
+  try {
+    check(app.commands.executeCommandById("chrono-notes:jump-to-date"), "Jump to date command unavailable");
+    const input = await until(() => document.querySelector('.modal input[aria-label="Date"]'), "jump date input");
+    input.value = "2026-10-01";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.closest(".modal").querySelector("button.mod-cta").click();
+    const day = await until(() => calendar.view.contentEl.querySelector('[role="gridcell"][aria-label^="2026-10-02, Mainland China"]'), "National Day calendar cell");
+    const labels = [...day.querySelectorAll(".chrono-notes-regional-marker, .chrono-notes-holiday-footer")];
+    check(labels.length === 2 && day.textContent.includes("National Day"), "Real holiday labels are missing");
+    const ratios = () => labels.map(element => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d");
+      const ancestors = [];
+      for (let current = element; current; current = current.parentElement) ancestors.unshift(current);
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 1, 1);
+      for (const ancestor of ancestors) {
+        context.fillStyle = getComputedStyle(ancestor).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const luminance = values => {
+        const [r, g, b] = [...values].slice(0, 3).map(byte => {
+          const channel = byte / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const background = luminance(context.getImageData(0, 0, 1, 1).data);
+      context.fillStyle = getComputedStyle(element).color;
+      context.fillRect(0, 0, 1, 1);
+      const foreground = luminance(context.getImageData(0, 0, 1, 1).data);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    for (const theme of ["Light", "Dark"]) {
+      await chooseTheme(theme);
+      app.setting.close();
+      await screenshot("chrono-holiday-" + theme.toLowerCase() + "-after");
+      const after = ratios();
+      const oldCss = document.createElement("style");
+      oldCss.textContent = chronoBaselineCss;
+      document.head.append(oldCss);
+      let before;
+      try {
+        await screenshot("chrono-holiday-" + theme.toLowerCase() + "-before-css");
+        before = ratios();
+      } finally { oldCss.remove(); }
+      contrast.push({ theme, before, after, method: "Same real-host DOM and palette; before overrides only the three CSS files from the pinned default branch" });
+      check(after.every(ratio => ratio >= 4.5), "Holiday text contrast below 4.5 in " + theme + ": " + after);
+    }
+    checks.push("Chrono actual holiday labels meet 4.5 contrast in both host themes with paired baseline-CSS screenshots");
+  } catch (error) {
+    failures.push("holiday contrast: " + String(error));
+    await screenshot("chrono-holiday-failure");
+  } finally {
+    await chooseTheme("Light");
+    app.setting.close();
+  }
   const weekSelector = 'button[aria-label^="Choose a week:"]';
   const picker = doc => doc.querySelector('.chrono-notes-week-picker[role="dialog"]');
   const traces = [];
@@ -177,6 +318,7 @@ async function runInVault({ ids, outputDirectory }) {
   checks.push("Assistant command opened its populated sidebar after closing the pop-out");
   const sidebar = app.workspace.getLeavesOfType("docwen-proofread-view")[0].view.contentEl;
   sidebar.querySelector('[data-docwen-view-key="tab-actions"]').click();
+  await screenshot("assistant-actions");
   const exportButton = await until(() => sidebar.querySelector('[data-docwen-view-key="export-docx"]'), "Word export button");
   exportButton.click();
   const templateName = "English General Template";
@@ -191,10 +333,27 @@ async function runInVault({ ids, outputDirectory }) {
   const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
   check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
     && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
+  await screenshot("assistant-export-review");
   summary.closest(".modal").querySelector("button.mod-cta").click();
   await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
     "Word export completion notice", 60000);
   checks.push("exported the saved note from the Assistant sidebar through the template, native folder and final review dialogs");
+  for (const [name, probe] of [
+    ["number-property", globalThis.runNumberPropertyHostProbes],
+    ["graph-tables", globalThis.runGraphTableHostProbes],
+  ]) {
+    try {
+      const result = await probe(app);
+      peerResults[name] = result;
+      checks.push(...result.checks);
+      failures.push(...(result.failures ?? []));
+      limitations.push(...(result.limitations ?? []));
+    } catch (error) {
+      failures.push(name + ": " + String(error));
+      await screenshot(name + "-failure");
+      await key("Escape", 27);
+    }
+  }
   const clipNote = app.vault.getFileByPath("Clipboard.md");
   await editing.openFile(clipNote, { active: true, state: { mode: "source" } });
   app.workspace.setActiveLeaf(editing, { focus: true });
@@ -202,7 +361,7 @@ async function runInVault({ ids, outputDirectory }) {
   editing.view.editor.focus();
   window.focus();
   check(app.commands.executeCommandById("structural-tables:copy-current-table-as-html"), "Structural Tables HTML copy unavailable");
-  return { checks, failures };
+  return { checks, failures, settingsCoverage, limitations, peerResults, contrast };
 }
 
 async function remote(url) {
@@ -270,11 +429,36 @@ async function driveDesktop(stopped, outputDirectory) {
       let target;
       try {
         target = await remote(page.webSocketDebuggerUrl);
+        const label = await target.evaluate("globalThis.desktopProbeScreenshot");
+        if (typeof label === "string") {
+          assert.match(label, /^[a-zA-Z0-9-]+$/u);
+          const shot = await target.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+          await writeFile(path.join(evidence, label + ".png"), Buffer.from(shot.data, "base64"));
+          captures.push({ label, ...(await target.evaluate(`({
+            width: innerWidth, height: innerHeight, theme: document.body.className,
+            focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.slice(0, 80)
+          })`)) });
+          await target.evaluate("globalThis.desktopProbeScreenshot = null");
+        }
+        const key = await target.evaluate("globalThis.desktopProbeKey");
+        if (key) {
+          await target.call("Page.bringToFront");
+          for (const type of ["keyDown", "keyUp"]) await target.call("Input.dispatchKeyEvent", { type, ...key });
+          await target.evaluate("globalThis.desktopProbeKey = null");
+        }
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
           await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");
           try { await chooseNativeFolder(outputDirectory); }
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
+          continue;
+        }
+        if (phase === "graph-table-paste") {
+          await target.call("Page.bringToFront");
+          await target.evaluate("globalThis.desktopProbeInput = 'sent graph-table-paste'");
+          for (const type of ["keyDown", "keyUp"]) await target.call("Input.dispatchKeyEvent", {
+            type, modifiers: 2, key: "v", code: "KeyV", windowsVirtualKeyCode: 86,
+          });
           continue;
         }
         if (phase !== "pointer" && phase !== "escape") continue;
@@ -319,11 +503,17 @@ try {
     if (!session) await delay(400);
   }
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
-  const args = { ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports") };
+  await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
+  await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
+  const args = {
+    ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
+    chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
+  };
   let done = false;
   const driver = driveDesktop(() => done, args.outputDirectory).catch(error => console.error("Pop-out input driver:", error.message));
   const result = await session.evaluate("(" + runInVault.toString() + ")(" + JSON.stringify(args) + ")").finally(() => { done = true; });
   await driver;
+  await writeFile(path.join(evidence, "host-results.json"), JSON.stringify(result, null, 2) + "\n");
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
   const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
   assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");
@@ -335,6 +525,13 @@ try {
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
   ].join("\n"), output], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
+  const delivered = await readFile(output);
+  await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
+  await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
+    path: files[0].name, bytes: delivered.length,
+    sha256: createHash("sha256").update(delivered).digest("hex"),
+    checks: ["ZIP opens independently", "Word document XML contains both the original and saved-editor witness"],
+  }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,
   }).stdout ?? "";
@@ -360,8 +557,10 @@ try {
   assert.deepEqual(result.failures, []);
 } catch (error) {
   console.error(diagnostic);
+  await writeFile(path.join(evidence, "failure.txt"), String(error.stack ?? error) + "\n" + diagnostic);
   throw error;
 } finally {
+  await writeFile(path.join(evidence, "screenshots.json"), JSON.stringify(captures, null, 2) + "\n");
   session?.close();
   runtime.kill();
 }

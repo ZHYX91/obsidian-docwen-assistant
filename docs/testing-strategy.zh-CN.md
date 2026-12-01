@@ -60,6 +60,8 @@ Linux 发布包验收工作流在 Ubuntu x64 上使用正式发布的 CLI 运行
 
 真实宿主验收分别覆盖最低支持的 Obsidian 1.12.7、引入新版设置 API 的 1.13.x 以及最新桌面稳定版 的顶部页签界面，并各自使用全新隔离 Vault/profile。应检查默认与第三方主题、16/20 px 界面字号、中英文标签、窄布局、键盘与 RTL 导航、保存失败恢复、入口、侧栏取消、文件菜单、进程零残留和 `data.json` 保留。自动 DOM 测试不能替代这些观察结果。
 
+桌面集成工作流固定 Obsidian 1.12.7、1.15.1 安装包哈希与 Core 0.24.1 软件包。`acceptance/desktop/projects.json` 将各兄弟插件固定到一个提交或有序提交列表；组合只发生在一次性检出中，冲突会使构建失败，不更新任何远端分支。上传的证据把每个安装资产绑定到源码提交、树与 SHA-256，并保留真实宿主设置截图、默认明暗主题、中英阿页面抽样、真实 Home/End 键盘导航、Assistant 导出确认及交付 DOCX 的内容核验。这些抽样不代表其余人工矩阵、屏幕阅读器行为或移动端兼容性已经通过。
+
 ## 人工兼容矩阵
 
 Windows 人工检查需要覆盖 Microsoft Store 安装、别名禁用与启用、Store 升级、卸载恢复、便携版回退、DocWen GUI 激活、原生目录选择对话框、Word/Excel/Markdown 输出、编号冲突和可见校对。Linux x64 人工检查另行覆盖手动包选择、Machine/GUI 控制和真实结果目录导出；Ubuntu 源码 CI 对 Node-API helper 与 no-replace 竞态的通过不能替代真实 Obsidian Linux 宿主验收。若依赖 Office 或真实文档呈现，应单独记录应用版本、样本、候选哈希与人工结论。
