@@ -47,6 +47,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   window.desktopProbeResult = result;
   const screenshot = async (label, doc = document) => {
     const win = doc.defaultView;
+    if (label.includes("-tab-")) {
+      await until(() => ![...doc.querySelectorAll(".notice")].some(notice =>
+        notice.getBoundingClientRect().width > 0), "settings feedback to leave the screenshot", 10000);
+    }
     await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
     win.desktopProbeScreenshot = label;
     await until(() => win.desktopProbeScreenshot === null, "screenshot " + label, 15000);
@@ -457,6 +461,15 @@ async function chooseNativeFolder(directory) {
   // Some GTK versions navigate to the typed directory before confirming it.
   await delay(600);
   if (dialog() === id) send("key", "Return");
+  // Newer GTK location entries may keep Return inside the entry. Use the
+  // visible Open button's native mnemonic, still only in this exact chooser.
+  // The subsequent application review must show the exact requested directory.
+  await delay(600);
+  if (dialog() === id) {
+    send("key", "--clearmodifiers", "alt+o");
+    await delay(600);
+    if (dialog() === id) send("key", "--clearmodifiers", "alt+o");
+  }
   const confirmDeadline = Date.now() + 5000;
   while (dialog() === id && Date.now() < confirmDeadline) await delay(100);
   if (dialog() === id) {
