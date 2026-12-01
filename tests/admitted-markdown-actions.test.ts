@@ -66,9 +66,9 @@ function fixture(extension: string, bytes = Buffer.from(text)) {
       work({ signal: new AbortController().signal, isCurrent: () => true }),
     presentCompletion: vi.fn(), presentWarnings: vi.fn(),
   };
-  const view = { captureLifetime: () => () => true, ownOperation: () => () => true, updateResults: vi.fn() };
+  const view = { captureLifetime: () => () => true, ownOperation: () => () => true, getReportEnvironment: () => "fixture", updateResults: vi.fn() };
   return {
-    process, numberMarkdown, validate, inspect, current: () => disk, replaceDisk: (value: Buffer) => { disk = value; }, view,
+    file, process, numberMarkdown, validate, inspect, current: () => disk, replaceDisk: (value: Buffer) => { disk = value; }, view,
     proofread: () => new ProofreadActions(app as never, client as never, service, () => DEFAULT_SETTINGS, runner as never, vi.fn()).run(file as never, view as never),
     number: () => new NumberingActions(app as never, client as never, service, runner as never).remove(file as never),
   };
@@ -119,8 +119,8 @@ describe("Markdown edit and proofreading sources", () => {
     const bytes = Buffer.from("first\r\nsecond\rA😀bad\n");
     const state = fixture("md", bytes);
     await state.proofread();
-    expect(state.view.updateResults).toHaveBeenCalledWith([], "Source.md", "Notes/Source.md",
-      hash(Buffer.from("first\nsecond\nA😀bad\n")));
+    expect(state.view.updateResults).toHaveBeenCalledWith([], state.file,
+      hash(Buffer.from("first\nsecond\nA😀bad\n")), "fixture");
     expect(state.current()).toEqual(bytes);
   });
 

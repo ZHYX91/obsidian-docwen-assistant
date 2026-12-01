@@ -6,6 +6,7 @@ import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
+import { runAssistantContextHostProbes } from "./assistant-context.mjs";
 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
 const evidence = path.join(work, "evidence");
@@ -409,7 +410,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     leaf.view.contentEl.isConnected && leaf.view.contentEl.querySelector("button")), "Assistant sidebar");
   checks.push("Assistant command opened its populated sidebar after closing the pop-out");
   const sidebar = app.workspace.getLeavesOfType("docwen-proofread-view")[0].view.contentEl;
-  sidebar.querySelector('[data-docwen-view-key="tab-actions"]').click();
+  check(!sidebar.querySelector('[role="tablist"]'), "Assistant still requires an internal tab switch");
+  check(!sidebar.querySelector('.docwen-assistant-file-context'), "Assistant repeats the current file header");
   await screenshot("assistant-actions");
   const exportButton = await until(() => sidebar.querySelector('[data-docwen-view-key="export-docx"]'), "Word export button");
   exportButton.click();
@@ -436,6 +438,9 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     await key("Escape", 27);
   }
   for (const [name, probe] of [
+    ["assistant-context", app => globalThis.runAssistantContextHostProbes(app, {
+      screenshot, chooseTheme, closeSettings, resizeWindow,
+    })],
     ["number-property", globalThis.runNumberPropertyHostProbes],
     ["graph-tables", globalThis.runGraphTableHostProbes],
   ]) {
@@ -569,19 +574,34 @@ async function driveDesktop(stopped, outputDirectory) {
         if (typeof label === "string") {
           assert.match(label, /^[a-zA-Z0-9-]+$/u);
           await target.call("Page.bringToFront");
-          const shot = await target.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+          const clip = await target.evaluate("globalThis.desktopProbeScreenshotClip");
+          const shot = await target.call("Page.captureScreenshot", {
+            format: "png", captureBeyondViewport: false, ...(clip ? { clip } : {}),
+          });
           await writeFile(path.join(evidence, label + ".png"), Buffer.from(shot.data, "base64"));
-          captures.push({ label, ...(await target.evaluate(`({
+          captures.push({ label, ...(clip ? { clip } : {}), ...(await target.evaluate(`({
             width: innerWidth, height: innerHeight, theme: document.body.className,
             focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.slice(0, 80)
           })`)) });
-          await target.evaluate("globalThis.desktopProbeScreenshot = null");
+          await target.evaluate("globalThis.desktopProbeScreenshot = null; globalThis.desktopProbeScreenshotClip = null");
         }
         const key = await target.evaluate("globalThis.desktopProbeKey");
         if (key) {
           await target.call("Page.bringToFront");
           for (const type of ["keyDown", "keyUp"]) await target.call("Input.dispatchKeyEvent", { type, ...key });
           await target.evaluate("globalThis.desktopProbeKey = null");
+        }
+        const pointer = await target.evaluate("globalThis.desktopProbePointer");
+        if (pointer) {
+          await target.call("Page.bringToFront");
+          const point = { x: pointer.x, y: pointer.y };
+          await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+          if (pointer.button !== "hover") {
+            for (const type of ["mousePressed", "mouseReleased"]) {
+              await target.call("Input.dispatchMouseEvent", { type, ...point, button: pointer.button ?? "left", clickCount: 1 });
+            }
+          }
+          await target.evaluate("globalThis.desktopProbePointer = null");
         }
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
@@ -642,6 +662,7 @@ try {
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
   await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
   await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
+  await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),

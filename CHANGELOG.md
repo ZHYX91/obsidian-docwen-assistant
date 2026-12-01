@@ -4,6 +4,10 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.
+- Follow the current note in the sidebar and restore matching results from a bounded, Vault-local memory cache. Preserve unsaved-text checks, reject stale results and prevent late tasks from replacing another note's display.
+- Keep cached reports across sidebar closure within one plugin session, clear them on reload, and update all twelve interface languages and user guides without adding persisted settings.
+
 ## [3.6.6] - 2026-11-30
 
 - Use the displayed Markdown for Reading view operations. Recheck the source and destination editors before saving export results.

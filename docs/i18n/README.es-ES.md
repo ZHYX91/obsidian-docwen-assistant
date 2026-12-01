@@ -21,7 +21,7 @@ En Windows, la instalación de la Store se detecta con el alias `docwen.exe`. En
 3. Recarga Community Plugins y activa DocWen Assistant.
 4. La versión Windows de Store puede detectarse automáticamente. En Windows portátil o Linux, abre **Configuración → DocWen Assistant → General**, elige **Elegir instalación manualmente** y selecciona la carpeta extraída o el ejecutable.
 
-**Exportar una primera nota a Word.** Abre una nota Markdown y el panel lateral del asistente. Elige **Acciones** → **Exportar a Word**, selecciona una carpeta y confirma la exportación. Abre el DOCX desde esa carpeta. La nota original se conserva.
+**Exportar una primera nota a Word.** Abre una nota Markdown y el panel lateral del asistente. Elige **Exportar a Word**, selecciona una carpeta y confirma la exportación. Abre el DOCX desde esa carpeta. La nota original se conserva.
 
 ### Conservar los ajustes al actualizar
 
@@ -35,14 +35,16 @@ El complemento abre archivos en DocWen, exporta Word/Excel/Markdown a una salida
 
 **Los comandos dependen del archivo abierto.** La conversión solo está disponible si el DocWen conectado admite esa operación para el contenido. Exportar guarda una salida independiente y revisar el texto no modifica la nota. **Añadir o quitar números de encabezado sí modifica el Markdown.** Antes de escribir se comprueba el contenido del editor, incluidos los cambios sin guardar, o el archivo almacenado; si hay varios editores ambiguos para la misma ruta, se detiene.
 
-Pulsa el icono o ejecuta **Abrir la barra lateral de DocWen Assistant** para abrir o enfocar la barra. Se abre aunque no haya ningún archivo abierto o DocWen no esté configurado. Al abrirla de nuevo, se conserva el informe actual.
+Pulsa el icono o ejecuta **Abrir la barra lateral de DocWen Assistant** para abrir o enfocar la barra. Se abre aunque no haya ningún archivo abierto o DocWen no esté configurado.
 
-La barra tiene dos pestañas:
+La barra muestra las acciones encima de la corrección en una sola página:
 
-- **Corrección** muestra la nota Markdown actual, inicia la revisión y presenta el informe con actualización, ordenación, progreso y cancelación. El inicio se desactiva para otros tipos de archivo o durante una revisión propia de esta barra.
-- **Acciones** muestra el nombre y la ruta del archivo, los formatos de exportación que admiten el archivo y DocWen, y después **Abrir DocWen** y **Abrir el archivo actual en DocWen**. Sin archivo local, las acciones de archivo se desactivan; DocWen se puede seguir abriendo.
+- **Acciones** ofrece los formatos de exportación compatibles con el archivo y DocWen, además de **Abrir DocWen** y **Abrir en DocWen**. Los botones se colocan en dos columnas cuando hay espacio y en una cuando la barra es estrecha. Sin archivo local, las acciones de archivo se desactivan; DocWen se puede seguir abriendo.
+- **Corrección** sigue la nota Markdown actual. Pulsa **Revisar** o **Revisar de nuevo** para iniciar una revisión; durante su ejecución, el mismo lugar permite cancelarla. El control de ordenación está al lado. Los demás tipos de archivo no se pueden revisar.
 
-Al cambiar de archivo se actualizan las acciones disponibles. Al actualizar un informe se vuelve a revisar su nota original. Cerrar el panel detiene la revisión que esté en curso en él.
+Cambiar de nota actualiza la vista sin iniciar otra revisión. Un resultado anterior solo se reutiliza si el texto actual, incluidos los cambios sin guardar, y las opciones de revisión conocidas siguen coincidiendo. En caso contrario, la barra indica que la nota aún no se ha revisado o necesita otra revisión. Un resultado tardío de otra nota no sustituye la vista actual.
+
+Los resultados recientes se guardan en una caché de memoria limitada para esta bóveda. Pueden recuperarse al cerrar y volver a abrir la barra; recargar el plugin o reiniciar Obsidian los elimina. No se guardan en las notas ni en `data.json`. Cerrar la barra cancela la revisión que tiene en curso. Si cambias los diccionarios o la configuración de DocWen fuera de Assistant, pulsa **Revisar de nuevo**; esos cambios no siempre se detectan automáticamente.
 
 Haz clic con el botón derecho en un archivo y abre **DocWen** para ver las opciones disponibles de exportación, revisión y numeración de títulos. En la paleta de comandos, elige **Comprobar conexión con DocWen**. También puedes iniciar DocWen desde allí sin abrir un archivo.
 
@@ -87,7 +89,7 @@ La configuración se divide en cuatro pestañas: General, Exportar a Markdown, E
 
 El idioma de la interfaz solo cambia los textos y el diseño de Assistant. El idioma de conversión, las plantillas y el OCR se controlan mediante las opciones de la tarea y los ajustes de DocWen.
 
-Si falta un formato después de actualizar DocWen, ejecuta **Comprobar conexión con DocWen** en la paleta de comandos. En **Acciones** de la barra lateral, pulsa **Actualizar formatos de exportación disponibles** para volver a cargar los formatos del archivo actual.
+Si falta un formato después de actualizar DocWen, ejecuta **Comprobar conexión con DocWen** en la paleta de comandos. En la zona **Acciones** de la barra lateral, pulsa **Actualizar formatos de exportación disponibles** para volver a cargar los formatos del archivo actual.
 
 ## Limitaciones
 

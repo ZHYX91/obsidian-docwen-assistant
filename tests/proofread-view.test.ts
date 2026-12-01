@@ -1,8 +1,7 @@
-import { readFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { MarkdownView, TFile } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
-import { createAssistantViewActions, useObsidianDom } from "./helpers/obsidian-dom";
+import { assistantLeaf, createAssistantViewActions, useObsidianDom } from "./helpers/obsidian-dom";
 import type { EditorPosition } from "obsidian";
 
 useObsidianDom();
@@ -14,7 +13,7 @@ describe("AssistantView", () => {
   it("opens through the host view lifecycle without shadowing its open method", async () => {
     const { AssistantView } = await import("../src/assistant-view");
     const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
-    const view = new AssistantView({} as never, async () => {}, new OperationCoordinator(), createAssistantViewActions());
+    const view = new AssistantView(assistantLeaf() as never, new OperationCoordinator(), createAssistantViewActions());
     const hostView = view as unknown as { open(): Promise<void> };
     await hostView.open();
     expect(view.captureLifetime()()).toBe(true);
@@ -24,30 +23,19 @@ describe("AssistantView", () => {
     expect(view.captureLifetime()()).toBe(false);
   });
 
-  it("passes the displayed source path when refreshing a detached view", async () => {
-    const { AssistantView } = await import("../src/assistant-view");
-    const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
-    const refresh = vi.fn().mockResolvedValue(undefined);
-    const view = new AssistantView({} as never, refresh, new OperationCoordinator(), createAssistantViewActions());
-    view.updateResults([], "Source.md", "Notes/Source.md", digest("source"));
-    const content = view.containerEl.children[1] as HTMLElement;
-    findByClass(content, "docwen-proofread-btn")?.click();
-    expect(refresh).toHaveBeenCalledWith("Notes/Source.md", view);
-  });
-
   it("cancels only its owned proofread generation when the view closes", async () => {
     const { AssistantView } = await import("../src/assistant-view");
     const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
     const operations = new OperationCoordinator();
     const proofread = operations.begin({ key: "proofread", kind: "proofread" });
     const exportLease = operations.begin({ key: "export", kind: "export" });
-    const view = new AssistantView({} as never, async () => undefined, operations, createAssistantViewActions());
+    const view = new AssistantView(assistantLeaf() as never, operations, createAssistantViewActions());
     await view.onOpen();
-    view.ownOperation(proofread, "Proofread.md");
+    view.ownOperation(proofread, view.getCurrentFile()!);
     expect((view.containerEl.children[1] as HTMLElement).classList)
       .toContain("docwen-proofread-root");
     await view.onClose();
-    view.ownOperation(proofread, "Proofread.md");
+    view.ownOperation(proofread, view.getCurrentFile()!);
     expect((view.containerEl.children[1] as HTMLElement).classList)
       .not.toContain("docwen-proofread-root");
     expect(proofread.signal.aborted).toBe(true);
@@ -58,10 +46,10 @@ describe("AssistantView", () => {
     const { AssistantView } = await import("../src/assistant-view");
     const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
     const operations = new OperationCoordinator();
-    const view = new AssistantView({} as never, async () => undefined, operations, createAssistantViewActions());
+    const view = new AssistantView(assistantLeaf() as never, operations, createAssistantViewActions());
     await view.onOpen();
     const lease = operations.begin({ key: "proofread", kind: "proofread" });
-    view.ownOperation(lease, "Proofread.md");
+    view.ownOperation(lease, view.getCurrentFile()!);
 
     let content = view.containerEl.children[1] as HTMLElement;
     let cancel = findByClass(content, "docwen-proofread-cancel");
@@ -74,7 +62,7 @@ describe("AssistantView", () => {
     content = view.containerEl.children[1] as HTMLElement;
     cancel = findByClass(content, "docwen-proofread-cancel");
     expect(cancel?.getAttribute("type")).toBe("button");
-    expect(cancel?.hasAttribute("disabled")).toBe(true);
+    expect(cancel?.getAttribute("aria-disabled")).toBe("true");
     expect(operations.getSnapshot().operations[0].state).toBe("cancelling");
 
     lease.finish();
@@ -87,7 +75,8 @@ describe("AssistantView", () => {
   it("renders issues as native keyboard-operable buttons", async () => {
     const { AssistantView } = await import("../src/assistant-view");
     const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
-    const view = new AssistantView({} as never, async () => undefined, new OperationCoordinator(), createAssistantViewActions());
+    const view = new AssistantView(assistantLeaf() as never, new OperationCoordinator(), createAssistantViewActions());
+    await view.onOpen();
     view.updateResults([{
       range: {
         start: { offset: 0, line: 0, column: 0 },
@@ -100,27 +89,25 @@ describe("AssistantView", () => {
       fix: { kind: "replace_text", replacement: "good", applicable: true },
       error_type: "spacing",
       source: "fixture",
-      }], "Proofread.md", "Proofread.md", digest("bad"));
+      }], view.getCurrentFile()!, digest("bad"));
 
     const content = (view.containerEl.children[1] as HTMLElement);
     const issue = findByClass(content, "docwen-proofread-item");
     expect(issue?.tagName.toLowerCase()).toBe("button");
     expect(issue?.getAttribute("type")).toBe("button");
     expect(issue?.getAttribute("aria-label")).toBe("Line 1 · Column 1 Typo check: bad → good");
-    const filename = findByClass(content, "docwen-proofread-filename");
-    expect(filename?.textContent).toBe("Report: Proofread.md");
-    expect(filename?.getAttribute("title")).toBe("Proofread.md");
+    expect(findByClass(content, "docwen-proofread-filename")).toBeUndefined();
   });
 
   it("keeps cancellation distinct from previous successful results until a new result arrives", async () => {
     const { AssistantView } = await import("../src/assistant-view");
     const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
     const operations = new OperationCoordinator();
-    const view = new AssistantView({} as never, async () => undefined, operations, createAssistantViewActions());
+    const view = new AssistantView(assistantLeaf() as never, operations, createAssistantViewActions());
     await view.onOpen();
-    view.updateResults([], "Proofread.md", "Proofread.md", digest(""));
+    view.updateResults([], view.getCurrentFile()!, digest(""));
     const lease = operations.begin({ key: "proofread", kind: "proofread" });
-    view.ownOperation(lease, "Proofread.md");
+    view.ownOperation(lease, view.getCurrentFile()!);
     operations.cancelGeneration(lease.generation);
     lease.finish();
     const content = view.containerEl.children[1] as HTMLElement;
@@ -131,23 +118,10 @@ describe("AssistantView", () => {
     expect(findByClass(content, "docwen-proofread-status")?.textContent)
       .toContain("Proofreading cancelled.");
     const retry = operations.begin({ key: "proofread", kind: "proofread" });
-    view.ownOperation(retry, "Proofread.md");
-    view.updateResults([], "Proofread.md", "Proofread.md", digest(""));
+    view.ownOperation(retry, view.getCurrentFile()!);
+    view.updateResults([], view.getCurrentFile()!, digest(""));
     retry.finish();
     expect(findByClass(content, "docwen-proofread-status")?.textContent).toBe("No issues found");
-  });
-
-  it("keeps controls reachable in short sidebars while long issue content scrolls and wraps", () => {
-    const css = readFileSync(new URL("../styles.css", import.meta.url), "utf8");
-
-    expect(css).toMatch(/\.docwen-proofread-root\s*\{[^}]*display:\s*flex;[^}]*min-height:\s*0;[^}]*overflow:\s*hidden;/s);
-    expect(css).toMatch(/\.docwen-assistant-panel\s*\{[^}]*min-height:\s*0;[^}]*overflow-y:\s*auto;/s);
-    expect(css).toMatch(/\.docwen-proofread-list\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*120px;[^}]*overflow-y:\s*auto;/s);
-    expect(css).toMatch(/button\.docwen-proofread-item\s*\{[^}]*height:\s*auto;[^}]*overflow-wrap:\s*anywhere;[^}]*white-space:\s*normal;/s);
-    expect(css).toMatch(/@media \(pointer:\s*coarse\)\s*\{\s*\.docwen-proofread-btn\s*\{[^}]*min-inline-size:\s*44px;[^}]*min-block-size:\s*44px;/s);
-    expect(css).toMatch(/@media \(pointer:\s*coarse\)[\s\S]*?\.docwen-proofread-list\s*\{\s*--docwen-issue-min-height:\s*44px;/u);
-    expect(css).toMatch(/button\.docwen-proofread-more\s*\{[^}]*min-height:\s*max\(var\(--input-height\), var\(--docwen-issue-min-height, 0px\)\);/u);
-    expect(css).not.toMatch(/\.docwen-proofread-error\s*\{[^}]*text-decoration:/s);
   });
 
   it("localizes unmatched-symbol diagnostics without offering their explanation as replacement text", async () => {
@@ -156,12 +130,13 @@ describe("AssistantView", () => {
     const { initI18n } = await import("../src/i18n");
     initI18n("zh-cn");
     try {
-      const view = new AssistantView({} as never, async () => undefined, new OperationCoordinator(), createAssistantViewActions());
+      const view = new AssistantView(assistantLeaf() as never, new OperationCoordinator(), createAssistantViewActions());
+      await view.onOpen();
       view.updateResults([{
         range: { start: { offset: 0, line: 0, column: 0 }, end: { offset: 1, line: 0, column: 1 } },
         matched_text: "（", error_text: "（", rule_key: "symbol_pair",
         suggestion: "Unmatched Symbol", error_type: "symbol", source: "pairing",
-      }], "中文.md", "中文.md", digest("（"));
+      }], view.getCurrentFile()!, digest("（"));
       const content = view.containerEl.children[1] as HTMLElement;
       expect(findByClass(content, "docwen-proofread-rule")?.textContent).toBe("符号缺少配对");
       expect(findByClass(content, "docwen-proofread-item")?.getAttribute("aria-label"))
@@ -195,7 +170,7 @@ describe("AssistantView", () => {
       range: { start: { offset: column, line: 0, column }, end: { offset: column + 1, line: 0, column: column + 1 } },
       matched_text: column === 0 ? "A" : "😀", error_text: "issue", rule_key: "typo", suggestion: "", error_type: "typo", source: "fixture",
     }));
-    f.view.updateResults(reports, "Proofread.md", "Proofread.md", digest(f.content.value));
+    f.view.updateResults(reports, f.currentFile.value, digest(f.content.value));
     const [first, second] = f.root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item");
     let finish!: () => void;
     f.revealLeaf.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
@@ -217,7 +192,7 @@ describe("AssistantView", () => {
       range: { start: { line: 0, column, offset: column }, end: { line: 0, column: column + 1, offset: column + 1 } },
       matched_text: "（", error_text: "（", rule_key: "symbol_pair", suggestion: "", error_type: "symbol", source: "pairing",
     }));
-    f.view.updateResults(issues, "Proofread.md", "Proofread.md", digest(f.content.value));
+    f.view.updateResults(issues, f.currentFile.value, digest(f.content.value));
     const second = f.root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item")[1];
     expect(second.getAttribute("aria-label")).toContain("Line 1 · Column 5");
     second.focus();
@@ -237,25 +212,21 @@ describe("AssistantView", () => {
     f.view.updateResults([{
       range: { start: { line: 0, column: 2, offset: 2 }, end: { line: endLine, column: endColumn, offset: 500 } },
       matched_text: matched, error_text: matched, rule_key: "typo", suggestion: "", error_type: "typo", source: "typo",
-    }], "Proofread.md", "Proofread.md", digest(f.content.value));
+    }], f.currentFile.value, digest(f.content.value));
     f.clickIssue();
-    await vi.waitFor(() => expect(f.root.querySelector(".docwen-proofread-status")?.textContent).toContain("Refresh"));
+    await vi.waitFor(() => expect(f.root.querySelector(".docwen-proofread-status")?.textContent).toContain("Run proofreading again"));
     expect(f.editor.focus).not.toHaveBeenCalled();
     expect(f.editor.setSelection).not.toHaveBeenCalled();
   });
 
-  it("opens a closed native note in editing view", async () => {
+  it("clears a closed note instead of reopening it from an obsolete result", async () => {
     const f = await navigationFixture();
+    const oldIssue = f.root.querySelector<HTMLButtonElement>(".docwen-proofread-item")!;
     f.leaves.length = 0;
-    let finish!: () => void;
-    f.openFile.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
-    f.clickIssue();
-    f.clickIssue();
-    expect(f.openFile).toHaveBeenCalledOnce();
-    f.leaves.push(f.leaf);
-    finish();
-    await vi.waitFor(() => expect(f.editor.setSelection).toHaveBeenCalledOnce());
-    expect(f.openFile).toHaveBeenCalledWith(f.currentFile.value, { active: true, state: { mode: "source" } });
+    oldIssue.click();
+    expect(f.openFile).not.toHaveBeenCalled();
+    expect(f.root.getAttribute("data-docwen-report-state")).toBe("unavailable");
+    expect(f.root.querySelector(".docwen-proofread-item")).toBeNull();
   });
 
   it("shares a pending reading-view switch and selects only the latest issue in the replacement editor", async () => {
@@ -268,7 +239,7 @@ describe("AssistantView", () => {
       matched_text: column ? "😀" : "A", error_text: column ? "😀" : "A", rule_key: "typo",
       suggestion: "", error_type: "typo", source: "typo",
     }));
-    f.view.updateResults(issues, "Proofread.md", "Proofread.md", digest(f.content.value));
+    f.view.updateResults(issues, f.currentFile.value, digest(f.content.value));
     let finish!: () => void;
     f.leaf.setViewState.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     const [first, second] = f.root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item");
@@ -297,7 +268,7 @@ describe("AssistantView", () => {
       f.getMode.mockReturnValue("source");
     });
     f.clickIssue();
-    await vi.waitFor(() => expect(f.root.querySelector(".docwen-proofread-status")?.textContent).toContain("Refresh"));
+    await vi.waitFor(() => expect(f.root.querySelector(".docwen-proofread-status")?.textContent).toContain("Run proofreading again"));
     expect(f.editor.focus).not.toHaveBeenCalled();
   });
 
@@ -307,7 +278,7 @@ describe("AssistantView", () => {
     f.view.updateResults([{
       range: { start: { line: 0, column: 1, offset: 1 }, end: { line: 1, column: 1, offset: 5 } },
       matched_text: "甲\r\n乙", error_text: "甲\r\n乙", rule_key: "typo", suggestion: "", error_type: "typo", source: "typo",
-    }], "Proofread.md", "Proofread.md", digest(f.content.value));
+    }], f.currentFile.value, digest(f.content.value));
     f.clickIssue();
     await vi.waitFor(() => expect(f.editor.setSelection).toHaveBeenCalledOnce());
     expect(f.field.value.slice(f.field.selectionStart, f.field.selectionEnd)).toBe("甲\n乙");
@@ -320,7 +291,7 @@ describe("AssistantView", () => {
     expect(f.revealLeaf).not.toHaveBeenCalled();
     expect(f.editor.setSelection).not.toHaveBeenCalled();
     await vi.waitFor(() => expect(findByClass(f.root, "docwen-proofread-status")?.textContent)
-      .toBe("The note or editor has changed. Refresh proofreading before locating an issue."));
+      .toBe("The note or editor has changed. Run proofreading again before locating an issue."));
     expect(findByClass(f.root, "docwen-proofread-item")).toBeUndefined();
     f.publishCurrent();
     f.clickIssue();
@@ -337,8 +308,13 @@ describe("AssistantView", () => {
     else if (change === "ambiguous") f.leaves.push({ ...f.leaf });
     else f.leaf.view = Object.assign(new MarkdownView({} as never), { ...f.leaf.view });
     resume();
-    await vi.waitFor(() => expect(findByClass(f.root, "docwen-proofread-status")?.textContent)
-      .toBe("The note or editor has changed. Refresh proofreading before locating an issue."));
+    if (change === "file") {
+      await vi.waitFor(() => expect(f.root.getAttribute("data-docwen-report-state")).toBe("unavailable"));
+      expect(f.root.querySelector(".docwen-proofread-item")).toBeNull();
+    } else {
+      await vi.waitFor(() => expect(findByClass(f.root, "docwen-proofread-status")?.textContent)
+        .toBe("The note or editor has changed. Run proofreading again before locating an issue."));
+    }
     expect(f.editor.setSelection).not.toHaveBeenCalled();
   });
 
@@ -351,7 +327,7 @@ describe("AssistantView", () => {
     else if (change === "close") await f.view.onClose();
     else {
       const lease = f.operations.begin({ key: "proofread", kind: "proofread" });
-      f.view.ownOperation(lease, "Proofread.md");
+      f.view.ownOperation(lease, f.view.getCurrentFile()!);
       lease.finish();
     }
     resume();
@@ -359,33 +335,33 @@ describe("AssistantView", () => {
     expect(f.editor.setSelection).not.toHaveBeenCalled();
   });
 
-  it.each(["txt", "docx", "markdown"])("keeps a .%s report readable when no Markdown editor is open", async extension => {
+  it.each(["txt", "docx", "markdown"])("navigation requires an existing Markdown editor for a .%s source", async extension => {
     const f = await navigationFixture("Source." + extension);
+    const { selectProofreadIssue } = await import("../src/host/proofread-navigation");
     f.leaves.length = 0;
-    f.clickIssue();
+    await expect(selectProofreadIssue(f.view.app, f.currentFile.value.path, digest(f.content.value), f.reportIssue, () => true))
+      .resolves.toBe("needs-editor");
     expect(f.openFile).not.toHaveBeenCalled();
-    expect(findByClass(f.root, "docwen-proofread-item")).toBeDefined();
-    const { showNotice } = await import("../src/host/notices");
-    await vi.waitFor(() => expect(showNotice).toHaveBeenCalledWith(
-      "Open this file in a Markdown editor to locate this issue.",
-    ));
+    expect(f.editor.setSelection).not.toHaveBeenCalled();
   });
 
-  it("locates a compatible note in its existing Markdown editor", async () => {
+  it("navigation locates a compatible source in its existing Markdown editor", async () => {
     const f = await navigationFixture("Source.txt");
-    f.clickIssue();
-    await vi.waitFor(() => expect(f.editor.setSelection).toHaveBeenCalledOnce());
+    const { selectProofreadIssue } = await import("../src/host/proofread-navigation");
+    await expect(selectProofreadIssue(f.view.app, f.currentFile.value.path, digest(f.content.value), f.reportIssue, () => true))
+      .resolves.toBe("selected");
+    expect(f.editor.setSelection).toHaveBeenCalledOnce();
     expect(f.revealLeaf).toHaveBeenCalledWith(f.leaf);
     expect(f.openFile).not.toHaveBeenCalled();
   });
 
-  it("contains file-open failure and asks to refresh instead of using another editor", async () => {
+  it("propagates a failed native source opening without touching another editor", async () => {
     const f = await navigationFixture();
+    const { selectProofreadIssue } = await import("../src/host/proofread-navigation");
     f.leaves.length = 0;
     f.openFile.mockRejectedValueOnce(new Error("host file open failed"));
-    f.clickIssue();
-    await vi.waitFor(() => expect(findByClass(f.root, "docwen-proofread-status")?.textContent)
-      .toBe("The note or editor has changed. Refresh proofreading before locating an issue."));
+    await expect(selectProofreadIssue(f.view.app, f.currentFile.value.path, digest(f.content.value), f.reportIssue, () => true))
+      .rejects.toThrow("host file open failed");
     expect(f.editor.setSelection).not.toHaveBeenCalled();
   });
 
@@ -396,7 +372,7 @@ describe("AssistantView", () => {
       range: { start: { offset: 10, line: 1, column: 2 }, end: { offset: 13, line: 1, column: 5 } },
       matched_text: "bad", error_text: "bad", rule_key: "typo", suggestion: "good",
       error_type: "typo", source: "fixture",
-    }], "Proofread.md", "Proofread.md", digest("heading\nA😀bad"));
+    }], f.currentFile.value, digest("heading\nA😀bad"));
     f.clickIssue();
     await vi.waitFor(() => expect(f.editor.setSelection).toHaveBeenCalledWith({ line: 1, ch: 3 }, { line: 1, ch: 6 }));
   });
@@ -419,7 +395,8 @@ async function navigationFixture(path = "Proofread.md") {
   const { AssistantView } = await import("../src/assistant-view");
   const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
   const operations = new OperationCoordinator();
-  const view = new AssistantView({} as never, async () => undefined, operations, createAssistantViewActions());
+  const sidebar = assistantLeaf();
+  const view = new AssistantView(sidebar as never, operations, createAssistantViewActions());
   const content = { value: "A😀bad" };
   const currentFile = { value: Object.assign(new TFile(), { path }) };
   const field = document.body.appendChild(document.createElement("textarea"));
@@ -442,20 +419,22 @@ async function navigationFixture(path = "Proofread.md") {
   const revealLeaf = vi.fn<() => Promise<void>>().mockResolvedValue(undefined);
   const getMode = vi.fn<() => "source" | "preview">(() => "source");
   const leaf = {
+    getContainer: sidebar.getContainer,
     view: Object.assign(new MarkdownView({} as never), { file: currentFile.value, editor, getMode, getViewData: normalized }),
     getViewState: () => ({ type: "markdown", pinned: true, state: { file: path, mode: getMode(), source: false } }),
     setViewState: vi.fn<() => Promise<void>>().mockResolvedValue(undefined),
     openFile,
   };
   const leaves = [leaf];
-  Object.assign(view.app.vault, { getAbstractFileByPath: () => currentFile.value });
-  Object.assign(view.app.workspace, { getLeavesOfType: () => leaves, getLeaf: () => leaf, revealLeaf });
+  Object.assign(view.app.vault, { getAbstractFileByPath: () => currentFile.value, getFileByPath: () => currentFile.value });
+  Object.assign(view.app.workspace, { getLeavesOfType: () => leaves, getLeaf: () => leaf, revealLeaf, getMostRecentLeaf: () => leaf, iterateAllLeaves: (visit: (entry: typeof leaf) => void) => leaves.forEach(visit) });
   await view.onOpen();
-  const publishCurrent = () => view.updateResults([{
+  const reportIssue = {
     range: { start: { offset: 2, line: 0, column: 2 }, end: { offset: 5, line: 0, column: 5 } },
     matched_text: "bad", error_text: "bad", rule_key: "typo", suggestion: "good",
     error_type: "typo", source: "fixture",
-  }], path, path, digest(content.value));
+  };
+  const publishCurrent = () => view.updateResults([reportIssue], currentFile.value, digest(content.value));
   publishCurrent();
   const root = view.containerEl.children[1] as HTMLElement;
   const clickIssue = () => {
@@ -463,7 +442,7 @@ async function navigationFixture(path = "Proofread.md") {
     expect(item).toBeDefined();
     item?.click();
   };
-  return { view, operations, content, currentFile, editor, leaf, leaves, root, openFile, revealLeaf, getMode, field, publishCurrent, clickIssue };
+  return { view, operations, content, currentFile, editor, leaf, leaves, root, openFile, revealLeaf, getMode, field, reportIssue, publishCurrent, clickIssue };
 }
 
 function findByClass(root: HTMLElement, className: string): HTMLElement | undefined {

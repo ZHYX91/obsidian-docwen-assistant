@@ -1,4 +1,4 @@
-import type { App } from "obsidian";
+import { FileView, type App, type TFile, type WorkspaceContainer, type WorkspaceLeaf } from "obsidian";
 
 import { AssistantView, ASSISTANT_VIEW_TYPE } from "../assistant-view";
 import type { AssistantExportActions } from "../assistant-exports";
@@ -11,7 +11,7 @@ import { resolveAbsoluteFilePath } from "./vault-files";
 /** Closing the requested sidebar or unloading the plugin is a controlled cancellation. */
 export class AssistantSidebarClosedError extends Error {}
 
-export type OpenAssistantSidebar = () => Promise<AssistantView>;
+export type OpenAssistantSidebar = (file?: TFile) => Promise<AssistantView>;
 
 /** Connect sidebar export discovery and execution to the existing file-action boundaries. */
 export function createAssistantExportActions(
@@ -48,15 +48,80 @@ async function awaitSidebarStep(work: () => Promise<unknown>, checkCurrent: () =
 export function createAssistantSidebarOpener(
   app: App, operations: OperationCoordinator, isActive: () => boolean,
 ): OpenAssistantSidebar {
-  let pending: Promise<AssistantView> | null = null;
+  const pending = new WeakMap<WorkspaceContainer, { file?: TFile; path?: string; opening: Promise<AssistantView> }>();
   const requireActive = (): void => {
     if (!isActive()) throw new AssistantSidebarClosedError("Assistant sidebar is no longer available.");
   };
-  const activate = async (): Promise<AssistantView> => {
-    requireActive();
-    const existing = app.workspace.getLeavesOfType(ASSISTANT_VIEW_TYPE)[0];
-    const leaf = existing ?? app.workspace.getRightLeaf(false);
+  const attached = (leaf: WorkspaceLeaf, container: WorkspaceContainer): boolean => {
+    let found = false;
+    app.workspace.iterateAllLeaves(candidate => { if (candidate === leaf) found = true; });
+    return found && leaf.getContainer() === container;
+  };
+  const invokingContainer = (): WorkspaceContainer => {
+    const win = typeof activeWindow === "undefined" ? app.workspace.rootSplit.win : activeWindow;
+    let container: WorkspaceContainer | null = app.workspace.rootSplit.win === win ? app.workspace.rootSplit : null;
+    app.workspace.iterateAllLeaves(leaf => {
+      if (leaf.getContainer().win === win) container = leaf.getContainer();
+    });
+    if (!container) throw new AssistantSidebarClosedError("The originating window was closed.");
+    return container;
+  };
+  const centerLeaf = (container: WorkspaceContainer): WorkspaceLeaf | null => {
+    const recent = app.workspace.getMostRecentLeaf(container);
+    if (recent && attached(recent, container)) return recent;
+    let first: WorkspaceLeaf | null = null;
+    app.workspace.iterateAllLeaves(leaf => { if (!first && leaf.getContainer() === container) first = leaf; });
+    return first;
+  };
+  const activate = async (
+    container: WorkspaceContainer, file: TFile | undefined, path: string | undefined, isCurrent: () => boolean,
+  ): Promise<AssistantView> => {
+    const requireCurrent = (): void => {
+      requireActive();
+      if (!isCurrent()) throw new AssistantSidebarClosedError("Assistant sidebar request was replaced.");
+      if (file && (file.path !== path || app.vault.getFileByPath(file.path) !== file)) {
+        throw new AssistantSidebarClosedError("The selected source was changed or removed.");
+      }
+    };
+    requireCurrent();
+    let source: WorkspaceLeaf | null = null;
+    let sourceView: FileView | null = null;
+    if (file) {
+      const recent = centerLeaf(container);
+      source = recent?.view instanceof FileView && recent.view.file === file ? recent : null;
+      app.workspace.iterateAllLeaves(leaf => {
+        if (!source && leaf.getContainer() === container && leaf.view instanceof FileView && leaf.view.file === file) source = leaf;
+      });
+      if (!source) {
+        source = container === app.workspace.rootSplit ? app.workspace.getLeaf(true)
+          : recent ? app.workspace.createLeafBySplit(recent, "vertical") : null;
+        if (!source || !attached(source, container)) throw new AssistantSidebarClosedError("The originating window was closed.");
+        const selected = source;
+        await awaitSidebarStep(() => selected.openFile(file, { active: true }), () => {
+          requireCurrent();
+          if (!attached(selected, container)) throw new AssistantSidebarClosedError("The selected source was closed.");
+        });
+      }
+      if (!(source.view instanceof FileView) || source.view.file !== file) {
+        throw new AssistantSidebarClosedError("The selected source was replaced.");
+      }
+      sourceView = source.view;
+      // Select the explicit menu/command target before the operation starts, never on completion.
+      app.workspace.setActiveLeaf(source, { focus: true });
+    }
+    const requireSource = (): void => {
+      requireCurrent();
+      if (source && (!attached(source, container) || source.view !== sourceView || sourceView?.file !== file)) {
+        throw new AssistantSidebarClosedError("The selected source was closed or replaced.");
+      }
+    };
+    requireSource();
+    const existing = app.workspace.getLeavesOfType(ASSISTANT_VIEW_TYPE).find(leaf => leaf.getContainer() === container);
+    const center = existing ? null : centerLeaf(container);
+    const leaf = existing ?? (container === app.workspace.rootSplit ? app.workspace.getRightLeaf(false)
+      : center ? app.workspace.createLeafBySplit(center, "vertical") : null);
     if (!leaf) throw new Error("Assistant sidebar is unavailable.");
+    if (!attached(leaf, container)) throw new AssistantSidebarClosedError("The originating window was closed.");
     const load = !existing ? () => leaf.setViewState({ type: ASSISTANT_VIEW_TYPE, active: true })
       : leaf.isDeferred ? () => leaf.loadIfDeferred() : null;
     if (load) {
@@ -67,7 +132,7 @@ export function createAssistantSidebarOpener(
         const replaced = !sameOpening();
         if (!isActive() && !replaced && registered && current instanceof AssistantView
           && current.belongsToRuntime(operations) && current.captureLifetime()()) leaf.detach();
-        requireActive();
+        requireSource();
         if (replaced) throw new AssistantSidebarClosedError("Assistant sidebar was replaced.");
         if (!registered) {
           if (existing) throw new AssistantSidebarClosedError("Assistant sidebar was closed.");
@@ -87,19 +152,37 @@ export function createAssistantSidebarOpener(
     const isOpen = view.captureLifetime();
     if (!isOpen()) throw new AssistantSidebarClosedError("Assistant sidebar was closed.");
     await awaitSidebarStep(() => app.workspace.revealLeaf(leaf), () => {
-      requireActive();
+      requireSource();
       if (!isOpen() || leaf.view !== view || !app.workspace.getLeavesOfType(ASSISTANT_VIEW_TYPE).includes(leaf)) {
         throw new AssistantSidebarClosedError("Assistant sidebar was closed.");
       }
     });
+    view.refreshActiveFile();
+    if (file && view.getCurrentFile() !== file) throw new AssistantSidebarClosedError("The selected source is no longer current.");
     return view;
   };
-  return () => {
-    if (pending) return pending;
-    const opening = activate();
-    pending = opening;
-    const clear = (): void => { if (pending === opening) pending = null; };
-    void opening.then(clear, clear);
-    return opening;
+  return file => {
+    try {
+      requireActive();
+      const container = invokingContainer();
+      const previous = pending.get(container);
+      const path = file?.path;
+      if (previous && previous.file === file && previous.path === path) return previous.opening;
+      let resolve!: (view: AssistantView) => void;
+      let reject!: (error: unknown) => void;
+      const opening = new Promise<AssistantView>((done, fail) => { resolve = done; reject = fail; });
+      const request = { file, path, opening };
+      pending.set(container, request);
+      const begin = (): Promise<AssistantView> => activate(container, file, path, () => pending.get(container) === request);
+      // A different source in the same window supersedes the old request but waits
+      // for its host transition to settle; another window can open independently.
+      const work = previous ? previous.opening.then(begin, begin) : begin();
+      void work.then(resolve, reject);
+      const clear = (): void => { if (pending.get(container) === request) pending.delete(container); };
+      void opening.then(clear, clear);
+      return opening;
+    } catch (error) {
+      return Promise.reject(error instanceof Error ? error : new Error(String(error)));
+    }
   };
 }

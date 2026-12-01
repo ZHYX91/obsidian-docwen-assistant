@@ -1,6 +1,7 @@
 import { Window } from "happy-dom";
 import { afterEach, beforeEach, vi } from "vitest";
 import type { AssistantViewActions } from "../../src/assistant-view";
+import type { TFile as HostFile } from "obsidian";
 
 /** Keep the normal Node test environment, with a fresh DOM for each UI test. */
 export function useObsidianDom(): void {
@@ -68,7 +69,8 @@ export class PluginSettingTab {}
 export class Setting {}
 export class Modal {}
 export class SuggestModal {}
-export class MarkdownView {}
+export class FileView {}
+export class MarkdownView extends FileView {}
 export class TAbstractFile {}
 export class TFile extends TAbstractFile {}
 export class TFolder extends TAbstractFile {}
@@ -93,4 +95,31 @@ export function createAssistantViewActions(): AssistantViewActions {
     exportFile: vi.fn().mockResolvedValue(undefined),
     showExportFailure: vi.fn(),
   };
+}
+
+/** A local center FileView and sidebar in the same native window. */
+export function assistantLeaf(file = Object.assign(new TFile(), { name: "Proofread.md", path: "Proofread.md" }) as HostFile) {
+  const container = {};
+  const content = { value: "" };
+  const center = {
+    getContainer: () => container,
+    view: Object.assign(new MarkdownView(), {
+      file, getMode: () => "source", getViewData: () => content.value,
+      editor: { getValue: () => content.value },
+    }),
+  };
+  const app = {
+    vault: {
+      adapter: Object.assign(new FileSystemAdapter(), { getBasePath: () => "/vault" }),
+      getFileByPath: (path: string) => center.view.file?.path === path ? center.view.file : null,
+      getAbstractFileByPath: (path: string) => center.view.file?.path === path ? center.view.file : null,
+    },
+    workspace: {
+      getActiveFile: () => center.view.file,
+      getMostRecentLeaf: () => center,
+      getLeavesOfType: () => [center],
+      iterateAllLeaves: (visit: (leaf: typeof center) => void) => visit(center),
+    },
+  };
+  return { app, getContainer: () => container, center, content };
 }

@@ -45,6 +45,7 @@ vi.mock("obsidian", () => ({
     app = {
       workspace: {
         getActiveFile: () => state.activeFile,
+        getMostRecentLeaf: () => null,
         getLeavesOfType: () => state.leaves,
         on: (name: string, callback: (...args: unknown[]) => unknown) => {
           state.workspaceEvents.set(name, callback);
@@ -76,6 +77,7 @@ vi.mock("obsidian", () => ({
     }
   },
   TFile: class TFile {},
+  FileView: class FileView {},
 }));
 
 vi.mock("../src/settings", () => ({ SettingTab: class SettingTab {} }));
@@ -93,10 +95,18 @@ vi.mock("../src/host/vault-files", () => ({
 vi.mock("../src/host/notices", () => ({ showNotice: (message: string) => { state.notices.push(message); } }));
 vi.mock("../src/assistant-view", () => ({
   ASSISTANT_VIEW_TYPE: "docwen-proofread-view",
-  AssistantView: class AssistantView { refreshActiveFile = vi.fn(); },
+  AssistantView: class AssistantView {
+    constructor(_leaf: unknown, _operations: unknown, _actions: unknown, _reports: unknown, private readonly environment: () => string) {}
+    refreshActiveFile = vi.fn();
+    getCurrentFile() { return state.activeFile; }
+    getReportEnvironment() { return this.environment(); }
+    refreshCurrentContent(): void {}
+    refreshLocale(): void {}
+  },
 }));
 vi.mock("../src/host/assistant-sidebar", () => ({
   AssistantSidebarClosedError: class AssistantSidebarClosedError extends Error {},
+  createAssistantExportActions: () => ({}),
   createAssistantSidebarOpener: (_app: unknown, _operations: unknown, isActive: () => boolean) => {
     state.sidebarActive = isActive;
     return async () => {
@@ -360,6 +370,60 @@ describe("DocWenPlugin lifecycle", () => {
     state.vaultEvents.get("delete")?.({ path: "deleted" });
     expect(view.refreshActiveFile).toHaveBeenCalledTimes(4);
     expect(state.guiPaths).toEqual([]);
+    plugin.onunload();
+  });
+
+  it("revalidates live source changes without starting a new proofreading operation", async () => {
+    const { TFile } = await import("obsidian");
+    const { AssistantView } = await import("../src/assistant-view");
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    const file = Object.assign(new TFile(), { path: "active.md" });
+    const other = Object.assign(new TFile(), { path: "other.md" });
+    state.activeFile = file;
+    const view = Object.create(AssistantView.prototype) as InstanceType<typeof AssistantView>;
+    view.refreshCurrentContent = vi.fn();
+    state.leaves.push({ view });
+    state.workspaceEvents.get("editor-change")?.({}, { file });
+    state.workspaceEvents.get("editor-change")?.({}, { file: other });
+    expect(view.refreshCurrentContent).toHaveBeenCalledOnce();
+    expect(state.operationItems).toEqual([]);
+    expect(state.capabilityPreloads).toEqual([]);
+    plugin.onunload();
+  });
+
+  it("invalidates report environments for rules and known Core changes but preserves them across presentation settings", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    let view!: import("../src/assistant-view").AssistantView;
+    vi.spyOn(plugin, "registerView").mockImplementation((_type, factory) => {
+      view = factory({} as never) as import("../src/assistant-view").AssistantView;
+    });
+    await plugin.onload();
+    state.leaves.push({ view });
+    const original = view.getReportEnvironment();
+    plugin.settings.language = "zh-CN";
+    plugin.settings.extractImages = false;
+    await plugin.saveSettings();
+    expect(view.getReportEnvironment()).toBe(original);
+    for (const rule of ["proofreadTypo", "proofreadSymbol", "proofreadPunct", "proofreadSensitive"] as const) {
+      const before = view.getReportEnvironment();
+      plugin.settings[rule] = !plugin.settings[rule];
+      await plugin.saveSettings();
+      expect(view.getReportEnvironment()).not.toBe(before);
+    }
+    let status: { state: string; productVersion?: string } = { state: "connected", productVersion: "0.24.1" };
+    Object.assign(plugin, { connectionMonitor: { getStatus: () => status, reset: () => { status = { state: "unchecked" }; } } });
+    const firstCore = view.getReportEnvironment();
+    status = { state: "checking" };
+    expect(view.getReportEnvironment()).toBe(firstCore);
+    status = { state: "connected", productVersion: "0.24.2" };
+    expect(view.getReportEnvironment()).not.toBe(firstCore);
+    const beforeReset = view.getReportEnvironment();
+    plugin.resetDocWenRuntime();
+    expect(view.getReportEnvironment()).not.toBe(beforeReset);
+    expect(view.refreshActiveFile).toHaveBeenCalledWith(true);
     plugin.onunload();
   });
 

@@ -66,13 +66,21 @@ describe("README standardization contract", () => {
       expect(help, guide).toContain(t("settingsGeneralTitle"));
       expect(help, guide).toContain(t("settingsHelpTitle"));
       const refresh = markdown.split("\n\n").find((paragraph) => paragraph.includes(t("sidebarRefreshExports")));
-      expect(refresh, guide).toContain(t("sidebarActionsTab"));
+      expect(refresh, guide).toContain(t("sidebarActionsTitle"));
       expect(refresh, guide).toContain(t("commandDoctor"));
       const setupStep = markdown.split("\n").find((line) => line.startsWith("4. "));
       expect(setupStep, guide).toContain("**" + t("settingsConnectionManual") + "**");
-      const actions = "**" + t("sidebarActionsTab") + "**";
+      const actions = "**" + t("sidebarActionsTitle") + "**";
       const word = "**" + t("sidebarExportDocx") + "**";
-      expect(markdown.split("\n").some((line) => line.includes(actions) && line.includes(word)), guide).toBe(true);
+      const firstExport = markdown.split("\n\n").find((paragraph) => paragraph.includes(word));
+      expect(firstExport, guide).toContain("Markdown");
+      expect(firstExport, guide).toContain("DOCX");
+      const actionLine = markdown.split("\n").find((line) => line.includes(actions));
+      expect(actionLine, guide).toContain("**" + t("sidebarOpenCurrent") + "**");
+      const proofreading = markdown.split("\n\n").find((paragraph) =>
+        paragraph.includes("**" + t("sidebarProofreadStart") + "**"),
+      );
+      expect(proofreading, guide).toContain("**" + t("sidebarProofreadAgain") + "**");
       for (const executable of ["DocWen.exe", "DocWenCLI.exe", "DocWen", "DocWenCLI"]) {
         expect(markdown, guide).toContain("`" + executable + "`");
       }

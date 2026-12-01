@@ -43,94 +43,14 @@ describe("ProofreadActions", () => {
   it("runs the captured file in the activated view through the shared entry", async () => {
     const { ProofreadActions } = await import("../src/actions/proofread-actions");
     const file = { path: "Selected.md" };
-    const view = {};
+    const view = { getCurrentFile: () => file };
+    const open = vi.fn().mockResolvedValue(view);
     const actions = new ProofreadActions({} as never, {} as never, {} as never,
-      () => ({} as never), {} as never, vi.fn().mockResolvedValue(view));
+      () => ({} as never), {} as never, open);
     const run = vi.spyOn(actions, "run").mockResolvedValue();
     await actions.activateAndRun(file as never);
+    expect(open).toHaveBeenCalledWith(file);
     expect(run).toHaveBeenCalledWith(file, view);
-  });
-
-  it.each([null, { path: "Other.md" }])("refreshes the displayed source despite active file %s", async (activeFile) => {
-    const { ProofreadActions } = await import("../src/actions/proofread-actions");
-    const file = { name: "Source.md", path: "Notes/Source.md" };
-    const getActiveFile = vi.fn().mockReturnValue(activeFile);
-    const getFileByPath = vi.fn().mockReturnValue(file);
-    const actions = new ProofreadActions(
-      { vault: { getFileByPath }, workspace: { getActiveFile } } as never,
-      {} as never, {} as never, () => ({} as never), {} as never, vi.fn(),
-    );
-    const run = vi.spyOn(actions, "run").mockResolvedValue();
-    await actions.refresh(file.path, {} as never);
-    expect(getFileByPath).toHaveBeenCalledWith(file.path);
-    expect(run).toHaveBeenCalledWith(file, {});
-    expect(getActiveFile).not.toHaveBeenCalled();
-  });
-
-  it.each(["moved", "deleted"])("explains why a %s report source cannot refresh while another note is active", async (change) => {
-    const { ProofreadActions } = await import("../src/actions/proofread-actions");
-    const reportPath = "Notes/Source.md";
-    const source = { name: "Source.md", path: reportPath };
-    const other = { name: "Other.md", path: "Notes/Other.md" };
-    const files = new Map([[source.path, source], [other.path, other]]);
-    const getActiveFile = vi.fn(() => other);
-    const actions = new ProofreadActions(
-      { vault: { getFileByPath: (path: string) => files.get(path) ?? null }, workspace: { getActiveFile } } as never,
-      {} as never, {} as never, () => ({} as never), {} as never, vi.fn(),
-    );
-    const run = vi.spyOn(actions, "run").mockResolvedValue();
-    const view = {} as never;
-    await actions.refresh(reportPath, view);
-    expect(run).toHaveBeenCalledExactlyOnceWith(source, view);
-    expect(state.notices).toEqual([]);
-
-    files.delete(reportPath);
-    if (change === "moved") {
-      source.path = "Archive/Source.md";
-      files.set(source.path, source);
-    }
-    run.mockClear();
-    await actions.refresh(reportPath, view);
-    expect(run).not.toHaveBeenCalled();
-    expect(getActiveFile).not.toHaveBeenCalled();
-    expect(state.notices).toEqual(["noticeProofreadSourceMissing"]);
-
-    await actions.runActive(view);
-    expect(run).toHaveBeenCalledExactlyOnceWith(other, view);
-  });
-
-  it("uses the active note only when the view has no previous source", async () => {
-    const { ProofreadActions } = await import("../src/actions/proofread-actions");
-    const file = { path: "First.md", extension: "md" };
-    const actions = new ProofreadActions(
-      { workspace: { getActiveFile: () => file } } as never,
-      {} as never, {} as never, () => ({} as never), {} as never, vi.fn(),
-    );
-    const run = vi.spyOn(actions, "run").mockResolvedValue();
-    await actions.refresh("", {} as never);
-    expect(run).toHaveBeenCalledWith(file, {});
-  });
-
-  it.each(["MD", "Markdown"])("resolves a current .%s note for each explicit sidebar request", async extension => {
-    const { ProofreadActions } = await import("../src/actions/proofread-actions");
-    const first = { path: "First.md", extension: "md" };
-    const second = { path: "Second." + extension, extension };
-    const getActiveFile = vi.fn().mockReturnValue(first);
-    const actions = new ProofreadActions(
-      { workspace: { getActiveFile } } as never,
-      {} as never, {} as never, () => ({} as never), {} as never, vi.fn(),
-    );
-    const view = {} as never;
-    const run = vi.spyOn(actions, "run").mockResolvedValue();
-    await actions.runActive(view);
-    getActiveFile.mockReturnValue(second);
-    await actions.runActive(view);
-    getActiveFile.mockReturnValue({ path: "Document.pdf", extension: "pdf" });
-    await actions.runActive(view);
-    getActiveFile.mockReturnValue(null);
-    await actions.runActive(view);
-    expect(run.mock.calls).toEqual([[first, view], [second, view]]);
-    expect(state.notices).toEqual(["noticeProofreadNoMdFile", "noticeProofreadNoMdFile"]);
   });
 
   it("explains when no proofreading rule is enabled without replacing the current report", async () => {
@@ -141,7 +61,7 @@ describe("ProofreadActions", () => {
       {} as never, {} as never, () => ({
         proofreadTypo: false, proofreadSymbol: false, proofreadPunct: false, proofreadSensitive: false,
       } as never), runner as never, vi.fn());
-    await actions.runActive({ captureLifetime: () => () => true, updateResults: state.updateResults } as never);
+    await actions.run(file as never, { captureLifetime: () => () => true, updateResults: state.updateResults } as never);
     expect(state.notices).toEqual(["proofreadChecksDisabled"]);
     expect(runner.run).not.toHaveBeenCalled();
     expect(state.updateResults).not.toHaveBeenCalled();
@@ -188,8 +108,8 @@ describe("ProofreadActions", () => {
     const file = { name: "Proofread example.md", path: "Examples/Proofread example.md" };
 
     const ownOperation = vi.fn(() => () => true);
-    await actions.run(file as never, { captureLifetime: () => () => true, ownOperation, updateResults: state.updateResults } as never);
-    expect(ownOperation).toHaveBeenCalledWith(expect.objectContaining({ signal }), file.path);
+    await actions.run(file as never, { captureLifetime: () => () => true, ownOperation, getReportEnvironment: () => "rules-and-core", updateResults: state.updateResults } as never);
+    expect(ownOperation).toHaveBeenCalledWith(expect.objectContaining({ signal }), file);
 
     expect(capabilities.requireAction).toHaveBeenCalledWith(
       expect.objectContaining({ path: "D:\\Temp\\source.md" }),
@@ -203,9 +123,9 @@ describe("ProofreadActions", () => {
     );
     expect(state.updateResults).toHaveBeenCalledWith(
       issues,
-      "Proofread example.md",
-      "Examples/Proofread example.md",
+      file,
       "a".repeat(64),
+      "rules-and-core",
     );
     expect(state.notices).toEqual(["noticeProofreadSuccess:1"]);
   });
