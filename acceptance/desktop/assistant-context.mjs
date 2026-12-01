@@ -6,6 +6,7 @@
  */
 export async function runAssistantContextHostProbes(app, hooks) {
   const checks = [];
+  const failures = [];
   const limitations = [];
   const observations = { switches: [], geometry: [] };
   const doc = app.workspace.containerEl.ownerDocument;
@@ -42,6 +43,15 @@ export async function runAssistantContextHostProbes(app, hooks) {
   const state = element => element?.getAttribute("data-docwen-report-state");
   const button = (key, element = root()) => element?.querySelector(`[data-docwen-view-key="${key}"]`);
   const issues = (element = root()) => [...(element?.querySelectorAll(".docwen-proofread-item") ?? [])];
+  const scrollState = () => {
+    const panel = root().querySelector(".docwen-assistant-panel");
+    const list = root().querySelector(".docwen-proofread-list");
+    return { sortLabel: button("sort")?.getAttribute("aria-label"),
+      panelTop: panel.scrollTop, panelHeight: panel.clientHeight, panelScrollHeight: panel.scrollHeight,
+      listTop: list?.scrollTop, cachedPresentation: { ...sidebarLeaf().view.report?.presentation },
+      exportsBusy: root().querySelector(".docwen-assistant-actions")?.getAttribute("aria-busy"),
+      focusKey: doc.activeElement?.getAttribute("data-docwen-view-key") };
+  };
   const expectedIssueCounts = new Map();
   const click = async (control, mouseButton = "left") => {
     check(control && !control.disabled, "Expected an enabled visible control");
@@ -118,6 +128,8 @@ export async function runAssistantContextHostProbes(app, hooks) {
     control.dispatchEvent(new control.ownerDocument.defaultView.Event("change", { bubbles: true }));
     await until(() => plugin.settings.language === option.value, "saved interface language");
     await hooks.closeSettings();
+    return [...control.options].filter(item => item.value !== "auto")
+      .map(item => ({ value: item.value, label: item.text }));
   };
   let popout;
   let popoutNote;
@@ -126,6 +138,10 @@ export async function runAssistantContextHostProbes(app, hooks) {
   let reloadedValidate;
   const shortPanes = [];
   try {
+    // The previous export's persistent, actionable completion notice is no longer
+    // needed. Dismiss it through its real button before exercising this panel.
+    for (const dismiss of [...doc.querySelectorAll(".notice button")].filter(control =>
+      control.textContent.trim() === "Dismiss notification")) await click(dismiss);
     const fileA = await create("Assistant cache A.md", sourceA);
     const fileB = await create("Assistant cache B.md", sourceB);
     const leafA = await open(fileA);
@@ -163,16 +179,28 @@ export async function runAssistantContextHostProbes(app, hooks) {
     list.scrollTop = Math.min(140, list.scrollHeight - list.clientHeight);
     check(list.scrollTop > 0, "Expected a scrollable real report");
     const scrollTop = list.scrollTop;
+    await new Promise(resolve => win.requestAnimationFrame(resolve));
+    observations.beforeSwitch = scrollState();
     const leafB = await open(fileB);
     await active(leafB, "none");
     check(issues().length === 0 && validateCalls === 1, "A report leaked into B or switching ran Core");
     await active(leafA, "ready");
     check(issues().length === countA && validateCalls === 1, "Returning to A did not reuse its exact report");
-    check(button("sort").getAttribute("aria-label") === sortLabel
+    observations.returnedBeforeExports = scrollState();
+    await until(() => root().querySelector(".docwen-assistant-actions")?.getAttribute("aria-busy") === "false",
+      "cached note's export controls to settle");
+    await new Promise(resolve => win.requestAnimationFrame(resolve));
+    observations.afterSwitch = scrollState();
+    const presentationRestored = button("sort").getAttribute("aria-label") === sortLabel
       && Math.abs(root().querySelector(".docwen-proofread-list").scrollTop - scrollTop) <= 1
-      && Math.abs(root().querySelector(".docwen-assistant-panel").scrollTop - panelTop) <= 1,
-    "Returning to A lost sorting or scroll position");
-    checks.push("Assistant: A → unchecked B → A restored only A's report, sorting, list scroll and short-panel scroll, with Core validate calls remaining at one");
+      && Math.abs(root().querySelector(".docwen-assistant-panel").scrollTop - panelTop) <= 1;
+    if (presentationRestored) {
+      checks.push("Assistant: A → unchecked B → A restored only A's report, sorting, list scroll and short-panel scroll, with Core validate calls remaining at one");
+    } else {
+      // Keep this a failing acceptance check, but continue independent workflows
+      // while the report content/source is authenticated and remains correct.
+      failures.push("Returning to A lost sorting or scroll position: " + JSON.stringify(observations.afterSwitch));
+    }
     for (const split of shortPanes.splice(0)) split.detach();
     await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
 
@@ -264,6 +292,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(leafA.view.file === fileA && leafB.view.file === fileB, "File-menu action reused or replaced the wrong source editor");
     checks.push("Assistant: a trusted file-explorer menu action for B selected B at start and displayed B's real report while preserving A's editor");
     await active(leafA, "ready");
+    await until(() => !doc.querySelector(".notice"), "transient completion notices to finish", 15000);
 
     const beforeLanguage = validateCalls;
     await hooks.chooseTheme("Light");
@@ -276,11 +305,14 @@ export async function runAssistantContextHostProbes(app, hooks) {
       width: Math.min(pane.width, win.innerWidth - Math.max(0, pane.left)),
       height: Math.min(pane.height, win.innerHeight - Math.max(0, pane.top)), scale: 1 };
     await hooks.screenshot("assistant-context-docs-en", doc);
-    for (const [label, slug] of [["简体中文", "zh-cn"], ["Deutsch", "de"], ["العربية", "ar"]]) {
-      await language(label);
+    const locales = await language("English");
+    check(locales.length === 12, "Expected the twelve supported interface languages");
+    observations.sidebarLocales = locales.map(locale => locale.value);
+    for (const locale of locales.filter(locale => locale.value !== "en")) {
+      await language(locale.label);
       await active(leafA, "ready");
       geometry(root());
-      await hooks.screenshot("assistant-context-light-" + slug, doc);
+      await hooks.screenshot("assistant-context-light-" + locale.value.toLowerCase(), doc);
     }
     await language("English");
     await hooks.chooseTheme("Dark");
@@ -291,7 +323,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(validateCalls === beforeLanguage, "Language or appearance changes reran proofreading");
     await hooks.chooseTheme("Light");
     await hooks.closeSettings();
-    checks.push("Assistant: the same report survived native appearance and EN/ZH/DE/AR language changes, with no horizontal overflow or new validation");
+    checks.push("Assistant: the same report survived native appearance and all twelve interface languages, with no horizontal overflow or new validation");
 
     // The two windows keep different notes. Open the second sidebar through its
     // registered command; no plugin report or current-file state is injected.
@@ -315,6 +347,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(issues(floatingRoot).length === 0 && issues(root()).length === countA,
       "Second-window button operated on the main window's note");
     geometry(floatingRoot);
+    await until(() => !floatingRoot.ownerDocument.querySelector(".notice"), "second-window completion notices to finish", 15000);
     await hooks.screenshot("assistant-context-popout", floatingRoot.ownerDocument);
     checks.push("Assistant: its registered command opened a real second-window sidebar; that sidebar rechecked its own B while main-window A retained its separate report");
 
@@ -347,14 +380,14 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(issues().length === 0 && reloadValidateCalls === 0, "Reload restored a persisted report or started automatic proofreading");
     observations.reloadValidateCalls = reloadValidateCalls;
     checks.push("Assistant: disabling and enabling the real plugin created a fresh runtime with no restored report and no automatic validation");
-    return { checks, limitations, observations };
+    return { checks, limitations, observations, failures };
   } catch (error) {
     observations.failure = String(error);
     observations.currentState = state(root());
     observations.sidebarText = root()?.textContent.slice(0, 2500);
     observations.validateCalls = validateCalls;
     await hooks.screenshot("assistant-context-failure", doc);
-    return { checks, limitations, observations, failures: [String(error)] };
+    return { checks, limitations, observations, failures: [...failures, String(error)] };
   } finally {
     plugin.docwen.validate = validate;
     if (reloadedPlugin && reloadedValidate) reloadedPlugin.docwen.validate = reloadedValidate;

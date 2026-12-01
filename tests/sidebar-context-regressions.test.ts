@@ -166,6 +166,105 @@ function issues(view: AssistantView) {
 }
 
 describe("sidebar note context through the public proofreading action", () => {
+  it.each([false, true])("finishes cached panel restoration after exports settle unless the user scrolls (user=%s)", async userScrolls => {
+    const f = await fixture();
+    const a = f.note("A.md");
+    const b = f.note("B.md");
+    f.focus(a);
+    const view = await f.open();
+    await f.run(view, [issue()]);
+    view.containerEl.querySelector<HTMLElement>(".docwen-assistant-panel")!.scrollTop = 107;
+    f.focus(b);
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[data-docwen-view-key="export-docx"]')).not.toBeNull());
+    const discovered = deferred<readonly ["docx", "xlsx"]>();
+    vi.mocked(f.actions.getExportTargets).mockImplementationOnce(() => discovered.promise);
+    f.focus(a);
+    await vi.waitFor(() => expect(issues(view)).toHaveLength(1));
+    const panel = view.containerEl.querySelector<HTMLElement>(".docwen-assistant-panel")!;
+    expect(view.containerEl.querySelector(".docwen-assistant-actions")?.getAttribute("aria-busy")).toBe("true");
+    expect(f.reports.get(a.file)?.presentation.panelTop).toBe(107);
+    // Happy DOM has no layout. Reproduce the range clamp observed in both real
+    // Obsidian hosts while the export loading hint is shorter than its buttons.
+    panel.scrollTop = 92;
+    if (userScrolls) {
+      panel.dispatchEvent(new window.WheelEvent("wheel", { bubbles: true, deltaY: -57 }));
+      panel.scrollTop = 35;
+    }
+    discovered.resolve(["docx", "xlsx"]);
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[data-docwen-view-key="export-xlsx"]')).not.toBeNull());
+    expect(panel.scrollTop).toBe(userScrolls ? 35 : 107);
+    expect(f.validate).toHaveBeenCalledOnce();
+  });
+
+  it("does not restore an old cache position after an explicit format refresh", async () => {
+    const f = await fixture();
+    f.focus(f.note("A.md"));
+    const view = await f.open();
+    await f.run(view, [issue()]);
+    const panel = view.containerEl.querySelector<HTMLElement>(".docwen-assistant-panel")!;
+    panel.scrollTop = 42;
+    const discovered = deferred<readonly ["docx", "xlsx"]>();
+    vi.mocked(f.actions.getExportTargets).mockImplementationOnce(() => discovered.promise);
+    button(view, "refresh-exports").click();
+    discovered.resolve(["docx", "xlsx"]);
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[data-docwen-view-key="export-xlsx"]')).not.toBeNull());
+    expect(panel.scrollTop).toBe(42);
+    expect(f.validate).toHaveBeenCalledOnce();
+  });
+
+  it.each(["pointer", "keyboard"])("restores a retained report when cancelling after returning to its note (%s)", async input => {
+    const f = await fixture();
+    const a = f.note("A.md");
+    const b = f.note("B.md");
+    f.focus(a);
+    const view = await f.open();
+    await f.run(view, [issue()]);
+    view.containerEl.querySelector<HTMLElement>(".docwen-assistant-panel")!.scrollTop = 107;
+    view.containerEl.querySelector<HTMLElement>(".docwen-proofread-list")!.scrollTop = 140;
+    const held = f.next([issue()], true);
+    const work = f.clickProofread(view);
+    await held.started.promise;
+    f.focus(b);
+    f.focus(a);
+    await vi.waitFor(() => expect(view.containerEl.querySelector(".docwen-proofread-cancel")).not.toBeNull());
+    view.containerEl.querySelector<HTMLElement>(".docwen-assistant-panel")!.scrollTop = 0;
+    const cancel = button(view, "proofread-current-file");
+    cancel.dispatchEvent(input === "pointer"
+      ? new window.PointerEvent("pointerdown", { bubbles: true })
+      : new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    cancel.click();
+    held.gate!.resolve();
+    await work;
+    await vi.waitFor(() => expect(issues(view)).toHaveLength(1));
+    expect(view.containerEl.querySelector<HTMLElement>(".docwen-assistant-panel")!.scrollTop).toBe(107);
+    expect(view.containerEl.querySelector<HTMLElement>(".docwen-proofread-list")!.scrollTop).toBe(140);
+  });
+
+  it("keeps sorting and pagination changed while export discovery is still pending", async () => {
+    const f = await fixture();
+    const a = f.note("A.md", Array(401).fill("teh").join("\n"));
+    const b = f.note("B.md");
+    f.focus(a);
+    const view = await f.open();
+    await f.run(view, Array.from({ length: 401 }, (_, line) => issue(line)));
+    f.focus(b);
+    await vi.waitFor(() => expect(view.containerEl.querySelector('[data-docwen-view-key="export-docx"]')).not.toBeNull());
+    const discovered = deferred<readonly ["docx"]>();
+    vi.mocked(f.actions.getExportTargets).mockImplementationOnce(() => discovered.promise);
+    f.focus(a);
+    await vi.waitFor(() => expect(issues(view)).toHaveLength(200));
+    button(view, "sort").click();
+    button(view, "load-more").click();
+    expect(issues(view)).toHaveLength(400);
+    f.focus(b);
+    discovered.resolve(["docx"]);
+    f.focus(a);
+    await vi.waitFor(() => expect(view.containerEl.querySelector(".docwen-proofread-root")?.getAttribute("data-docwen-report-state")).toBe("ready"));
+    expect.soft(issues(view)).toHaveLength(400);
+    expect(button(view, "sort").getAttribute("data-icon")).toBe("list-ordered");
+    expect(f.validate).toHaveBeenCalledOnce();
+  });
+
   it("restores A and B's own reports, pagination and scroll without running Core on a note switch", async () => {
     const f = await fixture();
     const a = f.note("A.md", Array(401).fill("teh").join("\n"));

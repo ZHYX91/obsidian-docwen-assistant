@@ -87,6 +87,7 @@ export class AssistantView extends ItemView {
   private sourceCheck: AbortController | null = null;
   private reportPanel: HTMLElement | null = null;
   private restoringPresentation = false;
+  private presentationInterrupted = false;
 
   constructor(
     leaf: WorkspaceLeaf,
@@ -98,7 +99,9 @@ export class AssistantView extends ItemView {
   ) {
     super(leaf);
     this.notes = notes ?? new AssistantNoteContext(this.app);
-    this.exports = new AssistantExports(actions, () => this.currentLocalFile(), refresh => this.refreshActiveFile(refresh));
+    this.exports = new AssistantExports(actions, () => this.currentLocalFile(), refresh => this.refreshActiveFile(refresh), () => {
+      if (this.restoringPresentation) this.restorePresentation();
+    });
   }
 
   getState(): Record<string, never> {
@@ -110,14 +113,17 @@ export class AssistantView extends ItemView {
   }
 
   private savePresentation(): void {
-    if (!this.report || this.restoringPresentation) return;
+    if (!this.report) return;
+    const presentation = this.report.presentation;
+    // Sorting and pagination are explicit user choices even while the outer
+    // layout is waiting for exports; only the DOM scroll values may be clamped.
+    presentation.sortMode = this.sortMode;
+    presentation.visibleIssueCount = this.visibleIssueCount;
+    if (this.restoringPresentation) return;
     // Checking/running placeholders are shorter and can clamp scrollTop in a real
     // browser. Only the last rendered report can replace its saved presentation.
     if (this.reportPanel?.parentElement?.getAttribute("data-docwen-report-state") !== "ready") return;
     const list = this.reportPanel?.querySelector<HTMLElement>(".docwen-proofread-list");
-    const presentation = this.report.presentation;
-    presentation.sortMode = this.sortMode;
-    presentation.visibleIssueCount = this.visibleIssueCount;
     if (list) presentation.scrollTop = list.scrollTop;
     if (this.reportPanel) presentation.panelTop = this.reportPanel.scrollTop;
   }
@@ -167,6 +173,8 @@ export class AssistantView extends ItemView {
     this.sourceCheck = null;
     this.exports.dispose();
     this.reportPanel = null;
+    this.restoringPresentation = false;
+    this.presentationInterrupted = false;
     this.report = null;
     this.currentFile = null;
     this.issues = [];
@@ -261,6 +269,7 @@ export class AssistantView extends ItemView {
     this.vaultPath = report?.file.path ?? "";
     this.sourceSha256 = report?.sourceSha256 ?? "";
     this.restoringPresentation = true;
+    this.presentationInterrupted = false;
   }
 
   updateResults(issues: ProofreadIssue[], file: TFile, sourceSha256: string, environment = this.getEnvironment()): void {
@@ -347,12 +356,26 @@ export class AssistantView extends ItemView {
     const container = this.containerEl.children[1] as HTMLElement;
     this.savePresentation();
     preserveViewState(container, () => this.renderContent(container), "data-docwen-view-key", "data-docwen-scroll-key");
-    // Restoring a different note must win over the old DOM's matching scroll keys.
-    if (this.report) {
-      const list = this.reportPanel?.querySelector<HTMLElement>(".docwen-proofread-list");
-      if (list) list.scrollTop = this.report.presentation.scrollTop;
-      if (this.reportPanel) this.reportPanel.scrollTop = this.report.presentation.panelTop;
+    this.restorePresentation();
+  }
+
+  private restorePresentation(): void {
+    const report = this.report;
+    const panel = this.reportPanel;
+    if (!this.sidebarOpen || !report || !panel || this.presentationInterrupted) {
+      this.restoringPresentation = false;
+      return;
     }
+    // Restore the report's list immediately, but retain the intended outer
+    // position until both report and export controls occupy their final space.
+    const list = panel.querySelector<HTMLElement>(".docwen-proofread-list");
+    if (list) list.scrollTop = report.presentation.scrollTop;
+    if (this.reportState !== "ready" || this.visibleOperation()) return;
+    if (!this.currentFile || !this.exports.isSettledFor(this.currentFile)) {
+      this.restoringPresentation = true;
+      return;
+    }
+    panel.scrollTop = report.presentation.panelTop;
     this.restoringPresentation = false;
   }
 
@@ -366,6 +389,22 @@ export class AssistantView extends ItemView {
     container.empty();
     const panel = container.createDiv({ cls: "docwen-assistant-panel", attr: { "data-docwen-scroll-key": "panel" } });
     this.reportPanel = panel;
+    const interruptRestoration = (event: Event): void => {
+      if (event.type === "pointerdown" && event.target !== panel
+        && event.target !== panel.querySelector(".docwen-proofread-list")) return;
+      if (event.type === "keydown"
+        && !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End"].includes((event as KeyboardEvent).key)) return;
+      if (this.restoringPresentation) {
+        this.restoringPresentation = false;
+        this.presentationInterrupted = true;
+      }
+    };
+    // Scroll intent takes priority over an unfinished cached position. Activating
+    // Cancel with a pointer, Enter or Space still restores the retained report.
+    // These listeners belong to this panel and are released with its DOM.
+    for (const event of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+      panel.addEventListener(event, interruptRestoration, { passive: true });
+    }
     this.renderActions(panel);
     this.renderReport(panel);
     if (this.openFileButton) this.openFileButton.disabled = !this.currentFile;

@@ -29,7 +29,12 @@ export class AssistantExports {
     private readonly actions: AssistantExportActions,
     private readonly getFile: () => TFile | null,
     private readonly refreshContext: (refresh?: boolean) => void,
+    private readonly onSettled: () => void = () => {},
   ) {}
+
+  isSettledFor(file: TFile): boolean {
+    return this.file === file && this.request === null && (this.targets !== null || this.failure !== null);
+  }
 
   mount(container: HTMLElement, refreshButton: HTMLButtonElement): void {
     this.container = container;
@@ -96,6 +101,7 @@ export class AssistantExports {
       if (this.request === request) {
         this.request = null;
         this.render();
+        this.onSettled();
       }
     }
   }
