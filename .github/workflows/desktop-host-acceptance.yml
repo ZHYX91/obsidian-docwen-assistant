@@ -46,7 +46,7 @@ jobs:
           set -euo pipefail
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           sudo apt-get update
-          sudo apt-get install --yes xclip xdotool imagemagick fonts-noto-core fonts-noto-cjk
+          sudo apt-get install --yes xclip xdotool x11-utils imagemagick fonts-noto-core fonts-noto-cjk
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 --output obsidian.deb \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v${OBSIDIAN_TEST_VERSION}/obsidian_${OBSIDIAN_TEST_VERSION}_amd64.deb"

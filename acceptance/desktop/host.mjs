@@ -68,6 +68,12 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
       : !container?.isConnected || container.getBoundingClientRect().width === 0, "settings window to close");
     window.focus();
   };
+  const resizeWindow = async (doc, width, height) => {
+    const win = doc.defaultView;
+    win.desktopProbeResize = { width, height };
+    await until(() => win.desktopProbeResize === null, "native window resize", 10000);
+    return win.desktopProbeResizeResult;
+  };
   const chooseTheme = async name => {
     app.setting.open();
     const appearance = app.setting.openTabById("appearance");
@@ -87,6 +93,30 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           && tab.containerEl.textContent.trim(), "settings for " + id, 5000);
         const doc = tab.containerEl.ownerDocument;
         const tabs = () => [...tab.containerEl.querySelectorAll('[role="tab"]')];
+        const captureTab = async label => {
+          let scrollport = tab.containerEl;
+          while (scrollport && !(scrollport.scrollHeight > scrollport.clientHeight + 1
+            && /auto|scroll|overlay/u.test(doc.defaultView.getComputedStyle(scrollport).overflowY))) {
+            scrollport = scrollport.parentElement;
+          }
+          if (!scrollport) { await screenshot(label, doc); return { label, pages: 1 }; }
+          const saved = scrollport.scrollTop;
+          let page = 0;
+          try {
+            scrollport.scrollTop = 0;
+            await screenshot(label, doc);
+            while (scrollport.scrollTop + scrollport.clientHeight < scrollport.scrollHeight - 1) {
+              const previous = scrollport.scrollTop;
+              scrollport.scrollTop = Math.min(scrollport.scrollHeight - scrollport.clientHeight,
+                previous + Math.max(200, Math.floor(scrollport.clientHeight * 0.85)));
+              check(scrollport.scrollTop > previous, id + " settings scroll did not advance");
+              await screenshot(label + "-scroll-" + (++page), doc);
+            }
+          } finally { scrollport.scrollTop = saved; }
+          return { label, pages: page + 1 };
+        };
+        const renderedPages = [];
+        let narrowViewport;
         const language = () => [...tab.containerEl.querySelectorAll("select")].find(select =>
           [...select.options].some(option => option.text === "English"));
         const selectLanguage = async label => {
@@ -104,7 +134,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
         for (let index = 0; index < Math.max(1, labels.length); index++) {
           tabs()[index]?.click();
           if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " selected tab " + index);
-          await screenshot(`${id}-${theme.toLowerCase()}-tab-${index}`, doc);
+          renderedPages.push(await captureTab(`${id}-${theme.toLowerCase()}-tab-${index}`));
         }
         tabs()[0]?.click();
         if (theme === "Light" && labels.length > 1) {
@@ -113,6 +143,32 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           check(tabs().at(-1)?.getAttribute("aria-selected") === "true", id + " End did not select its final tab");
           await key("Home", 36, doc);
           check(tabs()[0]?.getAttribute("aria-selected") === "true", id + " Home did not restore its first tab");
+        }
+        if (theme === "Light") {
+          const win = doc.defaultView;
+          const original = { width: win.outerWidth, height: win.outerHeight };
+          try {
+            const resized = await resizeWindow(doc, 640, 700);
+            if (resized.error) limitations.push(id + " native narrow-window probe: " + resized.error);
+            else {
+              renderedPages.push(await captureTab(`${id}-light-narrow-tab-0`));
+              const context = doc.createElement("canvas").getContext("2d");
+              const buttons = [...tab.containerEl.querySelectorAll(".setting-item-control button")].filter(button =>
+                button.textContent.trim() && button.getBoundingClientRect().width > 0).map(button => {
+                  const style = win.getComputedStyle(button);
+                  const rect = button.getBoundingClientRect();
+                  context.font = style.font || style.fontSize + " " + style.fontFamily;
+                  const longestWord = Math.max(...button.textContent.trim().split(/\s+/u).map(word => context.measureText(word).width));
+                  const available = button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                  return { text: button.textContent.trim(), width: rect.width, height: rect.height, available,
+                    longestWord, wordFits: available + 1 >= longestWord, whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap };
+                });
+              narrowViewport = { ...resized, innerWidth: win.innerWidth, innerHeight: win.innerHeight, buttons };
+            }
+          } finally {
+            const restored = await resizeWindow(doc, original.width, original.height);
+            check(!restored.error, "Could not restore settings window: " + restored.error);
+          }
         }
         const locales = ["English"];
         if (theme === "Light") {
@@ -124,7 +180,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
               for (let index = 0; index < Math.max(1, labels.length); index++) {
                 tabs()[index]?.click();
                 if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " translated tab " + index);
-                await screenshot(`${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`, doc);
+                renderedPages.push(await captureTab(`${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`));
               }
               tabs()[0]?.click();
               if (labels.length > 1 && doc.defaultView.getComputedStyle(tabs()[0]).direction === "rtl") {
@@ -138,7 +194,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           }
           await selectLanguage("English");
         }
-        settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document });
+        settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document, renderedPages, narrowViewport });
       }
     }
     await chooseTheme("Light");
@@ -490,6 +546,25 @@ async function driveDesktop(stopped, outputDirectory) {
       let target;
       try {
         target = await remote(page.webSocketDebuggerUrl);
+        const resize = await target.evaluate("globalThis.desktopProbeResize");
+        if (resize) {
+          let result;
+          try {
+            const title = await target.evaluate("document.title");
+            const pattern = "^" + title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "$";
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", pattern], { encoding: "utf8", timeout: 3000 });
+            const ids = (found.stdout ?? "").trim().split("\n").filter(Boolean);
+            assert.equal(ids.length, 1, "Expected one visible native window for " + title);
+            const hints = spawnSync("xprop", ["-id", ids[0], "WM_NORMAL_HINTS"], { encoding: "utf8", timeout: 3000 }).stdout ?? "";
+            const minimum = hints.match(/minimum size: (\d+) by (\d+)/u);
+            const width = Math.max(resize.width, minimum ? Number(minimum[1]) : 0);
+            const height = Math.max(resize.height, minimum ? Number(minimum[2]) : 0);
+            const resized = spawnSync("xdotool", ["windowsize", "--sync", ids[0], String(width), String(height)], { encoding: "utf8", timeout: 3000 });
+            assert.equal(resized.status, 0, resized.stderr || String(resized.error));
+            result = { title, requested: resize, applied: { width, height }, minimum: minimum ? { width: Number(minimum[1]), height: Number(minimum[2]) } : null };
+          } catch (error) { result = { error: error.message }; }
+          await target.evaluate("globalThis.desktopProbeResizeResult = " + JSON.stringify(result) + "; globalThis.desktopProbeResize = null");
+        }
         const label = await target.evaluate("globalThis.desktopProbeScreenshot");
         if (typeof label === "string") {
           assert.match(label, /^[a-zA-Z0-9-]+$/u);
