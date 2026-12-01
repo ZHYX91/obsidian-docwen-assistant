@@ -46,13 +46,26 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   const contrast = [];
   const result = { checks, failures, settingsCoverage, limitations, peerResults, contrast };
   window.desktopProbeResult = result;
+  const paint = async (doc = document) => {
+    const win = doc.defaultView;
+    // An occluded Electron window can pause rAF. Activate it through the desktop
+    // driver before waiting for paint, instead of waiting to request activation.
+    win.desktopProbeForeground = true;
+    await until(() => win.desktopProbeForeground === null, "target window to become foreground", 10000);
+    let painted = false;
+    let frame = win.requestAnimationFrame(() => {
+      frame = win.requestAnimationFrame(() => { painted = true; });
+    });
+    try { await until(() => painted, "foreground window to paint", 10000); }
+    finally { win.cancelAnimationFrame(frame); }
+  };
   const screenshot = async (label, doc = document) => {
     const win = doc.defaultView;
     if (label.includes("-tab-")) {
       await until(() => ![...doc.querySelectorAll(".notice")].some(notice =>
         notice.getBoundingClientRect().width > 0), "settings feedback to leave the screenshot", 10000);
     }
-    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    await paint(doc);
     win.desktopProbeScreenshot = label;
     await until(() => win.desktopProbeScreenshot === null, "screenshot " + label, 15000);
   };
@@ -368,7 +381,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     weekControl.click();
     await until(() => calendar.view.contentEl.querySelector(weekSelector), "week view");
     // Wait until the change of view and its focus cleanup have been painted.
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await paint(document);
     await press(document, "pointer", () => picker(document), "week selector opens in original window");
     await press(document, "escape", () => !picker(document), "week selector closes in original window");
     checks.push("week selector opens and closes in the original main window");
@@ -382,7 +395,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     popWindow = await Promise.race([opened, delay(5000).then(() => { throw new Error("Missing host window-open"); })]);
     check(popWindow && popWindow !== window && popWindow === content.ownerDocument.defaultView, "Mismatched pop-out document");
     popWindow.focus();
-    await new Promise(resolve => popWindow.requestAnimationFrame(() => popWindow.requestAnimationFrame(resolve)));
+    await paint(popWindow.document);
     const doc = content.ownerDocument;
     watch(doc);
     const trigger = await until(() => content.querySelector(weekSelector), "week selector in pop-out");
@@ -439,7 +452,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   }
   for (const [name, probe] of [
     ["assistant-context", app => globalThis.runAssistantContextHostProbes(app, {
-      screenshot, chooseTheme, closeSettings, resizeWindow,
+      screenshot, chooseTheme, closeSettings, resizeWindow, paint,
     })],
     ["number-property", globalThis.runNumberPropertyHostProbes],
     ["graph-tables", globalThis.runGraphTableHostProbes],
@@ -551,6 +564,10 @@ async function driveDesktop(stopped, outputDirectory) {
       let target;
       try {
         target = await remote(page.webSocketDebuggerUrl);
+        if (await target.evaluate("globalThis.desktopProbeForeground")) {
+          await target.call("Page.bringToFront");
+          await target.evaluate("globalThis.desktopProbeForeground = null");
+        }
         const resize = await target.evaluate("globalThis.desktopProbeResize");
         if (resize) {
           let result;

@@ -57,7 +57,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(control && !control.disabled, "Expected an enabled visible control");
     control.scrollIntoView({ block: "nearest", inline: "nearest" });
     const owner = control.ownerDocument.defaultView;
-    await new Promise(resolve => owner.requestAnimationFrame(resolve));
+    await hooks.paint(control.ownerDocument);
     const rect = control.getBoundingClientRect();
     check(rect.width > 0 && rect.height > 0, "Expected a rendered control");
     owner.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: mouseButton };
@@ -168,7 +168,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
       const split = app.workspace.createLeafBySplit(sidebarLeaf(), "horizontal");
       shortPanes.push(split);
       await split.setViewState({ type: "empty", active: false });
-      await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+      await hooks.paint(doc);
     }
     const panel = root().querySelector(".docwen-assistant-panel");
     panel.scrollTop = panel.scrollHeight;
@@ -179,7 +179,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     list.scrollTop = Math.min(140, list.scrollHeight - list.clientHeight);
     check(list.scrollTop > 0, "Expected a scrollable real report");
     const scrollTop = list.scrollTop;
-    await new Promise(resolve => win.requestAnimationFrame(resolve));
+    await hooks.paint(doc);
     observations.beforeSwitch = scrollState();
     const leafB = await open(fileB);
     await active(leafB, "none");
@@ -189,7 +189,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     observations.returnedBeforeExports = scrollState();
     await until(() => root().querySelector(".docwen-assistant-actions")?.getAttribute("aria-busy") === "false",
       "cached note's export controls to settle");
-    await new Promise(resolve => win.requestAnimationFrame(resolve));
+    await hooks.paint(doc);
     observations.afterSwitch = scrollState();
     const presentationRestored = button("sort").getAttribute("aria-label") === sortLabel
       && Math.abs(root().querySelector(".docwen-proofread-list").scrollTop - scrollTop) <= 1
@@ -202,7 +202,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
       failures.push("Returning to A lost sorting or scroll position: " + JSON.stringify(observations.afterSwitch));
     }
     for (const split of shortPanes.splice(0)) split.detach();
-    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    await hooks.paint(doc);
 
     sidebarLeaf().detach();
     await until(() => !sidebarLeaf(), "sidebar closure");
@@ -334,7 +334,7 @@ export async function runAssistantContextHostProbes(app, hooks) {
     popout = popoutNote.view.containerEl.ownerDocument.defaultView;
     popout.focus();
     app.workspace.setActiveLeaf(popoutNote, { focus: true });
-    await new Promise(resolve => popout.requestAnimationFrame(() => popout.requestAnimationFrame(resolve)));
+    await hooks.paint(popout.document);
     check(app.commands.executeCommandById("docwen-assistant:open-assistant-sidebar"), "Second-window sidebar command unavailable");
     popoutSidebar = await until(() => app.workspace.getLeavesOfType("docwen-proofread-view").find(leaf =>
       leaf.view.containerEl.ownerDocument === popout.document), "registered sidebar command in the second window");
