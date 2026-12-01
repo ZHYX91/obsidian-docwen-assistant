@@ -43,14 +43,26 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   const limitations = [];
   const peerResults = {};
   const contrast = [];
-  const screenshot = async label => {
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    window.desktopProbeScreenshot = label;
-    await until(() => window.desktopProbeScreenshot === null, "screenshot " + label, 15000);
+  const result = { checks, failures, settingsCoverage, limitations, peerResults, contrast };
+  window.desktopProbeResult = result;
+  const screenshot = async (label, doc = document) => {
+    const win = doc.defaultView;
+    await new Promise(resolve => win.requestAnimationFrame(() => win.requestAnimationFrame(resolve)));
+    win.desktopProbeScreenshot = label;
+    await until(() => win.desktopProbeScreenshot === null, "screenshot " + label, 15000);
   };
-  const key = async (name, code) => {
-    window.desktopProbeKey = { key: name, code: name, windowsVirtualKeyCode: code };
-    await until(() => window.desktopProbeKey === null, "trusted key " + name, 7000);
+  const key = async (name, code, doc = document) => {
+    const win = doc.defaultView;
+    win.desktopProbeKey = { key: name, code: name, windowsVirtualKeyCode: code };
+    await until(() => win.desktopProbeKey === null, "trusted key " + name, 7000);
+  };
+  const closeSettings = async () => {
+    const container = app.setting.activeTab?.containerEl;
+    const owner = container?.ownerDocument.defaultView;
+    app.setting.close();
+    await until(() => owner && owner !== window ? owner.closed
+      : !container?.isConnected || container.getBoundingClientRect().width === 0, "settings window to close");
+    window.focus();
   };
   const chooseTheme = async name => {
     app.setting.open();
@@ -67,7 +79,9 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
       await chooseTheme(theme);
       for (const id of ids) {
         const tab = app.setting.openTabById(id);
-        await until(() => tab?.containerEl.isConnected && tab.containerEl.textContent.trim(), "settings for " + id, 5000);
+        await until(() => tab?.containerEl.isConnected && tab.containerEl.getBoundingClientRect().width > 0
+          && tab.containerEl.textContent.trim(), "settings for " + id, 5000);
+        const doc = tab.containerEl.ownerDocument;
         const tabs = () => [...tab.containerEl.querySelectorAll('[role="tab"]')];
         const language = () => [...tab.containerEl.querySelectorAll("select")].find(select =>
           [...select.options].some(option => option.text === "English"));
@@ -77,7 +91,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           const option = control && [...control.options].find(item => item.text === label);
           if (!option) return false;
           control.value = option.value;
-          control.dispatchEvent(new Event("change", { bubbles: true }));
+          control.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
           await until(() => language()?.selectedOptions[0]?.text === label, id + " language " + label);
           return true;
         };
@@ -86,31 +100,45 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
         for (let index = 0; index < Math.max(1, labels.length); index++) {
           tabs()[index]?.click();
           if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " selected tab " + index);
-          await screenshot(`${id}-${theme.toLowerCase()}-tab-${index}`);
+          await screenshot(`${id}-${theme.toLowerCase()}-tab-${index}`, doc);
         }
         tabs()[0]?.click();
         if (theme === "Light" && labels.length > 1) {
           tabs()[0].focus();
-          await key("End", 35);
+          await key("End", 35, doc);
           check(tabs().at(-1)?.getAttribute("aria-selected") === "true", id + " End did not select its final tab");
-          await key("Home", 36);
+          await key("Home", 36, doc);
           check(tabs()[0]?.getAttribute("aria-selected") === "true", id + " Home did not restore its first tab");
         }
         const locales = ["English"];
         if (theme === "Light") {
-          for (const [label, locale] of [["简体中文", "zh-CN"], ["العربية", "ar"]]) {
-            if (await selectLanguage(label)) {
-              locales.push(locale);
-              await screenshot(`${id}-light-${locale}`);
+          const options = [...(language()?.options ?? [])].filter(option =>
+            option.text !== "English" && !["", "auto", "system", "obsidian"].includes(option.value));
+          for (const option of options) {
+            if (await selectLanguage(option.text)) {
+              locales.push({ label: option.text, value: option.value });
+              for (let index = 0; index < Math.max(1, labels.length); index++) {
+                tabs()[index]?.click();
+                if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " translated tab " + index);
+                await screenshot(`${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`, doc);
+              }
+              tabs()[0]?.click();
+              if (labels.length > 1 && doc.defaultView.getComputedStyle(tabs()[0]).direction === "rtl") {
+                tabs()[0].focus();
+                await key("End", 35, doc);
+                check(tabs().at(-1)?.getAttribute("aria-selected") === "true", id + " RTL End did not select final tab");
+                await key("Home", 36, doc);
+                check(tabs()[0]?.getAttribute("aria-selected") === "true", id + " RTL Home did not restore first tab");
+              }
             }
           }
           await selectLanguage("English");
         }
-        settingsCoverage.push({ id, theme, tabs: labels, locales });
+        settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document });
       }
     }
     await chooseTheme("Light");
-    app.setting.close();
+    await closeSettings();
   };
   // A new vault with community plugins opens Obsidian's official trust dialog.
   // Let the host enable the seven local builds through its normal first-run action.
@@ -146,11 +174,11 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   if (remaining) throw new Error("Unexpected remaining startup dialog: " + describeModal(remaining));
   try {
     await reviewSettings();
-    checks.push("all seven real settings pages and their tabs rendered in both host themes; sampled languages and trusted Home/End keys recorded");
+    checks.push("all seven settings pages and tabs rendered in both host themes, every offered interface locale in Light, and trusted Home/End keys in the owning window");
   } catch (error) {
     failures.push("settings matrix: " + String(error));
-    await screenshot("settings-matrix-failure");
-    app.setting.close();
+    await screenshot("settings-matrix-failure", app.setting.activeTab?.containerEl.ownerDocument ?? document);
+    await closeSettings();
   }
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
@@ -178,7 +206,9 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     input.value = "2026-10-01";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.closest(".modal").querySelector("button.mod-cta").click();
-    const day = await until(() => calendar.view.contentEl.querySelector('[role="gridcell"][aria-label^="2026-10-02, Mainland China"]'), "National Day calendar cell");
+    const day = await until(() => calendar.view.contentEl.querySelector('[role="gridcell"][aria-labelledby$="-2026-10-02-label"]'), "National Day calendar cell");
+    const accessibleLabel = document.getElementById(day.getAttribute("aria-labelledby"))?.textContent;
+    check(accessibleLabel?.startsWith("2026-10-02,") && accessibleLabel.includes("Mainland China"), "Incorrect accessible National Day cell: " + accessibleLabel);
     const labels = [...day.querySelectorAll(".chrono-notes-regional-marker, .chrono-notes-holiday-footer")];
     check(labels.length === 2 && day.textContent.includes("National Day"), "Real holiday labels are missing");
     const ratios = () => labels.map(element => {
@@ -208,7 +238,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     });
     for (const theme of ["Light", "Dark"]) {
       await chooseTheme(theme);
-      app.setting.close();
+      await closeSettings();
       await screenshot("chrono-holiday-" + theme.toLowerCase() + "-after");
       const after = ratios();
       const oldCss = document.createElement("style");
@@ -228,7 +258,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     await screenshot("chrono-holiday-failure");
   } finally {
     await chooseTheme("Light");
-    app.setting.close();
+    await closeSettings();
   }
   const weekSelector = 'button[aria-label^="Choose a week:"]';
   const picker = doc => doc.querySelector('.chrono-notes-week-picker[role="dialog"]');
@@ -312,6 +342,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   }
   check(app.plugins.plugins["chrono-notes"], "Closing the pop-out unloaded Chrono");
   app.workspace.setActiveLeaf(editing, { focus: true });
+  window.focus();
+  try {
   check(app.commands.executeCommandById("docwen-assistant:open-assistant-sidebar"), "Assistant command unavailable");
   await until(() => app.workspace.getLeavesOfType("docwen-proofread-view").some(leaf =>
     leaf.view.contentEl.isConnected && leaf.view.contentEl.querySelector("button")), "Assistant sidebar");
@@ -338,6 +370,11 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
     "Word export completion notice", 60000);
   checks.push("exported the saved note from the Assistant sidebar through the template, native folder and final review dialogs");
+  } catch (error) {
+    failures.push("Assistant export: " + String(error));
+    await screenshot("assistant-export-failure");
+    await key("Escape", 27);
+  }
   for (const [name, probe] of [
     ["number-property", globalThis.runNumberPropertyHostProbes],
     ["graph-tables", globalThis.runGraphTableHostProbes],
@@ -361,7 +398,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   editing.view.editor.focus();
   window.focus();
   check(app.commands.executeCommandById("structural-tables:copy-current-table-as-html"), "Structural Tables HTML copy unavailable");
-  return { checks, failures, settingsCoverage, limitations, peerResults, contrast };
+  return result;
 }
 
 async function remote(url) {
@@ -420,6 +457,17 @@ async function chooseNativeFolder(directory) {
   // Some GTK versions navigate to the typed directory before confirming it.
   await delay(600);
   if (dialog() === id) send("key", "Return");
+  const confirmDeadline = Date.now() + 5000;
+  while (dialog() === id && Date.now() < confirmDeadline) await delay(100);
+  if (dialog() === id) {
+    const captured = spawnSync("import", ["-window", "root", path.join(evidence, "native-folder-unconfirmed.png")], { timeout: 5000 });
+    await writeFile(path.join(evidence, "native-folder-unconfirmed.json"), JSON.stringify({
+      window: id, focus: xdo("getwindowfocus", "getwindowname").stdout,
+      screenshotStatus: captured.status,
+    }, null, 2) + "\n");
+    send("key", "Escape");
+    throw new Error("Native directory chooser remained open after navigating to and confirming the requested directory");
+  }
 }
 
 async function driveDesktop(stopped, outputDirectory) {
@@ -432,6 +480,7 @@ async function driveDesktop(stopped, outputDirectory) {
         const label = await target.evaluate("globalThis.desktopProbeScreenshot");
         if (typeof label === "string") {
           assert.match(label, /^[a-zA-Z0-9-]+$/u);
+          await target.call("Page.bringToFront");
           const shot = await target.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
           await writeFile(path.join(evidence, label + ".png"), Buffer.from(shot.data, "base64"));
           captures.push({ label, ...(await target.evaluate(`({
@@ -557,6 +606,25 @@ try {
   assert.deepEqual(result.failures, []);
 } catch (error) {
   console.error(diagnostic);
+  if (session) {
+    try {
+      const partial = await session.evaluate("globalThis.desktopProbeResult");
+      if (partial) await writeFile(path.join(evidence, "host-results.json"), JSON.stringify({ ...partial, fatalError: String(error) }, null, 2) + "\n");
+      const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+      const windows = [];
+      for (const [index, page] of pages.filter(page => page.type === "page" && page.webSocketDebuggerUrl).entries()) {
+        const target = await remote(page.webSocketDebuggerUrl);
+        try {
+          const shot = await target.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+          await writeFile(path.join(evidence, `failure-window-${index}.png`), Buffer.from(shot.data, "base64"));
+          windows.push(await target.evaluate(`({ title: document.title,
+            visibleDialogs: [...document.querySelectorAll('.modal-container')].filter(el => el.getBoundingClientRect().width).map(el => el.textContent),
+            notices: [...document.querySelectorAll('.notice')].map(el => el.textContent) })`));
+        } finally { target.close(); }
+      }
+      await writeFile(path.join(evidence, "failure-windows.json"), JSON.stringify(windows, null, 2) + "\n");
+    } catch (captureError) { console.error("Partial host evidence:", captureError.message); }
+  }
   await writeFile(path.join(evidence, "failure.txt"), String(error.stack ?? error) + "\n" + diagnostic);
   throw error;
 } finally {

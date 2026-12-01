@@ -94,28 +94,84 @@ export async function runGraphTableHostProbes() {
     } finally { if (separate && !separate.closed) separate.close(); }
   });
   await run("Link Integrity: current-note diagnosis follows real incremental metadata changes", async () => {
-    const source = await app.vault.create(root + "/Link source.md", "# Link source\n\n[[Host missing target 317592]]\n");
-    await open(source);
-    check(app.commands.executeCommandById("link-integrity:open-results"), "results command unavailable");
-    const sidebar = await until(() => app.workspace.getLeavesOfType("link-integrity-results")[0], "link sidebar");
-    await until(() => sidebar.view.contentEl.querySelector('[role=tablist]'), "link tabs");
-    await open(source);
-    const diagnosis = async expectedMissing => {
-      for (let attempt = 0; attempt < 30; attempt += 1) {
-        check(app.commands.executeCommandById("link-integrity:broken-links-current-note"), "current-note command unavailable");
-        const dialog = await until(() => document.querySelector(".link-integrity-body-diagnostics"), "current-note dialog");
-        const found = [...dialog.querySelectorAll(".link-integrity-body-diagnostic")].some(button => button.textContent.includes("Host missing target 317592"));
-        const pending = dialog.querySelector("p")?.textContent === "Note text or link information is still updating. Try again shortly.";
-        dialog.querySelector("button").click();
-        if (found === expectedMissing && !pending) return;
-        await pause(200);
-      }
-      throw new Error("Current-note diagnostics did not reach expected missing=" + expectedMissing);
+    const target = "Host missing target 317592";
+    const original = "# Link source\n\n[[" + target + "]]\n";
+    const source = await app.vault.create(root + "/Link source.md", original);
+    const events = [];
+    const record = (name, file) => {
+      events.push({ name, path: file?.path ?? null, time: Date.now() });
+      if (events.length > 30) events.shift();
     };
-    await diagnosis(true);
-    await app.vault.create(root + "/Host missing target 317592.md", "# New target\n");
-    await diagnosis(false);
-    check(await app.vault.read(source) === "# Link source\n\n[[Host missing target 317592]]\n", "diagnosis changed source");
+    const subscriptions = [
+      [app.workspace, app.workspace.on("active-leaf-change", current => record("active-leaf", current?.view?.file))],
+      [app.metadataCache, app.metadataCache.on("changed", file => record("metadata-changed", file))],
+      [app.metadataCache, app.metadataCache.on("resolve", file => record("metadata-resolve", file))],
+      [app.metadataCache, app.metadataCache.on("resolved", () => record("metadata-resolved"))],
+    ];
+    let sidebar;
+    let phase = "open sidebar";
+    try {
+      await open(source);
+      check(app.commands.executeCommandById("link-integrity:open-results"), "results command unavailable");
+      sidebar = await until(() => app.workspace.getLeavesOfType("link-integrity-results")[0], "link sidebar");
+      // onOpen renders its tablist before awaiting the index. activateView only
+      // reveals the sidebar after that promise, so a tablist alone is not an
+      // activation-completion signal and can steal focus from an early command.
+      await until(() => app.workspace.activeLeaf === sidebar &&
+        sidebar.view.contentEl.querySelector('[role=tablist]'), "completed link sidebar activation");
+      sidebar.view.contentEl.querySelector('[data-sidebar-tab="broken-links"]').click();
+      const waitForResult = async expectedMissing => {
+        phase = expectedMissing ? "missing target indexed" : "new target incrementally resolved";
+        let stableSince = 0;
+        let previousCache;
+        await until(() => {
+          const cache = app.metadataCache.getFileCache(source);
+          const resolved = app.metadataCache.getFirstLinkpathDest(target, source.path);
+          const publicMissing = (app.metadataCache.unresolvedLinks?.[source.path]?.[target] ?? 0) > 0;
+          const known = /^\d+$/u.test(sidebar.view.contentEl.querySelector(
+            '[data-sidebar-tab="broken-links"] .link-integrity-tab-count')?.textContent ?? "");
+          const found = [...sidebar.view.contentEl.querySelectorAll(".link-integrity-result-main")]
+            .some(button => (button.textContent + " " + button.getAttribute("aria-label")).includes(target));
+          const ready = cache?.links?.some(link => link.link === target) && known &&
+            !sidebar.view.contentEl.querySelector(".link-integrity-status-row") &&
+            (resolved === null) === expectedMissing && publicMissing === expectedMissing && found === expectedMissing;
+          if (!ready || cache !== previousCache) stableSince = 0;
+          previousCache = cache;
+          if (ready && !stableSince) stableSince = Date.now();
+          return ready && Date.now() - stableSince >= 300;
+        }, phase);
+      };
+      const diagnosis = async expectedMissing => {
+        await waitForResult(expectedMissing);
+        await open(source);
+        leaf.view.editor.focus();
+        await until(() => app.workspace.activeLeaf === leaf && leaf.view.getMode() === "source", "focused source editor");
+        phase = "one current-note command missing=" + expectedMissing;
+        check(app.commands.executeCommandById("link-integrity:broken-links-current-note"), "current-note command unavailable");
+        const dialog = await until(() => leaf.view.containerEl.ownerDocument.querySelector(
+          ".link-integrity-body-diagnostics"), "current-note dialog");
+        const hints = [...dialog.querySelectorAll(".link-integrity-body-diagnostic")];
+        const found = hints.some(button => button.textContent.includes(target));
+        // A ready empty result has its explanation and the explicit empty-state
+        // paragraph. A pending result only has its help paragraph; it cannot pass.
+        const readyEmpty = hints.length === 0 && dialog.querySelectorAll("p").length === 2;
+        check(expectedMissing ? found : readyEmpty,
+          "Current-note diagnosis is not ready with expected missing=" + expectedMissing + ": " + dialog.textContent);
+        dialog.querySelector("button").click();
+      };
+      await diagnosis(true);
+      await app.vault.create(root + "/" + target + ".md", "# New target\n");
+      await diagnosis(false);
+      check(await app.vault.read(source) === original, "diagnosis changed source");
+    } catch (error) {
+      throw new Error(String(error) + " " + JSON.stringify({ phase, sourcePath: source.path,
+        activeView: app.workspace.activeLeaf?.view?.getViewType(),
+        activePath: app.workspace.activeLeaf?.view?.file?.path,
+        mode: leaf.view.getMode?.(),
+        sidebar: sidebar?.view.contentEl.textContent?.slice(0, 1500), events }));
+    } finally {
+      for (const [emitter, reference] of subscriptions) emitter.offref(reference);
+    }
   });
   await run("Structural Tables: trusted native HTML paste preserves plain text and exact undo/redo", async () => {
     const original = "Before witness 317592\n\nOriginal selection\n\nAfter witness 317592\n";
