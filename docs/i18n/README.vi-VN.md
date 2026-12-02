@@ -17,11 +17,11 @@ Trên Windows, bản Store được nhận diện qua bí danh `docwen.exe`. Khi
 ### Cài DocWen và plugin
 
 1. Trên Windows, cài DocWen 0.23.0 trở lên tương thích từ [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), hoặc giải nén gói Windows từ [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Trên Linux x64, giải nén hoàn toàn gói Linux từ cùng trang.
-2. Cài DocWen Assistant từ Community Plugins. Nếu cài thủ công, tải `docwen-assistant-x.y.z.zip` từ [trang phát hành plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) rồi sao chép `main.js`, `manifest.json` và `styles.css` vào `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Tải lại Community Plugins rồi bật DocWen Assistant.
+2. Trong cài đặt Obsidian, mở **Phần mở rộng của bên thứ ba → Duyệt**, tìm DocWen Assistant rồi chọn **Cài đặt**. Nếu cài thủ công, tải `docwen-assistant-x.y.z.zip` từ [trang phát hành plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) rồi sao chép `main.js`, `manifest.json` và `styles.css` vào `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Sau khi cài thủ công, khởi động lại Obsidian. Bật DocWen Assistant trong **Phần mở rộng của bên thứ ba**.
 4. Bản Windows từ Store có thể được nhận diện tự động. Với Windows portable hoặc Linux, mở **Cài đặt → DocWen Assistant → Chung**, chọn **Chọn nơi cài đặt thủ công** rồi chọn thư mục đã giải nén hoặc tệp thực thi.
 
-**Xuất ghi chú đầu tiên sang Word.** Mở một ghi chú Markdown và thanh bên của trợ lý. Chọn **Thao tác** → **Xuất sang Word**, chọn thư mục lưu rồi xác nhận xuất. Mở tệp DOCX trong thư mục đó. Ghi chú gốc được giữ nguyên.
+**Xuất ghi chú đầu tiên sang Word.** Mở một ghi chú Markdown và thanh bên của trợ lý. Chọn **Xuất sang Word**, chọn thư mục lưu rồi xác nhận xuất. Mở tệp DOCX trong thư mục đó. Ghi chú gốc được giữ nguyên.
 
 ### Giữ thiết lập khi cập nhật
 
@@ -35,14 +35,16 @@ Plugin mở tệp trong DocWen, xuất Word/Excel/Markdown vào thư mục đíc
 
 **Lệnh khả dụng phụ thuộc vào tệp đang mở.** Chức năng chuyển đổi chỉ xuất hiện nếu DocWen được kết nối hỗ trợ thao tác đó cho nội dung tệp. Xuất lưu kết quả riêng; soát lỗi không sửa ghi chú. **Thêm hoặc xóa số thứ tự tiêu đề sẽ sửa Markdown.** Trước khi ghi, plugin kiểm tra nội dung trình soạn thảo (kể cả thay đổi chưa lưu) hoặc tệp đã lưu; nếu có nhiều trình soạn thảo cùng đường dẫn mà không xác định được nguồn, thao tác dừng lại.
 
-Bấm biểu tượng hoặc chạy **Mở thanh bên DocWen Assistant** để mở hoặc đưa tiêu điểm đến thanh bên. Bạn vẫn mở được thanh bên khi chưa mở tệp hoặc chưa cấu hình DocWen. Mở lại sẽ giữ báo cáo hiện tại.
+Bấm biểu tượng hoặc chạy **Mở thanh bên DocWen Assistant** để mở hoặc đưa tiêu điểm đến thanh bên. Bạn vẫn mở được thanh bên khi chưa mở tệp hoặc chưa cấu hình DocWen.
 
-Thanh bên có hai thẻ:
+Thanh bên đặt thao tác ở trên và hiệu đính ở dưới trên cùng một trang:
 
-- **Hiệu đính** hiển thị ghi chú Markdown hiện tại, bắt đầu kiểm tra và hiển thị báo cáo với làm mới, sắp xếp, tiến độ và hủy. Nút bắt đầu bị vô hiệu hóa với loại tệp khác hoặc khi thanh bên này đang chạy tác vụ hiệu đính của nó.
-- **Thao tác** hiển thị tên và đường dẫn tệp, các định dạng xuất mà tệp và DocWen hỗ trợ, rồi **Mở DocWen** và **Mở tệp hiện tại trong DocWen**. Khi không có tệp cục bộ, thao tác với tệp bị vô hiệu hóa nhưng vẫn mở được DocWen.
+- **Thao tác** cung cấp các định dạng xuất mà tệp và DocWen hỗ trợ, cùng với **Mở DocWen** và **Mở bằng DocWen**. Nút được xếp thành hai cột khi đủ chỗ và một cột khi thanh bên hẹp. Khi không có tệp cục bộ, thao tác với tệp bị vô hiệu hóa nhưng vẫn mở được DocWen.
+- **Hiệu đính** theo ghi chú Markdown hiện tại. Chọn **Hiệu đính** hoặc **Hiệu đính lại** để chạy kiểm tra; trong khi chạy, cùng vị trí đó cho phép hủy. Nút sắp xếp nằm bên cạnh. Các loại tệp khác không thể hiệu đính.
 
-Khi đổi tệp, các thao tác có thể dùng sẽ thay đổi. Làm mới báo cáo sẽ kiểm tra lại ghi chú đã tạo ra báo cáo đó. Đóng thanh bên sẽ dừng tác vụ hiệu đính đang chạy ở đó.
+Chuyển ghi chú chỉ cập nhật phần hiển thị, không tự bắt đầu kiểm tra mới. Kết quả trước đó chỉ được dùng lại khi nội dung hiện tại, gồm cả chỉnh sửa chưa lưu, và các thiết lập hiệu đính đã biết vẫn khớp. Nếu không, thanh bên thông báo chưa kiểm tra hoặc cần hiệu đính lại. Kết quả đến muộn của ghi chú khác không thay thế phần hiển thị hiện tại.
+
+Kết quả gần đây nằm trong bộ nhớ đệm RAM có giới hạn dành riêng cho kho này. Đóng rồi mở lại thanh bên có thể khôi phục chúng; tải lại plugin hoặc khởi động lại Obsidian sẽ xóa chúng. Chúng không được ghi vào ghi chú hay `data.json`. Đóng thanh bên sẽ hủy tác vụ hiệu đính đang chạy ở đó. Nếu sửa từ điển hoặc cấu hình DocWen bên ngoài Assistant, hãy chọn **Hiệu đính lại**; không phải lúc nào cũng tự phát hiện được các thay đổi đó.
 
 Nhấp chuột phải vào tệp rồi mở **DocWen** để xem các thao tác xuất, soát lỗi và đánh số tiêu đề có thể dùng cho tệp đó. Trong bảng lệnh, chọn **Kiểm tra kết nối DocWen**. Bạn cũng có thể mở DocWen từ đây mà không mở tệp.
 
@@ -87,7 +89,7 @@ Cài đặt được chia thành bốn thẻ: Chung, Xuất sang Markdown, Xuấ
 
 Ngôn ngữ giao diện chỉ thay đổi văn bản và bố cục của Assistant. Ngôn ngữ chuyển đổi, mẫu và OCR được điều khiển bằng tùy chọn tác vụ và cài đặt DocWen.
 
-Nếu thiếu một định dạng sau khi cập nhật DocWen, hãy chạy **Kiểm tra kết nối DocWen** trong bảng lệnh. Mở **Thao tác** trên thanh bên rồi chọn **Làm mới các định dạng xuất khả dụng** để tải lại các định dạng có thể dùng với tệp hiện tại.
+Nếu thiếu một định dạng sau khi cập nhật DocWen, hãy chạy **Kiểm tra kết nối DocWen** trong bảng lệnh. Trong vùng **Thao tác** của thanh bên, chọn **Làm mới các định dạng xuất khả dụng** để tải lại các định dạng có thể dùng với tệp hiện tại.
 
 ## Giới hạn
 

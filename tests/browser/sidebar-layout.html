@@ -1,25 +1,50 @@
 <!doctype html>
 <html lang="en">
 <meta charset="utf-8">
-<title>Assistant sidebar scrolling</title>
+<title>Assistant compact sidebar geometry</title>
 <style>
   * { box-sizing: border-box; }
-  body { --size-4-2: 8px; --size-4-3: 12px; --size-4-8: 32px; --safe-area-inset-bottom: 0px; }
-  /* Desktop host rules for a leaf's content and a docked sidebar. */
+  body {
+    --size-4-1: 4px; --size-4-2: 8px; --size-4-3: 12px; --size-4-8: 32px;
+    --input-height: 30px; --safe-area-inset-bottom: 0px;
+    --font-ui-small: 14px; --font-semibold: 600;
+    --background-modifier-border: #777; --text-muted: #555;
+    font-family: sans-serif;
+  }
+  button { font: inherit; border: 1px solid; padding: 4px 8px; }
+  /* Host leaf/content rules intentionally precede the real plugin stylesheet. */
   .workspace-leaf-content .view-content {
     padding: var(--size-4-3) var(--size-4-3) var(--size-4-8);
     padding-bottom: max(var(--safe-area-inset-bottom), var(--size-4-8));
     overflow: auto;
   }
   .workspace-split.mod-right-split .view-content { height: 100%; overflow: auto; }
-  .workspace-leaf-content { width: 280px; height: 180px; }
+  .workspace-leaf-content { width: 320px; height: 240px; }
 </style>
 <link rel="stylesheet" href="../../styles.css">
 <div class="workspace-split mod-right-split">
   <div class="workspace-leaf-content" data-type="docwen-proofread-view">
     <div class="view-content docwen-proofread-root">
-      <div class="docwen-assistant-tabs" role="tablist"><button>Proofreading</button><button>Actions</button></div>
-      <div class="docwen-assistant-panel"><div style="flex: 0 0 600px">Long report</div></div>
+      <div class="docwen-assistant-panel">
+        <div class="docwen-assistant-section-header"><h3 class="docwen-assistant-section-title">Actions</h3></div>
+        <div class="docwen-assistant-actions">
+          <button type="button" class="docwen-assistant-action" id="export-word">Export Word</button>
+          <button type="button" class="docwen-assistant-action" id="export-excel">Export Excel</button>
+        </div>
+        <div class="docwen-assistant-actions" id="gui-actions">
+          <button type="button" class="docwen-assistant-action" id="open-app">Open DocWen</button>
+          <button type="button" class="docwen-assistant-action" id="open-file">Open in DocWen</button>
+        </div>
+        <div class="docwen-proofread-toolbar">
+          <h3 class="docwen-assistant-section-title" id="report-title">Proofreading</h3>
+          <div class="docwen-proofread-controls">
+            <button type="button" class="docwen-proofread-start" id="start">Proofread again</button>
+            <button type="button" class="docwen-proofread-btn" id="sort" aria-label="Sort by rule">↕</button>
+          </div>
+        </div>
+        <div class="docwen-proofread-count">200 of 400 issues</div>
+        <div class="docwen-proofread-list"></div>
+      </div>
     </div>
   </div>
   <div class="workspace-leaf-content" data-type="other"><div class="view-content"></div></div>
@@ -28,22 +53,67 @@
 <script>
   const root = document.querySelector(".docwen-proofread-root");
   const panel = root.querySelector(".docwen-assistant-panel");
+  const leaf = root.parentElement;
+  const list = root.querySelector(".docwen-proofread-list");
   const other = document.querySelector('[data-type="other"] .view-content');
-  const failures = [];
-  for (const dir of ["ltr", "rtl"]) {
-    root.dir = dir;
-    const style = getComputedStyle(root);
-    const tabTop = root.firstElementChild.getBoundingClientRect().top;
-    panel.scrollTop = 80;
-    if (style.padding !== "0px" || style.overflowY !== "hidden" || panel.scrollTop <= 0 || root.scrollTop !== 0
-        || root.firstElementChild.clientWidth !== root.clientWidth
-        || root.firstElementChild.getBoundingClientRect().top !== tabTop
-        || getComputedStyle(other).paddingBottom !== "32px" || getComputedStyle(other).overflowY !== "auto") {
-      failures.push({ dir, padding: style.padding, overflow: style.overflowY, panelScroll: panel.scrollTop });
-    }
-    panel.scrollTop = 0;
+  for (let index = 0; index < 30; index++) {
+    const issue = document.createElement("button");
+    issue.className = "docwen-proofread-item";
+    issue.textContent = `Line ${index + 1}: a representative proofreading issue`;
+    list.append(issue);
   }
-  document.getElementById("report").textContent = JSON.stringify(failures);
+  const labels = [
+    ["en", "Export Word", "Export Excel", "Open DocWen", "Open in DocWen", "Proofreading", "Proofread again"],
+    ["zh-CN", "导出 Word", "导出 Excel", "打开 DocWen", "在 DocWen 中打开", "校对", "重新校对"],
+    ["de", "Als Word exportieren", "Als Excel exportieren", "DocWen öffnen", "In DocWen öffnen", "Korrektur", "Erneut prüfen"],
+    ["ar", "تصدير Word", "تصدير Excel", "فتح DocWen", "فتح في DocWen", "التدقيق", "إعادة التدقيق"],
+  ];
+  const ids = ["export-word", "export-excel", "open-app", "open-file", "report-title", "start"];
+  const failures = [];
+  const measurements = [];
+  for (const [locale, ...text] of labels) for (const dir of ["ltr", "rtl"]) {
+    for (const fontSize of [14, 20]) for (const width of [220, 280, 360, 520]) {
+      root.lang = locale;
+      root.dir = dir;
+      root.style.fontSize = `${fontSize}px`;
+      root.style.setProperty("--font-ui-small", `${fontSize}px`);
+      leaf.style.width = `${width}px`;
+      ids.forEach((id, index) => { document.getElementById(id).textContent = text[index]; });
+      panel.scrollTop = 0;
+      list.scrollTop = 0;
+      const record = { locale, dir, fontSize, width };
+      const fail = message => failures.push({ ...record, message });
+      const style = getComputedStyle(root);
+      if (style.padding !== "0px" || style.overflowY !== "hidden") fail("host root override lost");
+      if (root.scrollWidth > root.clientWidth + 1 || panel.scrollWidth > panel.clientWidth + 1) fail("horizontal overflow");
+      for (const control of root.querySelectorAll("button")) {
+        const rect = control.getBoundingClientRect();
+        const outer = panel.getBoundingClientRect();
+        if (rect.left < outer.left - 1 || rect.right > outer.right + 1 || control.scrollWidth > control.clientWidth + 1) {
+          fail("button clipped: " + control.textContent);
+        }
+      }
+      const word = document.getElementById("export-word").getBoundingClientRect();
+      const excel = document.getElementById("export-excel").getBoundingClientRect();
+      const sameRow = word.top < excel.bottom && excel.top < word.bottom;
+      if (width === 220 && sameRow) fail("narrow actions did not stack");
+      if (width === 520 && fontSize === 14 && !sameRow) fail("ordinary short actions failed to use two columns");
+      const start = document.getElementById("start").getBoundingClientRect();
+      const sort = document.getElementById("sort").getBoundingClientRect();
+      if (width >= 360 && fontSize === 14 && !(start.top < sort.bottom && sort.top < start.bottom)) {
+        fail("proofreading and sort failed to share a row");
+      }
+      panel.scrollTop = 10000;
+      list.scrollTop = 10000;
+      if (panel.scrollTop <= 0 && list.scrollTop <= 0) fail("long report is not reachable by scrolling");
+      if (root.scrollTop !== 0) fail("outer host leaf gained a second scroll position");
+      if (getComputedStyle(other).paddingBottom !== "32px" || getComputedStyle(other).overflowY !== "auto") {
+        fail("styles changed another plugin's leaf");
+      }
+      measurements.push({ ...record, sameRow, panelScroll: panel.scrollTop, listScroll: list.scrollTop });
+    }
+  }
+  document.getElementById("report").textContent = JSON.stringify({ failures, cases: measurements.length, measurements });
   document.documentElement.dataset.result = failures.length ? "failed" : "passed";
 </script>
 </html>

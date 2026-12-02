@@ -2,7 +2,6 @@ import { type App, type TFile } from "obsidian";
 
 import { type DocWenClient, type DocWenCapabilityService } from "../docwen";
 import { admittedActionInput } from "./admitted-input";
-import { CONVERSION_MEDIA_TYPES, mediaTypeForPath } from "../docwen/formats";
 import { showNotice } from "../host/notices";
 import { VaultReadSnapshot } from "../host/vault-read-snapshot";
 import { t } from "../i18n";
@@ -26,28 +25,6 @@ export class ProofreadActions {
     this.snapshots = new VaultReadSnapshot(app);
   }
 
-  async runActive(view: AssistantView): Promise<void> {
-    const activeFile = this.app.workspace.getActiveFile();
-    if (!activeFile || mediaTypeForPath(activeFile.path) !== CONVERSION_MEDIA_TYPES.md) {
-      showNotice(t("noticeProofreadNoMdFile"));
-      return;
-    }
-    await this.run(activeFile, view);
-  }
-
-  async refresh(vaultPath: string, view: AssistantView): Promise<void> {
-    if (!vaultPath) {
-      await this.runActive(view);
-      return;
-    }
-    const file = this.app.vault.getFileByPath(vaultPath);
-    if (!file) {
-      showNotice(t("noticeProofreadSourceMissing"));
-      return;
-    }
-    await this.run(file, view);
-  }
-
   async run(file: TFile, view: AssistantView): Promise<void> {
     // No asynchronous gap before begin: a stale request must not replace live work.
     if (!view.captureLifetime()()) return;
@@ -60,7 +37,8 @@ export class ProofreadActions {
       { key: "proofread", kind: "proofread" },
       "noticeProofreadFailed",
       async (lease) => {
-        const canPublish = view.ownOperation(lease, file.path);
+        const environment = view.getReportEnvironment();
+        const canPublish = view.ownOperation(lease, file);
         if (!canPublish()) return null;
         const completed = await this.snapshots.run(file, lease.signal, async (snapshot) => {
           const source = snapshot.inputs[0];
@@ -76,7 +54,7 @@ export class ProofreadActions {
           if (!canPublish()) return null;
           return snapshot.publish(async () => {
             if (!canPublish()) return null;
-            view.updateResults(report.issues, file.name, file.path, snapshot.proofreadSourceDigest());
+            view.updateResults(report.issues, file, snapshot.proofreadSourceDigest(), report.producerVersion, environment);
             return report;
           });
         });
@@ -94,8 +72,8 @@ export class ProofreadActions {
   async activateAndRun(file: TFile, isActive: () => boolean = () => true): Promise<void> {
     try {
       if (!isActive()) return;
-      const view = await this.openSidebar();
-      if (isActive()) await this.run(file, view);
+      const view = await this.openSidebar(file);
+      if (isActive() && view.getCurrentFile() === file) await this.run(file, view);
     } catch (error) {
       // Closing the requested view is a controlled cancellation. Other host
       // activation failures retain the normal proofreading error surface.

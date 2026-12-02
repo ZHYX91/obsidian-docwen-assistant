@@ -17,11 +17,11 @@ Windows can detect the Store installation through the `docwen.exe` alias. For a 
 ### Install DocWen and the plugin
 
 1. On Windows, install compatible DocWen 0.23.0 or later from [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), or extract the Windows package from [DocWen Releases](https://github.com/ZHYX91/docwen/releases). On Linux x64, extract the Linux package from the same Releases page.
-2. Install DocWen Assistant from Community Plugins. For manual installation, download `docwen-assistant-x.y.z.zip` from [plugin Releases](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) and copy `main.js`, `manifest.json` and `styles.css` to `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Reload Community plugins and enable DocWen Assistant.
+2. In Obsidian Settings, open **Community plugins → Browse**, search for DocWen Assistant and choose **Install**. For manual installation, download `docwen-assistant-x.y.z.zip` from [plugin Releases](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) and copy `main.js`, `manifest.json` and `styles.css` to `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. After a manual installation, restart Obsidian. Under **Community plugins**, enable DocWen Assistant.
 4. Windows Store installations can use automatic detection. For portable Windows or Linux, open **Settings → DocWen Assistant → General**, choose **Choose installation manually**, then select the extracted folder or executable.
 
-**Try a Word export.** Open a Markdown note and open the Assistant sidebar. Choose **Actions** → **Export to Word**, select an output folder and confirm the export. Open the DOCX in that folder; the note stays as it was.
+**Try a Word export.** Open a Markdown note and open the Assistant sidebar. Choose **Export to Word**, select an output folder and confirm the export. Open the DOCX in that folder; the note stays as it was.
 
 ### Keep your settings when updating
 
@@ -40,14 +40,16 @@ When updating manually, replace only `main.js`, `manifest.json` and `styles.css`
 
 **Choose the action for the current file.** Export commands appear only when the file and the connected DocWen capabilities support the conversion. Export saves separate output; proofreading reports issues without editing the note. **Add/Remove numbering changes Markdown text** after checking the current editor or saved-file snapshot for conflicts. Unsaved edits in the matching open editor are included; ambiguous multiple editors for one path are rejected.
 
-Click the ribbon icon or run **Open DocWen Assistant sidebar** to open or focus the Assistant sidebar. The sidebar opens even when no file is open or DocWen is not configured, and reopening it keeps the current report.
+Click the ribbon icon or run **Open DocWen Assistant sidebar** to open or focus the Assistant sidebar. It also opens without a current file or a configured DocWen installation.
 
-The sidebar has two tabs:
+The sidebar shows actions above proofreading on one page:
 
-- **Proofreading** shows the current Markdown note, starts proofreading, and displays the report with refresh, sorting, progress and cancellation controls. Proofreading is disabled for other file types or while this sidebar owns a proofreading task.
-- **Actions** shows the current file name and path, the export formats supported by that file and DocWen, then **Open DocWen** and **Open current file in DocWen**. File actions are disabled when no local file is available; opening DocWen remains available.
+- **Actions** offers the export formats supported by the current file and DocWen, plus **Open DocWen** and **Open in DocWen**. Buttons use two columns when space allows and one column in a narrow sidebar. Without a local file, file actions are disabled; opening DocWen remains available.
+- **Proofreading** follows the current Markdown note. Choose **Proofread** or **Proofread again** to run a check; while it runs, the same control offers cancellation. The sorting control sits beside it. Other file types cannot be proofread.
 
-Switching files updates the available actions. Refreshing a report checks its original note. Closing the sidebar stops its current proofreading task.
+Switching notes updates the displayed result without starting a new check. A previous result is reused only when the current text, including unsaved edits, and the known proofreading settings still match. Otherwise the sidebar says that the note has not been checked or needs another check. A late result for another note cannot replace the current note’s display.
+
+Recent results use a bounded in-memory cache for this Vault. Closing and reopening the sidebar can restore them, but reloading the plugin or restarting Obsidian clears them. They are not saved to notes or `data.json`. Closing the sidebar cancels its running check. If you change DocWen dictionaries or configuration outside Assistant, choose **Proofread again**; those changes cannot always be detected automatically.
 
 Right-click a file and open **DocWen** to see its export, proofreading and heading-numbering actions. In the command palette, choose **Check DocWen connection** to check the connection. You can also launch DocWen there without opening a file.
 
@@ -95,7 +97,7 @@ Word export reads Number Suite syntax from Markdown even when Number Suite is no
 
 The interface language changes Assistant’s own text and layout, including proofreading reports that are already open. Conversion language, templates and OCR are controlled by the task options and DocWen settings.
 
-If a format is missing after updating DocWen, run **Check DocWen connection** from the command palette. In the sidebar, open **Actions** and choose **Refresh available export formats** to reload the formats for the current file.
+If a format is missing after updating DocWen, run **Check DocWen connection** from the command palette. In the sidebar’s **Actions** area, choose **Refresh available export formats** to reload the formats for the current file.
 
 ## Limitations
 

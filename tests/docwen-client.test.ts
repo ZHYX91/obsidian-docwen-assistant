@@ -805,6 +805,7 @@ describe("DocWenClient Machine semantics", () => {
 
     const report = await client.validate(input, ["symbol"]);
     expect(report).toMatchObject({
+      producerVersion: "0.10.0",
       file: "note.md",
       issues: [{
         range: { start: { line: 0, column: 0 }, end: { line: 0, column: 1 } },

@@ -19,9 +19,11 @@ profile = work / "profile"
 profile.mkdir()
 output = work / "exports"
 output.mkdir()
+evidence = work / "evidence"
+evidence.mkdir()
 
 
-def build(project, checkout):
+def build(project, checkout, candidates=()):
     """Build the checkout whose tree will actually be installed in the host."""
 
     def run(*args):
@@ -39,35 +41,66 @@ def build(project, checkout):
         folder.mkdir()
         for name in ("main.js", "manifest.json", "styles.css"):
             shutil.copyfile(dist / name, folder / name)
-        print(f"{plugin_id} tree {run('git','rev-parse','HEAD^{tree}').stdout.strip()} "
-              f"main.js sha256 {hashlib.sha256((folder / 'main.js').read_bytes()).hexdigest()}", flush=True)
-        return plugin_id
+        identity = {
+            "id": plugin_id,
+            "version": manifest["version"],
+            "commit": run("git", "rev-parse", "HEAD").stdout.strip(),
+            "tree": run("git", "rev-parse", "HEAD^{tree}").stdout.strip(),
+            "candidates": list(candidates),
+            "assets": {name: hashlib.sha256((folder / name).read_bytes()).hexdigest()
+                       for name in ("main.js", "manifest.json", "styles.css")},
+        }
+        print(json.dumps(identity), flush=True)
+        return identity
     except subprocess.CalledProcessError as error:
         raise RuntimeError(f"{project}: {error.stdout[-2000:]} {error.stderr[-2000:]}") from error
 
 
 def build_peer(item):
-    project, commit = item
-    if not re.fullmatch("[0-9a-f]{40}", commit):
+    project, configured = item
+    commits = [configured] if isinstance(configured, str) else configured
+    if not isinstance(commits, list) or not commits or any(
+        not isinstance(commit, str) or not re.fullmatch("[0-9a-f]{40}", commit)
+        for commit in commits
+    ):
         raise ValueError(f"{project} must pin a full commit SHA")
     checkout = work / project
     checkout.mkdir()
     subprocess.run(["git", "init", "-q"], cwd=checkout, check=True)
-    subprocess.run(["git", "fetch", "--quiet", "--no-tags", "--depth=1",
-                    f"https://github.com/ZHYX91/obsidian-{project}.git", commit], cwd=checkout, check=True)
-    subprocess.run(["git", "checkout", "--quiet", "--detach", commit], cwd=checkout, check=True)
-    return build(project, checkout)
+    subprocess.run(["git", "fetch", "--quiet", "--no-tags",
+                    f"https://github.com/ZHYX91/obsidian-{project}.git", *commits], cwd=checkout, check=True)
+    subprocess.run(["git", "checkout", "--quiet", "--detach", commits[0]], cwd=checkout, check=True)
+    for commit in commits[1:]:
+        # This disposable local composition never updates a remote branch or merges a PR.
+        subprocess.run(["git", "-c", "user.name=Desktop acceptance",
+                        "-c", "user.email=desktop-acceptance@example.invalid",
+                        "merge", "--quiet", "--no-edit", "--no-ff", commit], cwd=checkout, check=True)
+    if project == "chrono-notes":
+        baseline_css = "\n".join(subprocess.run(
+            ["git", "show", f"{commits[0]}:src/ui/styles/{name}.css"],
+            cwd=checkout, check=True, capture_output=True, text=True,
+        ).stdout for name in ("month-and-interval", "settings", "year-and-week"))
+        (evidence / "chrono-baseline.css").write_text(baseline_css)
+    return build(project, checkout, commits)
 
 
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
     assistant = pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2])
-    ids = [*pool.map(build_peer, projects.items()), assistant.result()]
+    builds = [*pool.map(build_peer, projects.items()), assistant.result()]
+ids = [build["id"] for build in builds]
+(evidence / "builds.json").write_text(json.dumps({
+    "host": os.environ.get("OBSIDIAN_TEST_VERSION"),
+    "core": "0.24.1",
+    "coreArchiveSha256": "473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e",
+    "builds": builds,
+}, indent=2) + "\n")
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
 (vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
 (vault / "Daily").mkdir()
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
+    "holidayRegions": ["cn"],
 }))
 (plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
     "docwenConnectionMode": "manual",

@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DocWenCapabilityService as RealCapabilityService } from "../src/docwen/capability-service";
 import { createSettingsSnapshot, normalizeSettings } from "../src/settings-model";
+import type { ProofreadEnvironment } from "../src/runtime/proofread-report-cache";
+import type { HealthReport } from "../src/docwen/client";
 
 const state = vi.hoisted(() => ({
   activeFile: null as null | { path: string },
@@ -33,6 +35,7 @@ const state = vi.hoisted(() => ({
   shutdown: async (): Promise<boolean> => true,
   hasPendingWork: false,
   processCoordinators: [] as unknown[],
+  doctor: async (_signal?: AbortSignal): Promise<HealthReport> => ({ allOk: true, productVersion: "0.24.1", checks: [] }),
 }));
 
 class FakeElement {
@@ -45,6 +48,7 @@ vi.mock("obsidian", () => ({
     app = {
       workspace: {
         getActiveFile: () => state.activeFile,
+        getMostRecentLeaf: () => null,
         getLeavesOfType: () => state.leaves,
         on: (name: string, callback: (...args: unknown[]) => unknown) => {
           state.workspaceEvents.set(name, callback);
@@ -76,6 +80,7 @@ vi.mock("obsidian", () => ({
     }
   },
   TFile: class TFile {},
+  FileView: class FileView {},
 }));
 
 vi.mock("../src/settings", () => ({ SettingTab: class SettingTab {} }));
@@ -93,10 +98,20 @@ vi.mock("../src/host/vault-files", () => ({
 vi.mock("../src/host/notices", () => ({ showNotice: (message: string) => { state.notices.push(message); } }));
 vi.mock("../src/assistant-view", () => ({
   ASSISTANT_VIEW_TYPE: "docwen-proofread-view",
-  AssistantView: class AssistantView { refreshActiveFile = vi.fn(); },
+  AssistantView: class AssistantView {
+    constructor(_leaf: unknown, _operations: unknown, _actions: unknown, _reports: unknown,
+      private readonly environment: () => ProofreadEnvironment, _notes: unknown,
+      readonly observeProducer: (environment: ProofreadEnvironment, version: string) => void) {}
+    refreshActiveFile = vi.fn();
+    getCurrentFile() { return state.activeFile; }
+    getReportEnvironment() { return this.environment(); }
+    refreshCurrentContent(): void {}
+    refreshLocale(): void {}
+  },
 }));
 vi.mock("../src/host/assistant-sidebar", () => ({
   AssistantSidebarClosedError: class AssistantSidebarClosedError extends Error {},
+  createAssistantExportActions: () => ({}),
   createAssistantSidebarOpener: (_app: unknown, _operations: unknown, isActive: () => boolean) => {
     state.sidebarActive = isActive;
     return async () => {
@@ -109,6 +124,9 @@ vi.mock("../src/host/assistant-sidebar", () => ({
 vi.mock("../src/app/register-file-menu", () => ({ registerFileMenu: () => undefined }));
 vi.mock("../src/actions/action-runner", () => ({
   ActionRunner: class ActionRunner {
+    async run(_options: unknown, _key: string, task: (context: { signal: AbortSignal }) => Promise<void>): Promise<void> {
+      await task({ signal: new AbortController().signal });
+    }
     presentFailure(key: string, error: unknown): void { state.failures.push([key, error]); }
   },
 }));
@@ -132,9 +150,11 @@ vi.mock("../src/docwen", () => ({
   },
   DocWenGuiControlClient: class DocWenGuiControlClient {
     constructor(_target: unknown, coordinator: unknown) { state.processCoordinators.push(coordinator); }
+    async status() { return { productVersion: "0.24.1" }; }
   },
   DocWenClient: class DocWenClient {
     constructor(private readonly client: { dispose: () => void }) {}
+    doctor(signal?: AbortSignal): Promise<HealthReport> { return state.doctor(signal); }
     dispose(): void {
       this.client.dispose();
     }
@@ -155,13 +175,14 @@ vi.mock("../src/docwen", () => ({
     }
   },
 }));
-vi.mock("../src/docwen/connection-monitor", () => ({
-  DocWenConnectionMonitor: class DocWenConnectionMonitor {
-    getStatus(): { state: "unchecked" } { return { state: "unchecked" }; }
-    check(): Promise<never> { return Promise.reject(new Error("not configured")); }
-    reset(): void { state.monitorResetCalls += 1; }
-  },
-}));
+vi.mock("../src/docwen/connection-monitor", async () => {
+  const actual = await vi.importActual<typeof import("../src/docwen/connection-monitor")>("../src/docwen/connection-monitor");
+  return {
+    DocWenConnectionMonitor: class extends actual.DocWenConnectionMonitor {
+      override reset(): void { state.monitorResetCalls += 1; super.reset(); }
+    },
+  };
+});
 vi.mock("../src/runtime/operation-coordinator", () => ({
   OperationCoordinator: class OperationCoordinator {
     get hasPendingWork(): boolean { return state.hasPendingWork; }
@@ -215,6 +236,7 @@ describe("DocWenPlugin lifecycle", () => {
     state.shutdown = async () => true;
     state.hasPendingWork = false;
     state.loadData = async () => createSettingsSnapshot(normalizeSettings(null));
+    state.doctor = async () => ({ allOk: true, productVersion: "0.24.1", checks: [] });
   });
 
   it("shares the Windows process coordinator and awaits initial GUI discovery", async () => {
@@ -226,7 +248,7 @@ describe("DocWenPlugin lifecycle", () => {
     if (process.platform === "win32") expect(state.processCoordinators[0]).toBeDefined();
     let closeGui!: () => void;
     const gui = new Promise<void>((resolve) => { closeGui = resolve; });
-    const background = vi.fn(async () => undefined);
+    const background = vi.fn(async () => ({ allOk: true, productVersion: "0.24.1", checks: [] }));
     const runtime = plugin as unknown as Record<string, unknown>;
     runtime.guiConnectionMonitor = { getStatus: () => ({ state: "unchecked" }), check: () => gui, reset: () => undefined };
     runtime.connectionMonitor = { getStatus: () => ({ state: "unchecked" }), check: background, reset: () => undefined };
@@ -244,7 +266,9 @@ describe("DocWenPlugin lifecycle", () => {
     const plugin = new DocWenPlugin({} as never, {} as never);
     await plugin.onload();
     let complete!: () => void;
-    const pending = new Promise<void>(resolve => { complete = resolve; });
+    const pending = new Promise<{ allOk: boolean; productVersion: string; checks: [] }>(resolve => {
+      complete = () => resolve({ allOk: true, productVersion: "0.24.1", checks: [] });
+    });
     const runtime = plugin as unknown as Record<string, unknown>;
     runtime.guiConnectionMonitor = { getStatus: () => ({ state: "connected" }), reset: vi.fn() };
     runtime.connectionMonitor = { getStatus: () => ({ state: "checking" }), check: () => pending, reset: vi.fn() };
@@ -360,6 +384,190 @@ describe("DocWenPlugin lifecycle", () => {
     state.vaultEvents.get("delete")?.({ path: "deleted" });
     expect(view.refreshActiveFile).toHaveBeenCalledTimes(4);
     expect(state.guiPaths).toEqual([]);
+    plugin.onunload();
+  });
+
+  it("revalidates live source changes without starting a new proofreading operation", async () => {
+    const { TFile } = await import("obsidian");
+    const { AssistantView } = await import("../src/assistant-view");
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    const file = Object.assign(new TFile(), { path: "active.md" });
+    const other = Object.assign(new TFile(), { path: "other.md" });
+    state.activeFile = file;
+    const view = Object.create(AssistantView.prototype) as InstanceType<typeof AssistantView>;
+    view.refreshCurrentContent = vi.fn();
+    state.leaves.push({ view });
+    state.workspaceEvents.get("editor-change")?.({}, { file });
+    state.workspaceEvents.get("editor-change")?.({}, { file: other });
+    expect(view.refreshCurrentContent).toHaveBeenCalledOnce();
+    expect(state.operationItems).toEqual([]);
+    expect(state.capabilityPreloads).toEqual([]);
+    plugin.onunload();
+  });
+
+  it("invalidates report environments for rules and known Core changes but preserves them across presentation settings", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    let view!: import("../src/assistant-view").AssistantView;
+    vi.spyOn(plugin, "registerView").mockImplementation((_type, factory) => {
+      view = factory({} as never) as import("../src/assistant-view").AssistantView;
+    });
+    await plugin.onload();
+    state.leaves.push({ view });
+    const original = view.getReportEnvironment();
+    plugin.settings.language = "zh-CN";
+    plugin.settings.extractImages = false;
+    await plugin.saveSettings();
+    expect(view.getReportEnvironment()).toEqual(original);
+    for (const rule of ["proofreadTypo", "proofreadSymbol", "proofreadPunct", "proofreadSensitive"] as const) {
+      const before = view.getReportEnvironment();
+      plugin.settings[rule] = !plugin.settings[rule];
+      await plugin.saveSettings();
+      expect(view.getReportEnvironment().key).not.toBe(before.key);
+    }
+    await plugin.checkDocWenConnectionSilently();
+    const firstCore = view.getReportEnvironment();
+    expect(firstCore.coreVersion).toBe("0.24.1");
+    expect(view.getReportEnvironment()).toEqual(firstCore);
+    state.doctor = async () => ({ allOk: true, productVersion: "0.24.2", checks: [] });
+    await plugin.runDoctorCheck();
+    expect(view.getReportEnvironment().coreVersion).toBe("0.24.2");
+    expect(view.getReportEnvironment().coreVersionRevision).toBeGreaterThan(firstCore.coreVersionRevision);
+    expect(view.getReportEnvironment().key).toBe(firstCore.key);
+    const beforeReset = view.getReportEnvironment();
+    plugin.resetDocWenRuntime();
+    expect(view.getReportEnvironment().key).not.toBe(beforeReset.key);
+    expect(view.refreshActiveFile).toHaveBeenCalledWith(true);
+    plugin.onunload();
+  });
+
+  async function versionFixture() {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    type VersionView = {
+      getReportEnvironment: () => ProofreadEnvironment;
+      observeProducer: (environment: ProofreadEnvironment, version: string) => void;
+      refreshActiveFile: ReturnType<typeof vi.fn>;
+    };
+    let view!: VersionView;
+    vi.spyOn(plugin, "registerView").mockImplementation((_type, factory) => {
+      view = factory({} as never) as unknown as VersionView;
+    });
+    await plugin.onload();
+    state.leaves.push({ view });
+    return { plugin, view };
+  }
+
+  it("keeps the first authenticated report current when the same Core is first discovered in settings", async () => {
+    const { plugin, view } = await versionFixture();
+    const started = view.getReportEnvironment();
+    expect(started.coreVersion).toBeNull();
+    view.observeProducer(started, "0.24.1");
+    const completed = view.getReportEnvironment();
+    expect(completed.coreVersion).toBe("0.24.1");
+    expect(completed.key).toBe(started.key);
+    expect(started.coreVersion).toBeNull();
+    expect(started.coreVersionRevision).toBeLessThan(completed.coreVersionRevision);
+    // A completed task authenticates its producer, but is not a health check.
+    expect(plugin.getDocWenConnectionStatus().state).toBe("unchecked");
+    await plugin.checkDocWenConnectionSilently();
+    expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "connected", productVersion: "0.24.1" });
+    expect(view.getReportEnvironment()).toEqual(completed);
+    plugin.onunload();
+  });
+
+  it("accepts a current new-version report without re-reading an older connected status", async () => {
+    const { plugin, view } = await versionFixture();
+    await plugin.checkDocWenConnectionSilently();
+    const old = view.getReportEnvironment();
+    view.observeProducer(old, "0.24.2");
+    expect(view.getReportEnvironment().coreVersion).toBe("0.24.2");
+    expect(view.getReportEnvironment().coreVersion).toBe("0.24.2");
+    expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "connected", productVersion: "0.24.1" });
+    expect(old.coreVersion).toBe("0.24.1");
+    plugin.onunload();
+  });
+
+  it("does not let a late old-version report undo a newer authenticated health observation", async () => {
+    const { plugin, view } = await versionFixture();
+    await plugin.checkDocWenConnectionSilently();
+    const started = view.getReportEnvironment();
+    state.doctor = async () => ({ allOk: true, productVersion: "0.24.2", checks: [] });
+    await plugin.runDoctorCheck();
+    const observed = view.getReportEnvironment();
+    view.observeProducer(started, "0.24.1");
+    expect(view.getReportEnvironment()).toEqual(observed);
+    expect(observed.coreVersion).toBe("0.24.2");
+    // A concurrent reply from that same already-observed version is harmless.
+    view.observeProducer(started, "0.24.2");
+    expect(view.getReportEnvironment()).toEqual(observed);
+    plugin.onunload();
+  });
+
+  it("keeps a newer report version when an older shared health request completes after a new waiter joins", async () => {
+    const { plugin, view } = await versionFixture();
+    let finish!: (value: HealthReport) => void;
+    state.doctor = vi.fn(() => new Promise<HealthReport>(resolve => { finish = resolve; }));
+    const firstWaiter = plugin.checkDocWenConnectionSilently();
+    await vi.waitFor(() => expect(state.doctor).toHaveBeenCalledOnce());
+    view.observeProducer(view.getReportEnvironment(), "0.24.2");
+    const observed = view.getReportEnvironment();
+    const laterWaiter = plugin.checkDocWenConnectionSilently();
+    expect(state.doctor).toHaveBeenCalledOnce();
+    finish({ allOk: true, productVersion: "0.24.1", checks: [] });
+    await Promise.all([firstWaiter, laterWaiter]);
+    expect(view.getReportEnvironment()).toEqual(observed);
+    expect(observed.coreVersion).toBe("0.24.2");
+    plugin.onunload();
+  });
+
+  it.each(["rules", "target"])("rejects a report's version after its %s changed during the task", async change => {
+    const { plugin, view } = await versionFixture();
+    const started = view.getReportEnvironment();
+    if (change === "rules") plugin.settings.proofreadTypo = !plugin.settings.proofreadTypo;
+    else {
+      plugin.settings.docwenCliPath = "D:\\Other\\DocWenCLI.exe";
+      plugin.resetDocWenRuntime();
+    }
+    await plugin.saveSettings();
+    const current = view.getReportEnvironment();
+    expect(current.key).not.toBe(started.key);
+    view.observeProducer(started, "0.24.1");
+    expect(view.getReportEnvironment()).toEqual(current);
+    expect(current.coreVersion).toBeNull();
+    plugin.onunload();
+  });
+
+  it.each(["reset", "unload"])("ignores an in-flight health version after %s", async change => {
+    const { plugin, view } = await versionFixture();
+    let finish!: (value: HealthReport) => void;
+    state.doctor = vi.fn(() => new Promise<HealthReport>(resolve => { finish = resolve; }));
+    const checking = plugin.checkDocWenConnectionSilently();
+    await vi.waitFor(() => expect(state.doctor).toHaveBeenCalledOnce());
+    if (change === "reset") plugin.resetDocWenRuntime();
+    else plugin.onunload();
+    const afterReset = view.getReportEnvironment();
+    finish({ allOk: true, productVersion: "0.24.1", checks: [] });
+    await checking;
+    expect(view.getReportEnvironment()).toEqual(afterReset);
+    expect(afterReset.coreVersion).toBeNull();
+    if (change === "reset") plugin.onunload();
+  });
+
+  it("does not refresh a reloaded runtime from an old report publication microtask", async () => {
+    const { plugin, view } = await versionFixture();
+    const queued: VoidFunction[] = [];
+    const scheduling = vi.spyOn(globalThis, "queueMicrotask").mockImplementation(callback => { queued.push(callback); });
+    view.observeProducer(view.getReportEnvironment(), "0.24.1");
+    expect(queued).toHaveLength(1);
+    plugin.onunload();
+    await plugin.onload();
+    view.refreshActiveFile.mockClear();
+    queued[0]();
+    expect(view.refreshActiveFile).not.toHaveBeenCalled();
+    scheduling.mockRestore();
     plugin.onunload();
   });
 

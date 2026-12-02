@@ -17,11 +17,11 @@ No Windows, a instalação da Store é detectada pelo alias `docwen.exe`. Para a
 ### Instalar o DocWen e o plugin
 
 1. No Windows, instale uma versão compatível do DocWen 0.23.0 ou posterior pela [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), ou extraia o pacote Windows de [DocWen Releases](https://github.com/ZHYX91/docwen/releases). No Linux x64, extraia por completo o pacote Linux da mesma página.
-2. Instale o DocWen Assistant pelos Community Plugins. Para a instalação manual, baixe `docwen-assistant-x.y.z.zip` nas [versões do plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) e copie `main.js`, `manifest.json` e `styles.css` para `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Recarregue os Community Plugins e ative o DocWen Assistant.
+2. Nas configurações do Obsidian, abra **Plugins não oficiais → Procurar**, procure DocWen Assistant e escolha **Instalar**. Para a instalação manual, baixe `docwen-assistant-x.y.z.zip` nas [versões do plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) e copie `main.js`, `manifest.json` e `styles.css` para `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Após a instalação manual, reinicie o Obsidian. Ative o DocWen Assistant em **Plugins não oficiais**.
 4. A versão Windows da Store pode ser detectada automaticamente. No Windows portátil ou Linux, abra **Configurações → DocWen Assistant → Geral**, escolha **Escolher instalação manualmente** e selecione a pasta extraída ou o executável.
 
-**Exporte sua primeira nota para Word.** Abra uma nota Markdown e a barra lateral do assistente. Escolha **Ações** → **Exportar para Word**, selecione uma pasta e confirme a exportação. Abra o DOCX nessa pasta. A nota original é preservada.
+**Exporte sua primeira nota para Word.** Abra uma nota Markdown e a barra lateral do assistente. Escolha **Exportar para Word**, selecione uma pasta e confirme a exportação. Abra o DOCX nessa pasta. A nota original é preservada.
 
 ### Manter configurações ao atualizar
 
@@ -35,14 +35,16 @@ O plugin abre arquivos no DocWen, exporta Word/Excel/Markdown para um destino es
 
 **Os comandos dependem do arquivo aberto.** A conversão só aparece quando o conteúdo e o DocWen conectado oferecem a capacidade correspondente. A exportação salva uma saída separada; a revisão não altera a nota. **Adicionar ou remover números de títulos altera o Markdown.** Antes da gravação, o conteúdo atual do editor, incluindo alterações não salvas, ou o arquivo salvo é conferido. Se houver vários editores ambíguos para o mesmo arquivo, a operação é interrompida.
 
-Clique no ícone ou execute **Abrir a barra lateral do DocWen Assistant** para abrir ou focar a barra. Ela abre mesmo sem um arquivo aberto ou sem o DocWen configurado. Abrir novamente preserva o relatório atual.
+Clique no ícone ou execute **Abrir a barra lateral do DocWen Assistant** para abrir ou focar a barra. Ela abre mesmo sem um arquivo aberto ou sem o DocWen configurado.
 
-A barra tem duas abas:
+A barra mostra as ações acima da revisão em uma única página:
 
-- **Revisão** mostra a nota Markdown atual, inicia a revisão e exibe o relatório com atualização, ordenação, progresso e cancelamento. O início fica desativado para outros tipos de arquivo ou durante uma revisão pertencente a esta barra.
-- **Ações** mostra o nome e o caminho do arquivo, os formatos de exportação aceitos pelo arquivo e pelo DocWen, e depois **Abrir DocWen** e **Abrir arquivo atual no DocWen**. Sem arquivo local, as ações de arquivo ficam desativadas; abrir o DocWen continua disponível.
+- **Ações** oferece os formatos de exportação aceitos pelo arquivo e pelo DocWen, além de **Abrir DocWen** e **Abrir no DocWen**. Os botões ficam em duas colunas quando há espaço e em uma quando a barra é estreita. Sem arquivo local, as ações de arquivo ficam desativadas; abrir o DocWen continua disponível.
+- **Revisão** acompanha a nota Markdown atual. Escolha **Revisar** ou **Revisar novamente** para iniciar uma revisão; durante a execução, o mesmo lugar permite cancelar. O controle de ordenação fica ao lado. Outros tipos de arquivo não podem ser revisados.
 
-Ao trocar de arquivo, as ações disponíveis são atualizadas. Atualizar um relatório verifica a nota que o originou. Fechar a barra lateral interrompe a revisão em andamento nela.
+Trocar de nota atualiza a exibição sem iniciar outra revisão. Um resultado anterior só é reutilizado quando o texto atual, incluindo alterações não salvas, e as opções de revisão conhecidas continuam iguais. Caso contrário, a barra informa que a nota ainda não foi revisada ou precisa de outra revisão. Um resultado atrasado de outra nota não substitui a exibição atual.
+
+Os resultados recentes ficam em um cache de memória limitado para este cofre. Fechar e reabrir a barra pode recuperá-los; recarregar o plugin ou reiniciar o Obsidian os limpa. Eles não são salvos nas notas nem em `data.json`. Fechar a barra cancela a revisão em andamento nela. Se você alterar dicionários ou configurações do DocWen fora do Assistant, escolha **Revisar novamente**; essas mudanças nem sempre podem ser detectadas automaticamente.
 
 Clique com o botão direito em um arquivo e abra **DocWen** para ver as opções disponíveis de exportação, revisão e numeração de títulos. Na paleta de comandos, escolha **Verificar conexão com o DocWen**. Também é possível iniciar o DocWen por ali sem abrir um arquivo.
 
@@ -87,7 +89,7 @@ As configurações estão divididas em quatro abas: Geral, Exportar para Markdow
 
 O idioma da interface altera apenas os textos e o layout do Assistant. O idioma de conversão, os modelos e o OCR são controlados pelas opções da tarefa e pelas configurações do DocWen.
 
-Se um formato não aparecer após atualizar o DocWen, execute **Verificar conexão com o DocWen** na paleta de comandos. Na aba **Ações** da barra lateral, escolha **Atualizar formatos de exportação disponíveis** para recarregar os formatos do arquivo atual.
+Se um formato não aparecer após atualizar o DocWen, execute **Verificar conexão com o DocWen** na paleta de comandos. Na área **Ações** da barra lateral, escolha **Atualizar formatos de exportação disponíveis** para recarregar os formatos do arquivo atual.
 
 ## Limitações
 

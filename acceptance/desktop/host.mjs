@@ -1,10 +1,17 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
-import { readFile, readdir } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
+import { runNumberPropertyHostProbes } from "./number-property.mjs";
+import { runGraphTableHostProbes } from "./graph-tables.mjs";
+import { runAssistantContextHostProbes } from "./assistant-context.mjs";
 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
+const evidence = path.join(work, "evidence");
+await mkdir(evidence, { recursive: true });
+const captures = [];
 const peers = JSON.parse(await readFile(new URL("./projects.json", import.meta.url), "utf8"));
 const executable = path.join(process.env.RUNNER_TEMP, "obsidian-release/opt/Obsidian/obsidian");
 const runtime = spawn(executable, [
@@ -18,7 +25,7 @@ for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk =
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
 });
 
-async function runInVault({ ids, outputDirectory }) {
+async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   const app = globalThis.app;
   const delay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
   const check = (value, message) => { if (!value) throw new Error(message); };
@@ -33,6 +40,355 @@ async function runInVault({ ids, outputDirectory }) {
   };
   const checks = [];
   const failures = [];
+  const settingsCoverage = [];
+  const toggleGeometryFailures = [];
+  const limitations = [];
+  const peerResults = {};
+  const contrast = [];
+  const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast };
+  window.desktopProbeResult = result;
+  const paint = async (doc = document) => {
+    const win = doc.defaultView;
+    // An occluded Electron window can pause rAF. Activate it through the desktop
+    // driver before waiting for paint, instead of waiting to request activation.
+    win.desktopProbeForeground = true;
+    await until(() => win.desktopProbeForeground === null, "target window to become foreground", 10000);
+    let painted = false;
+    let frame = win.requestAnimationFrame(() => {
+      frame = win.requestAnimationFrame(() => { painted = true; });
+    });
+    try { await until(() => painted, "foreground window to paint", 10000); }
+    finally { win.cancelAnimationFrame(frame); }
+  };
+  const screenshot = async (label, doc = document) => {
+    const win = doc.defaultView;
+    if (label.includes("-tab-")) {
+      await until(() => ![...doc.querySelectorAll(".notice")].some(notice =>
+        notice.getBoundingClientRect().width > 0), "settings feedback to leave the screenshot", 10000);
+    }
+    await paint(doc);
+    win.desktopProbeScreenshot = label;
+    await until(() => win.desktopProbeScreenshot === null, "screenshot " + label, 15000);
+  };
+  const key = async (name, code, doc = document) => {
+    const win = doc.defaultView;
+    win.desktopProbeKey = { key: name, code: name, windowsVirtualKeyCode: code };
+    await until(() => win.desktopProbeKey === null, "trusted key " + name, 7000);
+  };
+  const nativeScreenshot = async (label, doc = document) => {
+    // Native select popups live outside the page surface. Do not bring the page
+    // to the front again here: that can dismiss the popup before it is captured.
+    const win = doc.defaultView;
+    win.desktopProbeNativeScreenshot = label;
+    await until(() => win.desktopProbeNativeScreenshot === null, "native screenshot " + label, 15000);
+  };
+  const nativeKey = async (name, doc = document) => {
+    const win = doc.defaultView;
+    win.desktopProbeNativeKey = name;
+    await until(() => win.desktopProbeNativeKey === null, "native key " + name, 7000);
+  };
+  const closeSettings = async () => {
+    const container = app.setting.activeTab?.containerEl;
+    const owner = container?.ownerDocument.defaultView;
+    app.setting.close();
+    await until(() => owner && owner !== window ? owner.closed
+      : !container?.isConnected || container.getBoundingClientRect().width === 0, "settings window to close");
+    window.focus();
+  };
+  const resizeWindow = async (doc, width, height) => {
+    const win = doc.defaultView;
+    win.desktopProbeResize = { width, height };
+    await until(() => win.desktopProbeResize === null, "native window resize", 10000);
+    return win.desktopProbeResizeResult;
+  };
+  const chooseTheme = async name => {
+    app.setting.open();
+    const appearance = app.setting.openTabById("appearance");
+    const control = await until(() => [...appearance.containerEl.querySelectorAll("select")]
+      .find(select => [...select.options].some(option => option.text === "Light")
+        && [...select.options].some(option => option.text === "Dark")), "base color scheme control");
+    control.value = [...control.options].find(option => option.text === name).value;
+    control.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => document.body.classList.contains("theme-" + name.toLowerCase()), "host theme " + name);
+  };
+  const reviewSettings = async () => {
+    for (const theme of ["Light", "Dark"]) {
+      await chooseTheme(theme);
+      for (const id of ids) {
+        const tab = app.setting.openTabById(id);
+        await until(() => tab?.containerEl.isConnected && tab.containerEl.getBoundingClientRect().width > 0
+          && tab.containerEl.textContent.trim(), "settings for " + id, 5000);
+        const doc = tab.containerEl.ownerDocument;
+        const tabs = () => [...tab.containerEl.querySelectorAll('[role="tab"]')];
+        const readablePropertyColumns = () => {
+          if (id !== "property-order") return [];
+          const rows = [...tab.containerEl.querySelectorAll(
+            ".property-order-key-list-setting, .property-order-rule-diagnostic-setting",
+          )].filter(row => row.getBoundingClientRect().width > 0);
+          if (tabs()[2]?.getAttribute("aria-selected") === "true") {
+            check(rows.filter(row => row.matches(".property-order-key-list-setting")).length === 3
+              && rows.filter(row => row.matches(".property-order-rule-diagnostic-setting")).length === 1,
+            "Property key suggestions must expose all three rule rows and the diagnostic row to the geometry probe");
+          }
+          return rows.map(row => {
+            const info = row.querySelector(":scope > .setting-item-info");
+            const control = row.querySelector(":scope > .setting-item-control");
+            check(info && control, "Property settings row is missing its native information/control columns");
+            const bounds = row.getBoundingClientRect();
+            const information = info.getBoundingClientRect();
+            const controls = control.getBoundingClientRect();
+            const name = info.querySelector(".setting-item-name") ?? info;
+            const body = info.querySelector(".setting-item-description") ?? name;
+            const fontSize = parseFloat(doc.defaultView.getComputedStyle(body).fontSize);
+            const rowStyle = doc.defaultView.getComputedStyle(row);
+            const contentWidth = bounds.width - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight);
+            const minimumReadableWidth = Math.min(12 * fontSize, contentWidth);
+            const fields = [...control.querySelectorAll("textarea, input")].filter(field =>
+              field.getBoundingClientRect().width > 0).map(field => {
+                const rect = field.getBoundingClientRect();
+                return { tag: field.tagName, width: rect.width, left: rect.left, right: rect.right };
+              });
+            const measurement = { label: name.textContent.trim(), rowWidth: bounds.width,
+              informationWidth: information.width, informationHeight: information.height,
+              controlWidth: controls.width, minimumReadableWidth, fields };
+            check(information.width + 2 >= minimumReadableWidth,
+              "Property settings explanation collapsed into a narrow column: " + JSON.stringify(measurement));
+            check(controls.left >= bounds.left - 1 && controls.right <= bounds.right + 1,
+              "Property settings controls escaped their row: " + JSON.stringify(measurement));
+            check(fields.every(field => field.left >= bounds.left - 1 && field.right <= bounds.right + 1),
+              "Property settings field escaped its row: " + JSON.stringify(measurement));
+            return measurement;
+          });
+        };
+        const readableToggleRows = () => {
+          const observations = [];
+          const record = (condition, reason, observation) => {
+            if (!condition) toggleGeometryFailures.push({ plugin: id, reason, ...observation });
+          };
+          for (const row of tab.containerEl.querySelectorAll(".setting-item")) {
+            const control = row.querySelector(":scope > .setting-item-control");
+            const toggle = control?.querySelector(".checkbox-container");
+            if (!toggle || toggle.getBoundingClientRect().width === 0) continue;
+            const bounds = row.getBoundingClientRect();
+            const controls = control.getBoundingClientRect();
+            const checkbox = toggle.getBoundingClientRect();
+            const observation = { label: row.querySelector(".setting-item-name")?.textContent.trim() ?? "",
+              rowWidth: bounds.width, controlWidth: controls.width, toggleWidth: checkbox.width,
+              textFragments: 0, minimumTextGap: null };
+            const controlFits = controls.width + 1 >= checkbox.width;
+            const toggleFits = checkbox.left >= bounds.left - 1 && checkbox.right <= bounds.right + 1;
+            for (const text of row.querySelectorAll(":scope > .setting-item-info .setting-item-name, :scope > .setting-item-info .setting-item-description")) {
+              const walker = doc.createTreeWalker(text, doc.defaultView.NodeFilter.SHOW_TEXT);
+              let node;
+              while ((node = walker.nextNode())) {
+                if (!node.textContent.trim()) continue;
+                const range = doc.createRange();
+                range.selectNodeContents(node);
+                for (const fragment of range.getClientRects()) {
+                  if (fragment.width === 0 || fragment.height === 0) continue;
+                  observation.textFragments++;
+                  const verticalOverlap = Math.min(fragment.bottom, checkbox.bottom) - Math.max(fragment.top, checkbox.top);
+                  if (verticalOverlap <= 0.5) continue;
+                  const textGap = Math.max(fragment.left - checkbox.right, checkbox.left - fragment.right);
+                  observation.minimumTextGap = observation.minimumTextGap === null ? textGap
+                    : Math.min(observation.minimumTextGap, textGap);
+                  record(textGap >= -0.5, "toggle overlaps rendered text",
+                    { ...observation, text: node.textContent.trim(), textGap, verticalOverlap });
+                }
+              }
+            }
+            record(controlFits, "control collapsed around its toggle", observation);
+            record(toggleFits, "toggle escaped its row", observation);
+            observations.push(observation);
+          }
+          if (id === "folder-nodes") {
+            for (const label of ["Apply hidden markers", "Enable homepage"]) {
+              record(observations.some(observation => observation.label === label && observation.textFragments > 0),
+                "Folder Nodes narrow regression row was not exercised", { label });
+            }
+          }
+          return observations;
+        };
+        const captureTab = async label => {
+          let scrollport = tab.containerEl;
+          while (scrollport && !(scrollport.scrollHeight > scrollport.clientHeight + 1
+            && /auto|scroll|overlay/u.test(doc.defaultView.getComputedStyle(scrollport).overflowY))) {
+            scrollport = scrollport.parentElement;
+          }
+          if (!scrollport) {
+            await screenshot(label, doc);
+            return { label, pages: 1, propertyColumns: readablePropertyColumns(),
+              toggleRows: label.includes("-narrow-") ? readableToggleRows() : [] };
+          }
+          const saved = scrollport.scrollTop;
+          let page = 0;
+          try {
+            scrollport.scrollTop = 0;
+            await screenshot(label, doc);
+            while (scrollport.scrollTop + scrollport.clientHeight < scrollport.scrollHeight - 1) {
+              const previous = scrollport.scrollTop;
+              scrollport.scrollTop = Math.min(scrollport.scrollHeight - scrollport.clientHeight,
+                previous + Math.max(200, Math.floor(scrollport.clientHeight * 0.85)));
+              check(scrollport.scrollTop > previous, id + " settings scroll did not advance");
+              await screenshot(label + "-scroll-" + (++page), doc);
+            }
+          } finally { scrollport.scrollTop = saved; }
+          return { label, pages: page + 1, propertyColumns: readablePropertyColumns(),
+            toggleRows: label.includes("-narrow-") ? readableToggleRows() : [] };
+        };
+        const renderedPages = [];
+        const nativeSelectReview = [];
+        let narrowViewport;
+        const reviewNumberNativeSelects = async () => {
+          const resolveRefs = (element, attribute) => (element.getAttribute(attribute) ?? "")
+            .split(/\s+/u).filter(Boolean).map(id => doc.getElementById(id)?.textContent.trim() ?? "").join(" ");
+          const cases = [
+            { id: "conceal-scope", tab: "headings", values: ["plugin", "templates", "common"] },
+            { id: "stored-style", tab: "headings", values: ["off", "templates", "common"] },
+            { id: "missing-levels", tab: "headings", values: ["fill-one", "current-only", "skip"] },
+            { id: "cleanup-scope", tab: "cleanup", values: ["plugin", "templates", "common"] },
+          ];
+          for (const item of cases) {
+            const button = doc.getElementById("number-suite-settings-tab-" + item.tab);
+            check(button, "Number Suite native menu tab missing: " + item.tab);
+            button.click();
+            await until(() => doc.getElementById("number-suite-settings-tab-" + item.tab)?.getAttribute("aria-selected") === "true",
+              "Number Suite menu tab " + item.tab);
+            const panel = doc.getElementById("number-suite-settings-panel-" + item.tab);
+            const controls = [...panel.querySelectorAll("select:not(.is-measuring)")].filter(control => {
+              const values = [...control.options].map(option => option.value);
+              return control.getBoundingClientRect().width > 0 && values.length === item.values.length
+                && item.values.every(value => values.includes(value));
+            });
+            check(controls.length === 1, "Number Suite native menu is not uniquely identified: " + item.id);
+            const control = controls[0];
+            const before = control.value;
+            control.scrollIntoView({ block: "center" });
+            control.focus();
+            await paint(doc);
+            const observation = { id: item.id, locale: "de", before, name: resolveRefs(control, "aria-labelledby"),
+              description: resolveRefs(control, "aria-describedby"), title: control.title,
+              options: [...control.options].map(option => ({ value: option.value, text: option.text })) };
+            check(observation.name.length > 0, "Number Suite native menu has no resolved accessible name: " + item.id);
+            await nativeKey("Return", doc);
+            try {
+              await delay(150);
+              try { observation.openState = control.matches(":open"); }
+              catch { observation.openState = "selector-unsupported; inspect native screenshot"; }
+              check(observation.openState !== false, "Number Suite native menu did not open through Enter: " + item.id);
+              await nativeScreenshot("number-suite-native-de-" + item.id, doc);
+            } finally { await nativeKey("Escape", doc); }
+            observation.after = control.value;
+            observation.focusReturned = doc.activeElement === control;
+            check(observation.after === before && observation.focusReturned,
+              "Number Suite native menu changed its value or lost focus on Escape: " + item.id);
+            nativeSelectReview.push(observation);
+          }
+        };
+        const language = () => [...tab.containerEl.querySelectorAll("select")].find(select =>
+          [...select.options].some(option => option.text === "English"));
+        const selectLanguage = async label => {
+          tabs()[0]?.click();
+          const control = language();
+          const option = control && [...control.options].find(item => item.text === label);
+          if (!option) return false;
+          control.value = option.value;
+          control.dispatchEvent(new doc.defaultView.Event("change", { bubbles: true }));
+          await until(() => language()?.selectedOptions[0]?.text === label, id + " language " + label);
+          return true;
+        };
+        try {
+        await selectLanguage("English");
+        const labels = tabs().map(control => control.textContent.trim());
+        for (let index = 0; index < Math.max(1, labels.length); index++) {
+          tabs()[index]?.click();
+          if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " selected tab " + index);
+          renderedPages.push(await captureTab(`${id}-${theme.toLowerCase()}-tab-${index}`));
+        }
+        tabs()[0]?.click();
+        if (theme === "Light" && labels.length > 1) {
+          tabs()[0].focus();
+          await key("End", 35, doc);
+          check(tabs().at(-1)?.getAttribute("aria-selected") === "true", id + " End did not select its final tab");
+          await key("Home", 36, doc);
+          check(tabs()[0]?.getAttribute("aria-selected") === "true", id + " Home did not restore its first tab");
+        }
+        if (theme === "Light") {
+          const win = doc.defaultView;
+          const original = { width: win.outerWidth, height: win.outerHeight };
+          try {
+            const resized = await resizeWindow(doc, 640, 700);
+            if (resized.error) limitations.push(id + " native narrow-window probe: " + resized.error);
+            else {
+              renderedPages.push(await captureTab(`${id}-light-narrow-tab-0`));
+              if (id === "property-order") {
+                for (let index = 1; index < labels.length; index++) {
+                  tabs()[index].click();
+                  await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " narrow tab " + index);
+                  renderedPages.push(await captureTab(`${id}-light-narrow-tab-${index}`));
+                }
+                tabs()[0].click();
+              }
+              const context = doc.createElement("canvas").getContext("2d");
+              const buttons = [...tab.containerEl.querySelectorAll(".setting-item-control button")].filter(button =>
+                button.textContent.trim() && button.getBoundingClientRect().width > 0).map(button => {
+                  const style = win.getComputedStyle(button);
+                  const rect = button.getBoundingClientRect();
+                  context.font = style.font || style.fontSize + " " + style.fontFamily;
+                  const longestWord = Math.max(...button.textContent.trim().split(/\s+/u).map(word => context.measureText(word).width));
+                  const available = button.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+                  return { text: button.textContent.trim(), width: rect.width, height: rect.height, available,
+                    longestWord, wordFits: available + 1 >= longestWord, whiteSpace: style.whiteSpace, overflowWrap: style.overflowWrap };
+                });
+              narrowViewport = { ...resized, innerWidth: win.innerWidth, innerHeight: win.innerHeight, buttons };
+            }
+          } finally {
+            const restored = await resizeWindow(doc, original.width, original.height);
+            check(!restored.error, "Could not restore settings window: " + restored.error);
+          }
+        }
+        const locales = ["English"];
+        if (theme === "Light") {
+          const options = [...(language()?.options ?? [])].filter(option =>
+            option.text !== "English" && !["", "auto", "system", "obsidian"].includes(option.value));
+          for (const option of options) {
+            if (await selectLanguage(option.text)) {
+              locales.push({ label: option.text, value: option.value });
+              for (let index = 0; index < Math.max(1, labels.length); index++) {
+                tabs()[index]?.click();
+                if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " translated tab " + index);
+                renderedPages.push(await captureTab(`${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`));
+              }
+              if (id === "number-suite" && option.value === "de") await reviewNumberNativeSelects();
+              tabs()[0]?.click();
+              if (labels.length > 1 && doc.defaultView.getComputedStyle(tabs()[0]).direction === "rtl") {
+                tabs()[0].focus();
+                await key("End", 35, doc);
+                check(tabs().at(-1)?.getAttribute("aria-selected") === "true", id + " RTL End did not select final tab");
+                await key("Home", 36, doc);
+                check(tabs()[0]?.getAttribute("aria-selected") === "true", id + " RTL Home did not restore first tab");
+              }
+            }
+          }
+          await selectLanguage("English");
+        }
+        settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document, renderedPages, narrowViewport, nativeSelectReview });
+        } catch (error) {
+          await screenshot(`${id}-${theme.toLowerCase()}-settings-failure`, doc);
+          throw error;
+        } finally {
+          // A failed probe must not leave a translated tab selected for the
+          // independent product workflows that continue after this matrix.
+          await selectLanguage("English");
+          tabs()[0]?.click();
+        }
+      }
+    }
+    check(toggleGeometryFailures.length === 0,
+      "native toggle geometry failures across the completed settings matrix: " + JSON.stringify(toggleGeometryFailures));
+    await chooseTheme("Light");
+    await closeSettings();
+  };
   // A new vault with community plugins opens Obsidian's official trust dialog.
   // Let the host enable the seven local builds through its normal first-run action.
   const trust = await until(() => Array.from(document.querySelectorAll(".modal button"))
@@ -47,10 +403,6 @@ async function runInVault({ ids, outputDirectory }) {
     check(app.plugins.enabledPlugins.has(id), "Plugin was not enabled: " + id);
   }
   checks.push("all seven plugin instances loaded together");
-  for (const id of ids) {
-    const tab = app.setting.openTabById(id);
-    await until(() => tab && tab.containerEl.isConnected && tab.containerEl.textContent.trim().length > 0, "settings for " + id, 5000);
-  }
   app.setting.close();
   const visibleModal = () => [...document.querySelectorAll(".modal-container")].reverse()
     .find(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== "hidden");
@@ -69,7 +421,21 @@ async function runInVault({ ids, outputDirectory }) {
   }
   const remaining = visibleModal();
   if (remaining) throw new Error("Unexpected remaining startup dialog: " + describeModal(remaining));
-  checks.push("all seven real settings pages rendered");
+  try {
+    await reviewSettings();
+    checks.push("all seven settings pages and tabs rendered in both host themes, every offered interface locale in Light, and trusted Home/End keys in the owning window");
+    checks.push("Property Order: key-rule and diagnostic explanations retain readable columns and bounded fields in every offered Light locale, English Dark, and all English narrow-window tabs");
+    checks.push("narrow settings: native checkbox controls retain their full toggle width, stay within the row, and do not overlap rendered name or description text");
+    check(settingsCoverage.find(item => item.id === "number-suite" && item.theme === "Light")?.nativeSelectReview.length === 4,
+      "All four observed German Number Suite native menus must be exercised");
+    checks.push("Number Suite: four German native menus open with Enter, preserve complete accessible labels/options, and return focus with unchanged values on Escape");
+  } catch (error) {
+    failures.push("settings matrix: " + String(error));
+    await screenshot("settings-matrix-failure", app.setting.activeTab?.containerEl.ownerDocument ?? document);
+  } finally {
+    await chooseTheme("Light");
+    await closeSettings();
+  }
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
   const daily = await until(() => app.vault.getMarkdownFiles().find(file => /^Daily\/\d{4}-\d{2}-\d{2}\.md$/u.test(file.path)), "daily note creation");
   check(await app.vault.adapter.exists(daily.path), "Daily note did not reach disk");
@@ -89,6 +455,67 @@ async function runInVault({ ids, outputDirectory }) {
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
+  await screenshot("chrono-calendar");
+  try {
+    check(app.commands.executeCommandById("chrono-notes:jump-to-date"), "Jump to date command unavailable");
+    const input = await until(() => document.querySelector('.modal input[aria-label="Date"]'), "jump date input");
+    input.value = "2026-10-01";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    input.closest(".modal").querySelector("button.mod-cta").click();
+    const day = await until(() => calendar.view.contentEl.querySelector('[role="gridcell"][aria-labelledby$="-2026-10-02-label"]'), "National Day calendar cell");
+    const accessibleLabel = document.getElementById(day.getAttribute("aria-labelledby"))?.textContent;
+    check(accessibleLabel?.startsWith("2026-10-02,") && accessibleLabel.includes("Mainland China"), "Incorrect accessible National Day cell: " + accessibleLabel);
+    const labels = [...day.querySelectorAll(".chrono-notes-regional-marker, .chrono-notes-holiday-footer")];
+    check(labels.length === 2 && day.textContent.includes("National Day"), "Real holiday labels are missing");
+    const ratios = () => labels.map(element => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1;
+      const context = canvas.getContext("2d");
+      const ancestors = [];
+      for (let current = element; current; current = current.parentElement) ancestors.unshift(current);
+      context.fillStyle = "white";
+      context.fillRect(0, 0, 1, 1);
+      for (const ancestor of ancestors) {
+        context.fillStyle = getComputedStyle(ancestor).backgroundColor;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const luminance = values => {
+        const [r, g, b] = [...values].slice(0, 3).map(byte => {
+          const channel = byte / 255;
+          return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4;
+        });
+        return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+      };
+      const background = luminance(context.getImageData(0, 0, 1, 1).data);
+      context.fillStyle = getComputedStyle(element).color;
+      context.fillRect(0, 0, 1, 1);
+      const foreground = luminance(context.getImageData(0, 0, 1, 1).data);
+      return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
+    });
+    for (const theme of ["Light", "Dark"]) {
+      await chooseTheme(theme);
+      await closeSettings();
+      await screenshot("chrono-holiday-" + theme.toLowerCase() + "-after");
+      const after = ratios();
+      const oldCss = document.createElement("style");
+      oldCss.textContent = chronoBaselineCss;
+      document.head.append(oldCss);
+      let before;
+      try {
+        await screenshot("chrono-holiday-" + theme.toLowerCase() + "-before-css");
+        before = ratios();
+      } finally { oldCss.remove(); }
+      contrast.push({ theme, before, after, method: "Same real-host DOM and palette; before overrides only the three CSS files from the pinned default branch" });
+      check(after.every(ratio => ratio >= 4.5), "Holiday text contrast below 4.5 in " + theme + ": " + after);
+    }
+    checks.push("Chrono actual holiday labels meet 4.5 contrast in both host themes with paired baseline-CSS screenshots");
+  } catch (error) {
+    failures.push("holiday contrast: " + String(error));
+    await screenshot("chrono-holiday-failure");
+  } finally {
+    await chooseTheme("Light");
+    await closeSettings();
+  }
   const weekSelector = 'button[aria-label^="Choose a week:"]';
   const picker = doc => doc.querySelector('.chrono-notes-week-picker[role="dialog"]');
   const traces = [];
@@ -136,7 +563,7 @@ async function runInVault({ ids, outputDirectory }) {
     weekControl.click();
     await until(() => calendar.view.contentEl.querySelector(weekSelector), "week view");
     // Wait until the change of view and its focus cleanup have been painted.
-    await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    await paint(document);
     await press(document, "pointer", () => picker(document), "week selector opens in original window");
     await press(document, "escape", () => !picker(document), "week selector closes in original window");
     checks.push("week selector opens and closes in the original main window");
@@ -150,7 +577,7 @@ async function runInVault({ ids, outputDirectory }) {
     popWindow = await Promise.race([opened, delay(5000).then(() => { throw new Error("Missing host window-open"); })]);
     check(popWindow && popWindow !== window && popWindow === content.ownerDocument.defaultView, "Mismatched pop-out document");
     popWindow.focus();
-    await new Promise(resolve => popWindow.requestAnimationFrame(() => popWindow.requestAnimationFrame(resolve)));
+    await paint(popWindow.document);
     const doc = content.ownerDocument;
     watch(doc);
     const trigger = await until(() => content.querySelector(weekSelector), "week selector in pop-out");
@@ -171,12 +598,16 @@ async function runInVault({ ids, outputDirectory }) {
   }
   check(app.plugins.plugins["chrono-notes"], "Closing the pop-out unloaded Chrono");
   app.workspace.setActiveLeaf(editing, { focus: true });
+  window.focus();
+  try {
   check(app.commands.executeCommandById("docwen-assistant:open-assistant-sidebar"), "Assistant command unavailable");
   await until(() => app.workspace.getLeavesOfType("docwen-proofread-view").some(leaf =>
     leaf.view.contentEl.isConnected && leaf.view.contentEl.querySelector("button")), "Assistant sidebar");
   checks.push("Assistant command opened its populated sidebar after closing the pop-out");
   const sidebar = app.workspace.getLeavesOfType("docwen-proofread-view")[0].view.contentEl;
-  sidebar.querySelector('[data-docwen-view-key="tab-actions"]').click();
+  check(!sidebar.querySelector('[role="tablist"]'), "Assistant still requires an internal tab switch");
+  check(!sidebar.querySelector('.docwen-assistant-file-context'), "Assistant repeats the current file header");
+  await screenshot("assistant-actions");
   const exportButton = await until(() => sidebar.querySelector('[data-docwen-view-key="export-docx"]'), "Word export button");
   exportButton.click();
   const templateName = "English General Template";
@@ -191,10 +622,35 @@ async function runInVault({ ids, outputDirectory }) {
   const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
   check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
     && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
+  await screenshot("assistant-export-review");
   summary.closest(".modal").querySelector("button.mod-cta").click();
   await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
     "Word export completion notice", 60000);
   checks.push("exported the saved note from the Assistant sidebar through the template, native folder and final review dialogs");
+  } catch (error) {
+    failures.push("Assistant export: " + String(error));
+    await screenshot("assistant-export-failure");
+    await key("Escape", 27);
+  }
+  for (const [name, probe] of [
+    ["assistant-context", app => globalThis.runAssistantContextHostProbes(app, {
+      screenshot, chooseTheme, closeSettings, resizeWindow, paint,
+    })],
+    ["number-property", globalThis.runNumberPropertyHostProbes],
+    ["graph-tables", globalThis.runGraphTableHostProbes],
+  ]) {
+    try {
+      const result = await probe(app);
+      peerResults[name] = result;
+      checks.push(...result.checks);
+      failures.push(...(result.failures ?? []));
+      limitations.push(...(result.limitations ?? []));
+    } catch (error) {
+      failures.push(name + ": " + String(error));
+      await screenshot(name + "-failure");
+      await key("Escape", 27);
+    }
+  }
   const clipNote = app.vault.getFileByPath("Clipboard.md");
   await editing.openFile(clipNote, { active: true, state: { mode: "source" } });
   app.workspace.setActiveLeaf(editing, { focus: true });
@@ -202,7 +658,7 @@ async function runInVault({ ids, outputDirectory }) {
   editing.view.editor.focus();
   window.focus();
   check(app.commands.executeCommandById("structural-tables:copy-current-table-as-html"), "Structural Tables HTML copy unavailable");
-  return { checks, failures };
+  return result;
 }
 
 async function remote(url) {
@@ -261,6 +717,26 @@ async function chooseNativeFolder(directory) {
   // Some GTK versions navigate to the typed directory before confirming it.
   await delay(600);
   if (dialog() === id) send("key", "Return");
+  // Newer GTK location entries may keep Return inside the entry. Use the
+  // visible Open button's native mnemonic, still only in this exact chooser.
+  // The subsequent application review must show the exact requested directory.
+  await delay(600);
+  if (dialog() === id) {
+    send("key", "--clearmodifiers", "alt+o");
+    await delay(600);
+    if (dialog() === id) send("key", "--clearmodifiers", "alt+o");
+  }
+  const confirmDeadline = Date.now() + 5000;
+  while (dialog() === id && Date.now() < confirmDeadline) await delay(100);
+  if (dialog() === id) {
+    const captured = spawnSync("import", ["-window", "root", path.join(evidence, "native-folder-unconfirmed.png")], { timeout: 5000 });
+    await writeFile(path.join(evidence, "native-folder-unconfirmed.json"), JSON.stringify({
+      window: id, focus: xdo("getwindowfocus", "getwindowname").stdout,
+      screenshotStatus: captured.status,
+    }, null, 2) + "\n");
+    send("key", "Escape");
+    throw new Error("Native directory chooser remained open after navigating to and confirming the requested directory");
+  }
 }
 
 async function driveDesktop(stopped, outputDirectory) {
@@ -270,11 +746,102 @@ async function driveDesktop(stopped, outputDirectory) {
       let target;
       try {
         target = await remote(page.webSocketDebuggerUrl);
+        if (await target.evaluate("globalThis.desktopProbeForeground")) {
+          await target.call("Page.bringToFront");
+          await target.evaluate("globalThis.desktopProbeForeground = null");
+        }
+        const resize = await target.evaluate("globalThis.desktopProbeResize");
+        if (resize) {
+          let result;
+          try {
+            const title = await target.evaluate("document.title");
+            const pattern = "^" + title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "$";
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", pattern], { encoding: "utf8", timeout: 3000 });
+            const ids = (found.stdout ?? "").trim().split("\n").filter(Boolean);
+            assert.equal(ids.length, 1, "Expected one visible native window for " + title);
+            const hints = spawnSync("xprop", ["-id", ids[0], "WM_NORMAL_HINTS"], { encoding: "utf8", timeout: 3000 }).stdout ?? "";
+            const minimum = hints.match(/minimum size: (\d+) by (\d+)/u);
+            const width = Math.max(resize.width, minimum ? Number(minimum[1]) : 0);
+            const height = Math.max(resize.height, minimum ? Number(minimum[2]) : 0);
+            const resized = spawnSync("xdotool", ["windowsize", "--sync", ids[0], String(width), String(height)], { encoding: "utf8", timeout: 3000 });
+            assert.equal(resized.status, 0, resized.stderr || String(resized.error));
+            result = { title, requested: resize, applied: { width, height }, minimum: minimum ? { width: Number(minimum[1]), height: Number(minimum[2]) } : null };
+          } catch (error) { result = { error: error.message }; }
+          await target.evaluate("globalThis.desktopProbeResizeResult = " + JSON.stringify(result) + "; globalThis.desktopProbeResize = null");
+        }
+        const label = await target.evaluate("globalThis.desktopProbeScreenshot");
+        if (typeof label === "string") {
+          assert.match(label, /^[a-zA-Z0-9-]+$/u);
+          await target.call("Page.bringToFront");
+          const clip = await target.evaluate("globalThis.desktopProbeScreenshotClip");
+          const shot = await target.call("Page.captureScreenshot", {
+            format: "png", captureBeyondViewport: false, ...(clip ? { clip } : {}),
+          });
+          await writeFile(path.join(evidence, label + ".png"), Buffer.from(shot.data, "base64"));
+          captures.push({ label, ...(clip ? { clip } : {}), ...(await target.evaluate(`({
+            width: innerWidth, height: innerHeight, theme: document.body.className,
+            focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.slice(0, 80)
+          })`)) });
+          await target.evaluate("globalThis.desktopProbeScreenshot = null; globalThis.desktopProbeScreenshotClip = null");
+        }
+        const nativeLabel = await target.evaluate("globalThis.desktopProbeNativeScreenshot");
+        if (typeof nativeLabel === "string") {
+          assert.match(nativeLabel, /^[a-zA-Z0-9-]+$/u);
+          const captured = spawnSync("import", ["-window", "root", path.join(evidence, nativeLabel + ".png")], { timeout: 5000 });
+          assert.equal(captured.status, 0, captured.stderr?.toString() || String(captured.error));
+          captures.push({ label: nativeLabel, surface: "native-desktop-root", ...(await target.evaluate(`({
+            width: innerWidth, height: innerHeight, theme: document.body.className,
+            focus: document.activeElement?.getAttribute('aria-labelledby')
+          })`)) });
+          await target.evaluate("globalThis.desktopProbeNativeScreenshot = null");
+        }
+        const nativeKey = await target.evaluate("globalThis.desktopProbeNativeKey");
+        if (typeof nativeKey === "string") {
+          assert.ok(["Return", "Escape"].includes(nativeKey), "Unexpected native menu key");
+          if (nativeKey === "Return") {
+            const title = await target.evaluate("document.title");
+            const pattern = "^" + title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "$";
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", pattern], { encoding: "utf8", timeout: 3000 });
+            const ids = (found.stdout ?? "").trim().split("\n").filter(Boolean);
+            assert.equal(ids.length, 1, "Expected one native menu owner window for " + title);
+            const focused = spawnSync("xdotool", ["windowfocus", "--sync", ids[0]], { timeout: 3000 });
+            assert.equal(focused.status, 0, focused.stderr?.toString() || String(focused.error));
+          }
+          const sent = spawnSync("xdotool", ["key", "--clearmodifiers", nativeKey], { timeout: 3000 });
+          assert.equal(sent.status, 0, sent.stderr?.toString() || String(sent.error));
+          await target.evaluate("globalThis.desktopProbeNativeKey = null");
+        }
+        const key = await target.evaluate("globalThis.desktopProbeKey");
+        if (key) {
+          await target.call("Page.bringToFront");
+          for (const type of ["keyDown", "keyUp"]) await target.call("Input.dispatchKeyEvent", { type, ...key });
+          await target.evaluate("globalThis.desktopProbeKey = null");
+        }
+        const pointer = await target.evaluate("globalThis.desktopProbePointer");
+        if (pointer) {
+          await target.call("Page.bringToFront");
+          const point = { x: pointer.x, y: pointer.y };
+          await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+          if (pointer.button !== "hover") {
+            for (const type of ["mousePressed", "mouseReleased"]) {
+              await target.call("Input.dispatchMouseEvent", { type, ...point, button: pointer.button ?? "left", clickCount: 1 });
+            }
+          }
+          await target.evaluate("globalThis.desktopProbePointer = null");
+        }
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
           await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");
           try { await chooseNativeFolder(outputDirectory); }
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
+          continue;
+        }
+        if (phase === "graph-table-paste") {
+          await target.call("Page.bringToFront");
+          await target.evaluate("globalThis.desktopProbeInput = 'sent graph-table-paste'");
+          for (const type of ["keyDown", "keyUp"]) await target.call("Input.dispatchKeyEvent", {
+            type, modifiers: 2, key: "v", code: "KeyV", windowsVirtualKeyCode: 86,
+          });
           continue;
         }
         if (phase !== "pointer" && phase !== "escape") continue;
@@ -319,11 +886,18 @@ try {
     if (!session) await delay(400);
   }
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
-  const args = { ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports") };
+  await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
+  await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
+  await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
+  const args = {
+    ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
+    chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
+  };
   let done = false;
   const driver = driveDesktop(() => done, args.outputDirectory).catch(error => console.error("Pop-out input driver:", error.message));
   const result = await session.evaluate("(" + runInVault.toString() + ")(" + JSON.stringify(args) + ")").finally(() => { done = true; });
   await driver;
+  await writeFile(path.join(evidence, "host-results.json"), JSON.stringify(result, null, 2) + "\n");
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
   const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
   assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");
@@ -335,6 +909,13 @@ try {
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
   ].join("\n"), output], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
+  const delivered = await readFile(output);
+  await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
+  await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
+    path: files[0].name, bytes: delivered.length,
+    sha256: createHash("sha256").update(delivered).digest("hex"),
+    checks: ["ZIP opens independently", "Word document XML contains both the original and saved-editor witness"],
+  }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,
   }).stdout ?? "";
@@ -360,8 +941,29 @@ try {
   assert.deepEqual(result.failures, []);
 } catch (error) {
   console.error(diagnostic);
+  if (session) {
+    try {
+      const partial = await session.evaluate("globalThis.desktopProbeResult");
+      if (partial) await writeFile(path.join(evidence, "host-results.json"), JSON.stringify({ ...partial, fatalError: String(error) }, null, 2) + "\n");
+      const pages = await (await fetch("http://127.0.0.1:9222/json/list")).json();
+      const windows = [];
+      for (const [index, page] of pages.filter(page => page.type === "page" && page.webSocketDebuggerUrl).entries()) {
+        const target = await remote(page.webSocketDebuggerUrl);
+        try {
+          const shot = await target.call("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+          await writeFile(path.join(evidence, `failure-window-${index}.png`), Buffer.from(shot.data, "base64"));
+          windows.push(await target.evaluate(`({ title: document.title,
+            visibleDialogs: [...document.querySelectorAll('.modal-container')].filter(el => el.getBoundingClientRect().width).map(el => el.textContent),
+            notices: [...document.querySelectorAll('.notice')].map(el => el.textContent) })`));
+        } finally { target.close(); }
+      }
+      await writeFile(path.join(evidence, "failure-windows.json"), JSON.stringify(windows, null, 2) + "\n");
+    } catch (captureError) { console.error("Partial host evidence:", captureError.message); }
+  }
+  await writeFile(path.join(evidence, "failure.txt"), String(error.stack ?? error) + "\n" + diagnostic);
   throw error;
 } finally {
+  await writeFile(path.join(evidence, "screenshots.json"), JSON.stringify(captures, null, 2) + "\n");
   session?.close();
   runtime.kill();
 }

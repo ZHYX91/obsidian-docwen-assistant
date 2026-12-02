@@ -17,11 +17,11 @@ Sous Windows, l’installation du Store est détectée via l’alias `docwen.exe
 ### Installer DocWen et le plugin
 
 1. Sous Windows, installez une version compatible de DocWen 0.23.0 ou ultérieure depuis [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), ou extrayez le paquet Windows de [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Sous Linux x64, extrayez entièrement le paquet Linux de la même page.
-2. Installez DocWen Assistant depuis Community Plugins. Pour l’installation manuelle, téléchargez `docwen-assistant-x.y.z.zip` depuis les [versions du plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) et copiez `main.js`, `manifest.json` et `styles.css` dans `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Rechargez Community Plugins et activez DocWen Assistant.
+2. Dans les paramètres d’Obsidian, ouvrez **Modules complémentaires → Parcourir**, recherchez DocWen Assistant et choisissez **Installer**. Pour l’installation manuelle, téléchargez `docwen-assistant-x.y.z.zip` depuis les [versions du plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) et copiez `main.js`, `manifest.json` et `styles.css` dans `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Après une installation manuelle, redémarrez Obsidian. Activez DocWen Assistant dans **Modules complémentaires**.
 4. La version Windows du Store peut être détectée automatiquement. Pour Windows portable ou Linux, ouvrez **Paramètres → DocWen Assistant → Général**, choisissez **Choisir l’installation manuellement**, puis le dossier extrait ou l’exécutable.
 
-**Exporter une première note vers Word.** Ouvrez une note Markdown et le panneau latéral de l’assistant. Choisissez **Actions** → **Exporter vers Word**, sélectionnez un dossier et confirmez l’export. Ouvrez le DOCX dans ce dossier. La note d’origine est conservée.
+**Exporter une première note vers Word.** Ouvrez une note Markdown et le panneau latéral de l’assistant. Choisissez **Exporter vers Word**, sélectionnez un dossier et confirmez l’export. Ouvrez le DOCX dans ce dossier. La note d’origine est conservée.
 
 ### Conserver les réglages lors des mises à jour
 
@@ -35,14 +35,16 @@ Le plugin ouvre les fichiers dans DocWen, exporte vers Word/Excel/Markdown avec 
 
 **Les commandes proposées dépendent du fichier ouvert.** Une conversion nécessite une capacité compatible du DocWen connecté. L’export enregistre une sortie distincte, tandis que la relecture ne modifie pas la note. **L’ajout ou le retrait de numéros de titres modifie le Markdown.** Le texte de l’éditeur, même non enregistré, ou le fichier enregistré est vérifié avant l’écriture. Si plusieurs éditeurs du même fichier ne peuvent être distingués, l’opération s’arrête.
 
-Cliquez sur l’icône ou lancez **Ouvrir le panneau latéral DocWen Assistant** pour ouvrir ou sélectionner le panneau. Il s’ouvre même sans fichier ouvert ou sans configuration de DocWen. Une nouvelle ouverture conserve le rapport actuel.
+Cliquez sur l’icône ou lancez **Ouvrir le panneau latéral DocWen Assistant** pour ouvrir ou sélectionner le panneau. Il s’ouvre même sans fichier ouvert ou sans configuration de DocWen.
 
-La barre latérale comporte deux onglets :
+Le panneau affiche les actions au-dessus de la relecture sur une seule page :
 
-- **Relecture** affiche la note Markdown actuelle, lance la vérification et présente le rapport avec actualisation, tri, progression et annulation. Le lancement est désactivé pour les autres types de fichiers ou pendant une vérification appartenant à cette barre.
-- **Actions** affiche le nom et le chemin du fichier, les formats d’export pris en charge par le fichier et DocWen, puis **Ouvrir DocWen** et **Ouvrir le fichier actuel dans DocWen**. Sans fichier local, les actions sur le fichier sont désactivées ; DocWen peut toujours être ouvert.
+- **Actions** propose les formats d’export pris en charge par le fichier et DocWen, ainsi que **Ouvrir DocWen** et **Ouvrir dans DocWen**. Les boutons occupent deux colonnes si la place le permet, une seule dans un panneau étroit. Sans fichier local, les actions sur le fichier sont désactivées ; DocWen peut toujours être ouvert.
+- **Relecture** suit la note Markdown actuelle. Choisissez **Vérifier** ou **Vérifier à nouveau** pour lancer la vérification ; pendant son exécution, le même emplacement permet de l’annuler. Le tri se trouve à côté. Les autres types de fichiers ne peuvent pas être relus.
 
-Changer de fichier actualise les actions disponibles. Actualiser un rapport relance la vérification de sa note d’origine. Fermer le panneau arrête la relecture qui y est en cours.
+Changer de note actualise l’affichage sans lancer de nouvelle vérification. Un résultat précédent est réutilisé uniquement si le texte actuel, y compris les modifications non enregistrées, et les réglages de relecture connus correspondent encore. Sinon, le panneau indique que la note n’a pas été vérifiée ou doit l’être à nouveau. Un résultat tardif d’une autre note ne remplace pas l’affichage actuel.
+
+Les résultats récents restent dans un cache mémoire limité pour ce coffre. Fermer puis rouvrir le panneau permet de les retrouver ; recharger le plugin ou redémarrer Obsidian les efface. Ils ne sont enregistrés ni dans les notes ni dans `data.json`. Fermer le panneau annule sa vérification en cours. Si vous modifiez les dictionnaires ou la configuration de DocWen en dehors d’Assistant, choisissez **Vérifier à nouveau** ; ces changements ne sont pas toujours détectables automatiquement.
 
 Faites un clic droit sur un fichier, puis ouvrez **DocWen** pour voir les actions disponibles : export, relecture et numérotation des titres. Dans la palette de commandes, choisissez **Vérifier la connexion à DocWen**. Vous pouvez aussi y lancer DocWen sans ouvrir de fichier.
 
@@ -87,7 +89,7 @@ Les paramètres sont répartis entre quatre onglets : Général, Exporter en Mar
 
 La langue de l’interface change uniquement les textes et la disposition d’Assistant. La langue de conversion, les modèles et l’OCR dépendent des options de la tâche et des réglages de DocWen.
 
-Si un format manque après une mise à jour de DocWen, lancez **Vérifier la connexion à DocWen** depuis la palette de commandes. Dans l’onglet **Actions** du panneau latéral, choisissez **Actualiser les formats d’export disponibles** pour recharger les formats du fichier actif.
+Si un format manque après une mise à jour de DocWen, lancez **Vérifier la connexion à DocWen** depuis la palette de commandes. Dans la zone **Actions** du panneau latéral, choisissez **Actualiser les formats d’export disponibles** pour recharger les formats du fichier actif.
 
 ## Limitations
 

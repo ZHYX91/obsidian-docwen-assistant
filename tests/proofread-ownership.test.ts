@@ -1,4 +1,4 @@
-import { FileSystemAdapter, TFile } from "obsidian";
+import { FileSystemAdapter, MarkdownView, TFile, type WorkspaceLeaf } from "obsidian";
 import { describe, expect, it, vi } from "vitest";
 import { ActionRunner } from "../src/actions/action-runner";
 import { ProofreadActions } from "../src/actions/proofread-actions";
@@ -36,7 +36,7 @@ function deferred<T>() {
 async function pendingRefresh() {
   const operations = new OperationCoordinator();
   const file = Object.assign(new TFile(), { name: "B.md", path: "Notes/B.md" });
-  const report = { issues: [], warnings: [] };
+  const report = { issues: [], warnings: [], producerVersion: "0.24.1" };
   const started = deferred<AbortSignal>();
   const validation = deferred<typeof report>();
   const reveal = deferred<void>();
@@ -44,10 +44,20 @@ async function pendingRefresh() {
     started.resolve(signal);
     return validation.promise;
   });
-  const leaves: Array<{ view: AssistantView }> = [];
+  const leaves: WorkspaceLeaf[] = [];
+  const container = { win: window, doc: document };
+  const center = { getContainer: () => container, view: Object.assign(new MarkdownView({} as never), {
+    file, getMode: () => "source", editor: { getValue: () => "" },
+  }) };
   const app = {
     vault: { getFileByPath: () => file, adapter: Object.assign(new FileSystemAdapter(), { getBasePath: () => "/vault" }) },
-    workspace: { getLeavesOfType: () => leaves, getActiveFile: () => file, revealLeaf: () => reveal.promise },
+    workspace: {
+      rootSplit: container,
+      getLeavesOfType: (type: string) => type === "markdown" ? [center] : leaves,
+      getActiveFile: () => file, revealLeaf: () => reveal.promise,
+      getMostRecentLeaf: () => center, setActiveLeaf: () => {},
+      iterateAllLeaves: (visit: (leaf: unknown) => void) => { visit(center); leaves.forEach(visit); },
+    },
   };
   const openSidebar = createAssistantSidebarOpener(app as never, operations, () => true);
   const runner = new ActionRunner(app as never, operations);
@@ -57,25 +67,28 @@ async function pendingRefresh() {
     { requireAction: async () => ({ admittedFormat: { binding: "original" } }) } as never,
     () => ({ ...DEFAULT_SETTINGS, proofreadPunct: true }), runner, openSidebar);
   let pending!: Promise<void>;
-  const makeView = () => new AssistantView({} as never, (path, target) =>
-    (pending = actions.refresh(path, target)), operations, createAssistantViewActions());
+  const makeView = (leaf = { app, getContainer: () => container } as unknown as WorkspaceLeaf) => new AssistantView(leaf, operations, {
+    ...createAssistantViewActions(), proofreadCurrentFile: (source, target) => (pending = actions.run(source, target)),
+  });
   const observer = makeView();
   const owner = makeView();
-  leaves.push({ view: observer }, { view: owner });
+  observer.leaf.view = observer;
+  owner.leaf.view = owner;
+  leaves.push(observer.leaf, owner.leaf);
   await observer.onOpen();
   await owner.onOpen();
-  observer.updateResults([], "A.md", "Notes/A.md", "b".repeat(64));
-  owner.updateResults([], file.name, file.path, "c".repeat(64));
+  observer.updateResults([], file, "b".repeat(64), "0.24.1");
+  owner.updateResults([], file, "c".repeat(64), "0.24.1");
   const updates = vi.spyOn(owner, "updateResults");
   const observerUpdates = vi.spyOn(observer, "updateResults");
-  owner.containerEl.querySelector<HTMLElement>(".docwen-proofread-btn")!.click();
+  owner.containerEl.querySelector<HTMLElement>('[data-docwen-view-key="proofread-current-file"]')!.click();
   const signal = await Promise.race([
     started.promise, pending.then(() => { throw new Error("Refresh ended before validation."); }),
   ]);
 
   async function replace(view: AssistantView) {
-    const replacement = makeView();
     const leaf = leaves.find(item => item.view === view)!;
+    const replacement = makeView(leaf);
     leaf.view = replacement;
     await replacement.onOpen();
     return vi.spyOn(replacement, "updateResults");
@@ -91,7 +104,8 @@ async function pendingRefresh() {
       expect(updates).not.toHaveBeenCalled();
       expect(completion).not.toHaveBeenCalled();
     } else {
-      expect(updates).toHaveBeenCalledWith([], file.name, file.path, "a".repeat(64));
+      expect(updates).toHaveBeenCalledWith([], file, "a".repeat(64), "0.24.1",
+        { key: "", coreVersion: null, coreVersionRevision: 0 });
       expect(completion).toHaveBeenCalledOnce();
     }
     expect(operations.getSnapshot().operations).toEqual([]);

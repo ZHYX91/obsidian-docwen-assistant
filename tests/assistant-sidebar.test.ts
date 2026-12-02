@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { FileSystemAdapter, type App, type TFile, type WorkspaceLeaf } from "obsidian";
+import { FileSystemAdapter, MarkdownView, TFile, type App, type WorkspaceLeaf } from "obsidian";
 import { AssistantView, ASSISTANT_VIEW_TYPE } from "../src/assistant-view";
 import { createAssistantSidebarOpener, AssistantSidebarClosedError } from "../src/host/assistant-sidebar";
 import { initI18n, t, getSupportedLocales } from "../src/i18n";
@@ -25,23 +25,30 @@ function createFixture() {
   const leaves: WorkspaceLeaf[] = [];
   const attached = new Set<WorkspaceLeaf>();
   const current = { file: null as TFile | null, active: true };
+  const container = { win: window, doc: document };
+  const centerView = Object.assign(new MarkdownView({} as never), { getMode: () => "source", editor: { getValue: () => "" } });
+  Object.defineProperty(centerView, "file", { get: () => current.file });
+  const center = { view: centerView, getContainer: () => container } as unknown as WorkspaceLeaf;
   const app = {
     workspace: {
+      rootSplit: container,
       getActiveFile: () => current.file,
-      getLeavesOfType: vi.fn(() => leaves),
-      iterateAllLeaves: (visit: (leaf: WorkspaceLeaf) => void) => attached.forEach(visit),
+      getLeavesOfType: vi.fn((type: string) => type === "markdown" ? current.file ? [center] : [] : leaves),
+      getMostRecentLeaf: () => current.file ? center : null,
+      iterateAllLeaves: (visit: (leaf: WorkspaceLeaf) => void) => { attached.forEach(visit); if (current.file) visit(center); },
       getRightLeaf: vi.fn(() => makeLeaf()),
       revealLeaf: vi.fn(async (_leaf: WorkspaceLeaf) => {}),
     },
-    vault: { adapter: Object.assign(new FileSystemAdapter(), { getBasePath: () => "/vault" }) },
+    vault: { adapter: Object.assign(new FileSystemAdapter(), { getBasePath: () => "/vault" }), getFileByPath: (path: string) => current.file?.path === path ? current.file : null },
   };
   function makeLeaf() {
     const leaf = {
       app,
+      getContainer: () => container,
       view: {} as AssistantView,
       isDeferred: false,
       setViewState: vi.fn(async () => {
-        leaf.view = new AssistantView(leaf as never, async () => {}, operations, actions);
+        leaf.view = new AssistantView(leaf as never, operations, actions);
         views.push(leaf.view);
         leaves.push(leaf as unknown as WorkspaceLeaf);
         await leaf.view.onOpen();
@@ -63,7 +70,7 @@ function createFixture() {
 }
 
 function file(name: string): TFile {
-  return { name, path: `Notes/${name}`, extension: name.split(".").at(-1)! } as TFile;
+  return Object.assign(new TFile(), { name, path: `Notes/${name}`, extension: name.split(".").at(-1)! });
 }
 
 function root(view: AssistantView): HTMLElement { return view.containerEl.children[1] as HTMLElement; }
@@ -72,10 +79,10 @@ function button(view: AssistantView, key: string): HTMLButtonElement {
 }
 
 describe("Assistant sidebar opening", () => {
-  it("enables first-run refresh only for eligible files, then keeps refresh bound to the report", async () => {
+  it("enables the primary action only for eligible files and has no duplicate refresh", async () => {
     const fixture = createFixture();
     const view = await fixture.open();
-    const isDisabled = () => button(view, "refresh").disabled;
+    const isDisabled = () => button(view, "proofread-current-file").disabled;
     expect(isDisabled()).toBe(true);
     fixture.current.file = file("B.md");
     view.refreshActiveFile();
@@ -83,10 +90,7 @@ describe("Assistant sidebar opening", () => {
     fixture.current.file = file("C.pdf");
     view.refreshActiveFile();
     expect(isDisabled()).toBe(true);
-    view.updateResults([], "B.md", "Notes/B.md", "b".repeat(64));
-    fixture.current.file = null;
-    view.refreshActiveFile();
-    expect(isDisabled()).toBe(false);
+    expect(button(view, "refresh")).toBeNull();
   });
 
   it("opens with no file or backend and only runs actions after an explicit button click", async () => {
@@ -100,7 +104,7 @@ describe("Assistant sidebar opening", () => {
     expect(button(view, "open-current-file").disabled).toBe(true);
     expect(button(view, "proofread-current-file").disabled).toBe(true);
     expect(root(view).textContent).toContain(t("sidebarNoFile"));
-    for (const action of Object.values(fixture.actions)) expect(action).not.toHaveBeenCalled();
+    for (const [key, action] of Object.entries(fixture.actions)) if (key !== "getExportTargets") expect(action).not.toHaveBeenCalled();
     button(view, "open-gui").click();
     expect(fixture.actions.openGui).toHaveBeenCalledOnce();
     expect(fixture.actions.openCurrentFile).not.toHaveBeenCalled();
@@ -119,7 +123,9 @@ describe("Assistant sidebar opening", () => {
     expect(fixture.open()).toBe(first);
     complete();
     const view = await first;
-    view.updateResults([], "Report.md", "Report.md", "a".repeat(64));
+    fixture.current.file = file("Report.md");
+    view.refreshActiveFile();
+    view.updateResults([], fixture.current.file, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "0.24.1");
     const report = root(view).querySelector(".docwen-proofread-status");
     root(view).scrollTop = 82;
     button(view, "sort").focus();
@@ -133,7 +139,7 @@ describe("Assistant sidebar opening", () => {
     expect(root(view).scrollTop).toBe(82);
     expect(root(view).ownerDocument.activeElement).toBe(focused);
     expect(update).not.toHaveBeenCalled();
-    for (const action of Object.values(fixture.actions)) expect(action).not.toHaveBeenCalled();
+    for (const [key, action] of Object.entries(fixture.actions)) if (key !== "getExportTargets") expect(action).not.toHaveBeenCalled();
   });
 
   it("loads the host's deferred restored leaf without replacing its view state", async () => {
@@ -199,7 +205,7 @@ describe("Assistant sidebar opening", () => {
     const old = leaf.view;
     await old.onClose();
     // The next view uses the same OperationCoordinator and the same workspace leaf.
-    const replacement = new AssistantView(leaf as never, async () => {}, f.operations, createAssistantViewActions());
+    const replacement = new AssistantView(leaf as never, f.operations, createAssistantViewActions());
     f.views.push(replacement);
     leaf.view = replacement;
     await replacement.onOpen();
@@ -231,7 +237,7 @@ describe("Assistant sidebar opening", () => {
     const leaf = fixture.makeLeaf();
     const setViewState = leaf.setViewState.getMockImplementation()!;
     const replacementOperations = new OperationCoordinator();
-    const replacement = new AssistantView(leaf as never, async () => {}, replacementOperations, createAssistantViewActions());
+    const replacement = new AssistantView(leaf as never, replacementOperations, createAssistantViewActions());
     fixtures.push({ views: [replacement], operations: replacementOperations });
     leaf.setViewState.mockImplementation(async () => {
       await setViewState();
@@ -269,32 +275,25 @@ describe("Assistant sidebar opening", () => {
 });
 
 describe("Assistant sidebar file controls", () => {
-  it("reads the host's current file while the sidebar has focus and updates without replacing the report", async () => {
+  it("binds every explicit file action to this window's current source", async () => {
     const fixture = createFixture();
-    const view = await fixture.open();
-    view.updateResults([], "Original report.md", "Original report.md", "a".repeat(64));
-    const report = root(view).querySelector(".docwen-proofread-status");
     fixture.current.file = file("First.md");
-    view.refreshActiveFile();
+    const view = await fixture.open();
     button(view, "open-current-file").focus();
-    expect(button(view, "open-current-file").disabled).toBe(false);
-    expect(button(view, "proofread-current-file").disabled).toBe(false);
     button(view, "open-current-file").click();
     button(view, "proofread-current-file").click();
-    expect(fixture.actions.openCurrentFile).toHaveBeenCalledOnce();
-    expect(fixture.actions.proofreadCurrentFile).toHaveBeenCalledWith(view);
+    expect(fixture.actions.openCurrentFile).toHaveBeenCalledWith(fixture.current.file);
+    expect(fixture.actions.proofreadCurrentFile).toHaveBeenCalledWith(fixture.current.file, view);
     fixture.current.file = file("Second.pdf");
     view.refreshActiveFile();
     expect(button(view, "open-current-file").disabled).toBe(false);
     expect(button(view, "proofread-current-file").disabled).toBe(true);
-    expect(root(view).textContent).toContain("Second.pdf");
+    expect(root(view).querySelector(".docwen-assistant-file-context")).toBeNull();
     fixture.current.file = null;
     view.refreshActiveFile();
     expect(button(view, "open-current-file").disabled).toBe(true);
     expect(button(view, "proofread-current-file").disabled).toBe(true);
     expect(root(view).textContent).toContain(t("sidebarNoFile"));
-    expect(root(view).querySelector(".docwen-proofread-status")).toBe(report);
-    expect(root(view).textContent).toContain("Original report.md");
   });
 
   it("rechecks the file on click and ignores controls from a closed view lifetime", async () => {
@@ -315,13 +314,13 @@ describe("Assistant sidebar file controls", () => {
     expect(fixture.actions.openGui).toHaveBeenCalledOnce();
   });
 
-  it("disables duplicate proofreading while preserving independent GUI access", async () => {
+  it("replaces proofreading with cancellation while preserving independent GUI access", async () => {
     const fixture = createFixture();
     fixture.current.file = file("First.md");
     const view = await fixture.open();
     const lease = fixture.operations.begin({ key: "proofread", kind: "proofread" });
-    view.ownOperation(lease, "Proofread.md");
-    expect(button(view, "proofread-current-file").disabled).toBe(true);
+    view.ownOperation(lease, fixture.current.file!);
+    expect(button(view, "proofread-current-file").textContent).toBe(t("operationCancel"));
     expect(button(view, "open-gui").disabled).toBe(false);
     expect(button(view, "open-current-file").disabled).toBe(false);
     button(view, "proofread-current-file").click();
@@ -335,9 +334,9 @@ describe("Assistant sidebar file controls", () => {
     const fixture = createFixture();
     const view = await fixture.open();
     const buttons = root(view).querySelectorAll<HTMLButtonElement>(".docwen-assistant-action");
-    expect(buttons).toHaveLength(3);
+    expect(buttons).toHaveLength(2);
     expect(Array.from(buttons, (item) => item.textContent)).toEqual([
-      t("commandProofread"), t("sidebarOpenGui"), t("commandLaunchWithFile"),
+      t("sidebarOpenGui"), t("sidebarOpenCurrent"),
     ]);
     expect(root(view).dir).toBe(locale === "ar" ? "rtl" : "ltr");
     expect(view.getViewType()).toBe(ASSISTANT_VIEW_TYPE);
@@ -346,82 +345,28 @@ describe("Assistant sidebar file controls", () => {
   });
 });
 
-describe("Assistant sidebar tabs and exports", () => {
-  it("switches accessible tabs without replacing the report or cancelling proofreading", async () => {
-    const fixture = createFixture();
-    fixture.current.file = file("Source.md");
-    const view = await fixture.open();
-    const lease = fixture.operations.begin({ key: "proofread", kind: "proofread" });
-    view.ownOperation(lease, "Proofread.md");
-    const proofread = root(view).querySelector<HTMLElement>('[role="tabpanel"]')!;
-    const report = root(view).querySelector(".docwen-proofread-status");
-    proofread.scrollTop = 90;
-    button(view, "tab-actions").click();
-    expect(button(view, "tab-actions").getAttribute("aria-selected")).toBe("true");
-    expect(button(view, "tab-proofread").tabIndex).toBe(-1);
-    expect(proofread.hidden).toBe(true);
-    expect(lease.signal.aborted).toBe(false);
-    expect(view.getState()).toEqual({ activeTab: "actions" });
-    button(view, "tab-proofread").click();
-    expect(root(view).querySelector(".docwen-proofread-status")).toBe(report);
-    expect(proofread.scrollTop).toBe(90);
-    expect(proofread.hidden).toBe(false);
-    expect(lease.signal.aborted).toBe(false);
-    lease.finish();
-  });
-
-  it.each(["en", "ar"])("supports keyboard tab navigation and unique panel associations in %s", async (locale) => {
-    initI18n(locale);
-    const fixture = createFixture();
-    const view = await fixture.open();
-    const press = (key: string) => {
-      const selected = root(view).querySelector<HTMLButtonElement>('[role="tab"][aria-selected="true"]')!;
-      selected.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true }));
-    };
-    const modified = new window.KeyboardEvent("keydown", { key: "ArrowRight", altKey: true, cancelable: true });
-    expect(button(view, "tab-proofread").dispatchEvent(modified)).toBe(true);
-    expect(view.getState().activeTab).toBe("proofread");
-    press("ArrowRight");
-    expect(root(view).ownerDocument.activeElement).toBe(button(view, "tab-actions"));
-    press("ArrowLeft");
-    expect(view.getState().activeTab).toBe("proofread");
-    press("End");
-    expect(view.getState().activeTab).toBe("actions");
-    press("Home");
-    expect(view.getState().activeTab).toBe("proofread");
-    for (const tab of root(view).querySelectorAll('[role="tab"]')) {
-      const panel = root(view).ownerDocument.getElementById(tab.getAttribute("aria-controls")!);
-      expect(panel?.getAttribute("aria-labelledby")).toBe(tab.id);
-    }
-    const second = new AssistantView({} as never, async () => {}, fixture.operations, fixture.actions);
-    await second.onOpen();
-    expect(button(second, "tab-actions").id).not.toBe(button(view, "tab-actions").id);
-    await second.onClose();
-  });
-
-  it("restores the selected tab and keeps it when results arrive or the language changes", async () => {
+describe("Assistant sidebar layout and exports", () => {
+  it("ignores saved legacy tabs and presents actions before proofreading", async () => {
     const fixture = createFixture();
     const view = await fixture.open();
     await view.setState({ activeTab: "actions" });
-    view.updateResults([], "Source.md", "Notes/Source.md", "a".repeat(64));
+    expect(view.getState()).toEqual({});
+    expect(root(view).querySelector('[role="tablist"]')).toBeNull();
+    const headings = Array.from(root(view).querySelectorAll("h3"), item => item.textContent);
+    expect(headings).toEqual([t("sidebarActionsTitle"), t("sidebarProofreadTitle")]);
     initI18n("zh-CN");
     view.refreshLocale();
-    expect(view.getState().activeTab).toBe("actions");
-    expect(button(view, "tab-actions").textContent).toBe("操作");
-    expect(root(view).querySelector<HTMLElement>('[role="tabpanel"]')!.hidden).toBe(true);
-    const lease = fixture.operations.begin({ key: "proofread", kind: "proofread" });
-    view.ownOperation(lease, "Proofread.md");
-    expect(view.getState().activeTab).toBe("proofread");
-    lease.finish();
+    expect(root(view).querySelector("h3")?.textContent).toBe(t("sidebarActionsTitle"));
   });
 
-  it("discovers only on Actions and exports the checked file through the existing action", async () => {
+  it("discovers once in the visible actions area and exports only the checked file", async () => {
     const fixture = createFixture();
     fixture.current.file = file("Source.md");
     vi.mocked(fixture.actions.getExportTargets).mockResolvedValue(["docx"]);
     const view = await fixture.open();
-    expect(fixture.actions.getExportTargets).not.toHaveBeenCalled();
-    button(view, "tab-actions").click();
+    expect(fixture.actions.getExportTargets).toHaveBeenCalledOnce();
+    view.refreshLocale();
+    view.refreshActiveFile();
     await vi.waitFor(() => expect(button(view, "export-docx")).not.toBeNull());
     expect(button(view, "export-xlsx")).toBeNull();
     button(view, "export-docx").click();
@@ -430,17 +375,16 @@ describe("Assistant sidebar tabs and exports", () => {
     fixture.current.file = file("Different.pdf");
     previous.click();
     expect(fixture.actions.exportFile).toHaveBeenCalledTimes(1);
-    expect(root(view).querySelectorAll(".docwen-assistant-filename")[1].textContent).toContain("Different.pdf");
+    expect(view.getCurrentFile()?.name).toBe("Different.pdf");
     await vi.waitFor(() => expect(fixture.actions.getExportTargets).toHaveBeenCalledTimes(2));
   });
 
-  it("ignores late discovery after a file switch, hide or close and cancels its signal", async () => {
+  it("ignores late discovery after a file switch or close and cancels its signal", async () => {
     const fixture = createFixture();
     fixture.current.file = file("First.md");
     let complete!: (targets: readonly ["docx"]) => void;
     vi.mocked(fixture.actions.getExportTargets).mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
     const view = await fixture.open();
-    button(view, "tab-actions").click();
     const firstSignal = vi.mocked(fixture.actions.getExportTargets).mock.calls[0][1];
     fixture.current.file = file("Second.pdf");
     view.refreshActiveFile();
@@ -450,11 +394,6 @@ describe("Assistant sidebar tabs and exports", () => {
     expect(button(view, "export-docx")).toBeNull();
     vi.mocked(fixture.actions.getExportTargets).mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
     button(view, "refresh-exports").click();
-    const hiddenSignal = vi.mocked(fixture.actions.getExportTargets).mock.calls.at(-1)![1];
-    button(view, "tab-proofread").click();
-    expect(hiddenSignal.aborted).toBe(true);
-    complete(["docx"]);
-    button(view, "tab-actions").click();
     const closedSignal = vi.mocked(fixture.actions.getExportTargets).mock.calls.at(-1)![1];
     await view.onClose();
     expect(closedSignal.aborted).toBe(true);
@@ -475,7 +414,6 @@ describe("Assistant sidebar tabs and exports", () => {
     }));
     discover.mockResolvedValueOnce(["xlsx"]);
     const view = await fixture.open();
-    button(view, "tab-actions").click();
     if (state === "ready") await vi.waitFor(() => expect(button(view, "export-docx")).not.toBeNull());
     if (state === "failed") await vi.waitFor(() => expect(button(view, "export-retry")).not.toBeNull());
 
@@ -500,7 +438,6 @@ describe("Assistant sidebar tabs and exports", () => {
     vi.mocked(fixture.actions.getExportTargets).mockRejectedValueOnce(error)
       .mockImplementationOnce(() => new Promise((resolve) => { complete = resolve; }));
     const view = await fixture.open();
-    button(view, "tab-actions").click();
     await vi.waitFor(() => expect(button(view, "export-retry")).not.toBeNull());
     expect(root(view).textContent).toContain(t("contextMenuCapabilityUnavailable"));
     expect(root(view).textContent).not.toContain(t("sidebarNoExports"));
@@ -528,12 +465,11 @@ describe("Assistant sidebar tabs and exports", () => {
       .mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }))
       .mockResolvedValue(["xlsx"]);
     const view = await fixture.open();
-    button(view, "tab-actions").click();
     fixture.current.file = file("Second.csv");
     reject(new Error("first file failed"));
     await vi.waitFor(() => expect(button(view, "export-xlsx")).not.toBeNull());
     expect(button(view, "export-retry")).toBeNull();
-    expect(root(view).querySelectorAll(".docwen-assistant-filename")[1].textContent).toContain("Second.csv");
+    expect(view.getCurrentFile()?.name).toBe("Second.csv");
     button(view, "export-xlsx").click();
     expect(fixture.actions.exportFile).toHaveBeenCalledWith(fixture.current.file, "xlsx");
   });

@@ -18,19 +18,21 @@ The plugin requires Windows or Linux desktop, Obsidian 1.12.7 or later, and DocW
 
 ## Core capabilities
 
-- Open or focus the general Assistant sidebar from the ribbon or independent command, even without a file or configured DocWen installation; repeated opens preserve the report.
-- Split the sidebar into equal-width Proofreading and Actions tabs with the same theme and keyboard behavior as sibling plugins; remember the selected tab and retain the report and running proofreading when switching.
-- Check current Markdown in Proofreading; export the current file, open DocWen or open the current file in DocWen from Actions. Acquire the current file from the host when clicked, and retain context-menu and Command Palette entries.
+- Open or focus the general Assistant sidebar from the ribbon or independent command, even without a file or configured DocWen installation; repeated opens preserve valid results and view state.
+- Show actions above proofreading on one page without a persistent duplicate filename or path. Buttons use two columns when space allows and wrap for narrow sidebars and long translations.
+- Export the current file, open DocWen or open the current file in DocWen. Recheck the sidebar window's current file at click time, and retain context-menu and Command Palette entries.
 - Offer Word, Excel, and Markdown export according to file inspection and Machine capabilities.
 - Add or remove heading numbering within one Markdown file.
-- Show Markdown proofreading results in a read-only sidebar.
-- Refresh the note associated with the displayed proofreading results, including in detached windows; a missing source must not silently select another note.
-- Publish proofreading results only to the initiating view while that view remains open. Closing another results view must not cancel the task; closing its owner or unloading the plugin cancels it.
+- Show Markdown proofreading results in a read-only sidebar and retain recent results in a bounded in-memory cache for the current Vault.
+- Follow the current note, restoring matching cached results or explicitly showing that a check has not run or must run again. Switching does not start proofreading; starting or rerunning proofreading targets the current note.
+- Publication must pass source-snapshot and initiating-view lifetime checks. A late result belongs only to its original note and cannot replace another note's display. Closing another view does not cancel the task; closing its owner or unloading the plugin does.
 - Check the DocWen connection and expose a failure state when the installation, protocol, health, or a capability is unavailable.
 
 ## Data and write boundaries
 
 The plugin creates an isolated snapshot only for a user-selected file, using its uniquely path-matched open Markdown editor content, including unsaved text in a background split, or the Vault file when it is closed. Multiple open editors for the same path fail closed. It does not enumerate the Vault for DocWen or upload documents. For Markdown-to-DOCX it resolves declared images and ordinary local Wiki navigation through Obsidian's host APIs. Wiki tokens require exact cache metadata. When an embed record is absent, a local reference image may use its current parsed definition, and an inline Markdown image with an explicit relative path may use the exact file at that path from the source folder. Conflicting or stale records still fail closed. Obsidian's chosen image bytes become neutral resources; ordinary Wiki links become authenticated `obsidian://` navigation bindings for the chosen note, heading, or block. It does not read linked note contents, expand transclusions, or expose absolute Vault paths to DocWen. Missing, oversized, or unsupported images fail closed; required bindings also fail closed when the selected capability does not advertise them. Export targets are explicit, proofreading does not rewrite the source, and the separate numbering action commits once through the Obsidian Editor or Vault API only while the source snapshot and target identity still match. The CLI never writes a Vault path directly.
+
+Proofreading results are not written to notes, workspace layout or `data.json`. Closing and reopening the sidebar within one plugin runtime can restore results that remain valid; reloading or unloading the plugin or restarting Obsidian clears them. The text digest must include unsaved edits and current Reading view text rather than relying only on disk modification times. Known rule or Core connection changes invalidate results. External Core dictionary or configuration revisions cannot always be detected; an explicit recheck must bypass the result cache.
 
 ## Failure semantics
 

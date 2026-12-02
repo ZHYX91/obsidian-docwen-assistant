@@ -51,6 +51,8 @@ import { RuntimeDisposer } from "./runtime/disposer";
 import { SettingsSaveCoordinator, settingsStorageScheduler, type SettingsSaveState } from "./runtime/settings-save";
 import { DocWenConnectionMonitor } from "./docwen/connection-monitor";
 import { DocWenProcessCoordinator } from "./docwen/process-coordinator";
+import { ProofreadReportCache, type ProofreadEnvironment } from "./runtime/proofread-report-cache";
+import { AssistantNoteContext } from "./host/assistant-note-context";
 
 /**
  * DocWen Assistant Plugin
@@ -71,6 +73,10 @@ export default class DocWenPlugin extends Plugin {
   private operationStatus: OperationStatus | null = null;
   private runtimeEpoch = 0;
   private connectionGeneration = 0;
+  private knownCoreVersion: string | null = null;
+  private coreVersionRevision = 0;
+  private readonly proofreadReports = new ProofreadReportCache();
+  private noteContext!: AssistantNoteContext;
   private unloaded = false;
   private settingsSaves!: SettingsSaveCoordinator<PersistedPluginSettings>;
   private settingsCompatibility: SettingsCompatibility = {
@@ -121,8 +127,12 @@ export default class DocWenPlugin extends Plugin {
    */
   public async runDoctorCheck(): Promise<void> {
     await this.actionRunner.run({ key: "doctor", kind: "doctor" }, "noticeDoctorFailed", async ({ signal }) => {
+      const generation = this.connectionGeneration;
       await this.checkGuiConnectionSilently(signal);
+      if (this.unloaded || generation !== this.connectionGeneration) return;
       const report = await this.connectionMonitor.check(signal);
+      if (this.unloaded || generation !== this.connectionGeneration) return;
+      this.refreshSidebarFiles();
       showNotice(t("noticeDoctorSuccess", { version: report.productVersion }), 8000);
     });
   }
@@ -148,6 +158,8 @@ export default class DocWenPlugin extends Plugin {
 
   public resetDocWenRuntime(): void {
     ++this.connectionGeneration;
+    this.knownCoreVersion = null;
+    ++this.coreVersionRevision;
     this.operations?.cancelAll();
     this.connectionMonitor.reset();
     this.guiConnectionMonitor?.reset();
@@ -165,6 +177,9 @@ export default class DocWenPlugin extends Plugin {
     if (machineState !== "unchecked" && machineState !== "checking") return;
     try {
       await this.connectionMonitor.check();
+      if (!this.unloaded && generation === this.connectionGeneration) {
+        this.refreshSidebarFiles();
+      }
     } catch {
       // The settings status row presents the typed failure without a popup.
     }
@@ -177,6 +192,11 @@ export default class DocWenPlugin extends Plugin {
     const epoch = ++this.runtimeEpoch;
     this.unloaded = false;
     this.runtimeDisposer = new RuntimeDisposer();
+    this.proofreadReports.clear();
+    this.runtimeDisposer.add(() => this.proofreadReports.clear());
+    this.noteContext = new AssistantNoteContext(this.app);
+    this.noteContext.observe(this.app.workspace.getMostRecentLeaf());
+    this.runtimeDisposer.add(() => this.noteContext.clear());
     try {
     this.settingsSaves = new SettingsSaveCoordinator((snapshot) => this.saveData(snapshot), settingsStorageScheduler(this.app));
     // Load settings
@@ -208,7 +228,20 @@ export default class DocWenPlugin extends Plugin {
     );
     this.connectionMonitor = new DocWenConnectionMonitor(
       () => this.connectionMode,
-      (signal) => this.docwen.doctor(signal),
+      async (signal) => {
+        // Capture at the actual health request, not at each caller awaiting a
+        // coalesced check. A late older health reply cannot undo a newer task.
+        const epoch = this.runtimeEpoch;
+        const generation = this.connectionGeneration;
+        const revision = this.coreVersionRevision;
+        const report = await this.docwen.doctor(signal);
+        if (report.allOk && !signal?.aborted && !this.unloaded
+          && epoch === this.runtimeEpoch && generation === this.connectionGeneration
+          && (revision === this.coreVersionRevision || this.knownCoreVersion === report.productVersion)) {
+          this.observeCoreVersion(report.productVersion);
+        }
+        return report;
+      },
     );
     this.runtimeDisposer.add(() => this.docwen.dispose());
     this.capabilities = new DocWenCapabilityService(this.docwen);
@@ -251,12 +284,20 @@ export default class DocWenPlugin extends Plugin {
       if (filePath) void this.capabilities.preload(filePath, "if-needed");
     };
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
+      this.noteContext.observe(this.app.workspace.getMostRecentLeaf());
       cancelModifiedPreload();
       preloadCapabilities(file);
       this.refreshSidebarFiles();
     }));
-    this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.refreshSidebarFiles()));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
+      this.noteContext.observe(leaf);
+      this.refreshSidebarFiles();
+    }));
+    this.registerEvent(this.app.workspace.on("editor-change", (_editor, info) => {
+      if (info.file) this.refreshSidebarContent(info.file);
+    }));
     this.registerEvent(this.app.vault.on("modify", (file) => {
+      if (file instanceof TFile) this.refreshSidebarContent(file);
       const modifiedFile = file instanceof TFile ? file : null;
       const filePath = modifiedFile
         ? resolveAbsoluteFilePath(this.app.vault, modifiedFile)
@@ -291,6 +332,7 @@ export default class DocWenPlugin extends Plugin {
       this.refreshSidebarFiles();
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
+      if (file instanceof TFile) this.proofreadReports.delete(file);
       this.refreshSidebarFiles();
       if (!(file instanceof TFile)) {
         this.capabilities.invalidate();
@@ -353,14 +395,17 @@ export default class DocWenPlugin extends Plugin {
       ASSISTANT_VIEW_TYPE,
       (leaf) => new AssistantView(
         leaf,
-        (vaultPath, view) => this.proofreadActions.refresh(vaultPath, view),
         sidebarOperations,
         {
           openGui: () => this.guiActions.open(),
-          openCurrentFile: () => this.openCurrentFileInDocWen(),
-          proofreadCurrentFile: (view) => this.proofreadActions.runActive(view),
+          openCurrentFile: (file) => this.openFileInDocWen(file),
+          proofreadCurrentFile: (file, view) => this.proofreadActions.run(file, view),
           ...createAssistantExportActions(this.app, this.capabilities, this.exportActions, this.actionRunner),
         },
+        this.proofreadReports,
+        () => this.proofreadEnvironment(),
+        this.noteContext,
+        (environment, producerVersion) => this.acceptProofreadVersion(environment, producerVersion),
       ),
     );
 
@@ -434,6 +479,7 @@ export default class DocWenPlugin extends Plugin {
     }
     initializePluginI18n(this.settings.language);
     this.refreshLocalizedChrome();
+    this.refreshSidebarFiles();
     await this.settingsSaves.save(createSettingsSnapshot(this.settings));
   }
 
@@ -479,6 +525,44 @@ export default class DocWenPlugin extends Plugin {
     }
   }
 
+  private refreshSidebarContent(file: TFile): void {
+    for (const leaf of this.app.workspace.getLeavesOfType(ASSISTANT_VIEW_TYPE)) {
+      if (leaf.view instanceof AssistantView && leaf.view.getCurrentFile() === file) leaf.view.refreshCurrentContent();
+    }
+  }
+
+  private proofreadEnvironment(): ProofreadEnvironment {
+    const settings = this.settings;
+    return {
+      key: JSON.stringify([
+        this.connectionGeneration, this.connectionMode, settings.docwenCliPath,
+        settings.proofreadTypo, settings.proofreadSymbol, settings.proofreadPunct, settings.proofreadSensitive,
+      ]),
+      coreVersion: this.knownCoreVersion,
+      coreVersionRevision: this.coreVersionRevision,
+    };
+  }
+
+  private observeCoreVersion(version: string): boolean {
+    if (this.knownCoreVersion === version) return false;
+    this.knownCoreVersion = version;
+    ++this.coreVersionRevision;
+    return true;
+  }
+
+  private acceptProofreadVersion(environment: ProofreadEnvironment, producerVersion: string): void {
+    if (this.unloaded || environment.key !== this.proofreadEnvironment().key) return;
+    // A later authenticated health/report observation must not be rolled back by
+    // an older task, even when the executable path and selected rules match.
+    if (environment.coreVersionRevision !== this.coreVersionRevision && this.knownCoreVersion !== producerVersion) return;
+    if (!this.observeCoreVersion(producerVersion)) return;
+    const epoch = this.runtimeEpoch;
+    const generation = this.connectionGeneration;
+    queueMicrotask(() => {
+      if (!this.unloaded && epoch === this.runtimeEpoch && generation === this.connectionGeneration) this.refreshSidebarFiles();
+    });
+  }
+
   private async showAssistantSidebar(): Promise<void> {
     try { await this.openSidebar(); }
     catch (error) {
@@ -490,6 +574,10 @@ export default class DocWenPlugin extends Plugin {
 
   async openCurrentFileInDocWen(): Promise<void> {
     const activeFile = this.app.workspace.getActiveFile();
+    await this.openFileInDocWen(activeFile);
+  }
+
+  private async openFileInDocWen(activeFile: TFile | null): Promise<void> {
     const filePath = activeFile ? resolveAbsoluteFilePath(this.app.vault, activeFile) : null;
     if (!filePath) { showNotice(t("sidebarNoFile")); return; }
     await this.guiActions.open(filePath);

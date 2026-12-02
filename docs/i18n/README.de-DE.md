@@ -17,11 +17,11 @@ Unter Windows erkennt das Plugin die Store-Installation über den Alias `docwen.
 ### DocWen und das Plugin installieren
 
 1. Installieren Sie unter Windows eine kompatible DocWen-Version ab 0.23.0 aus dem [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) oder entpacken Sie das Windows-Paket aus [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Unter Linux x64 entpacken Sie das Linux-Paket derselben Seite vollständig.
-2. Installieren Sie DocWen Assistant über Community Plugins. Manuell laden Sie `docwen-assistant-x.y.z.zip` von den [Plugin-Releases](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) und kopieren `main.js`, `manifest.json` und `styles.css` nach `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Laden Sie Community Plugins neu und aktivieren Sie DocWen Assistant.
+2. Öffnen Sie in den Obsidian-Einstellungen **Externe Erweiterungen → Durchsuchen**, suchen Sie nach DocWen Assistant und wählen Sie **Installieren**. Manuell laden Sie `docwen-assistant-x.y.z.zip` von den [Plugin-Releases](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) und kopieren `main.js`, `manifest.json` und `styles.css` nach `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Starten Sie Obsidian nach einer manuellen Installation neu. Aktivieren Sie DocWen Assistant unter **Externe Erweiterungen**.
 4. Die Windows-Store-Version kann automatisch erkannt werden. Für portable Windows-Versionen und Linux wählen Sie unter **Einstellungen → DocWen Assistant → Allgemein** **Installation manuell auswählen** und wählen Sie anschließend den entpackten Ordner oder die Programmdatei.
 
-**Eine Notiz als Word-Datei exportieren.** Öffnen Sie eine Markdown-Notiz und die Assistant-Seitenleiste. Wählen Sie **Aktionen** → **Als Word exportieren**, einen Ausgabeordner und bestätigen Sie den Export. Öffnen Sie dort die DOCX-Datei. Die Notiz bleibt erhalten.
+**Eine Notiz als Word-Datei exportieren.** Öffnen Sie eine Markdown-Notiz und die Assistant-Seitenleiste. Wählen Sie **Als Word exportieren**, einen Ausgabeordner und bestätigen Sie den Export. Öffnen Sie dort die DOCX-Datei. Die Notiz bleibt erhalten.
 
 ### Einstellungen beim Update behalten
 
@@ -35,14 +35,16 @@ Die Erweiterung öffnet Dateien in DocWen, exportiert Word/Excel/Markdown mit ei
 
 **Welche Befehle verfügbar sind, hängt von der Datei ab.** Die Konvertierung erfordert eine passende Funktion der verbundenen DocWen-Installation. Der Export speichert separate Ergebnisse; Korrekturlesen verändert die Notiz nicht. **Das Hinzufügen und Entfernen von Überschriftennummern ändert dagegen den Markdown-Text.** Vor dem Speichern werden Editorinhalt oder gespeicherte Datei auf Änderungen geprüft. Bei mehreren nicht eindeutig zuordenbaren Editoren derselben Datei wird abgebrochen.
 
-Klicken Sie auf das Symbol oder führen Sie **DocWen Assistant-Seitenleiste öffnen** aus, um die Seitenleiste zu öffnen oder zu fokussieren. Sie lässt sich auch ohne geöffnete Datei oder eingerichtetes DocWen öffnen. Erneutes Öffnen erhält den aktuellen Bericht.
+Klicken Sie auf das Symbol oder führen Sie **DocWen Assistant-Seitenleiste öffnen** aus, um die Seitenleiste zu öffnen oder zu fokussieren. Sie lässt sich auch ohne geöffnete Datei oder eingerichtetes DocWen öffnen.
 
-Die Seitenleiste hat zwei Registerkarten:
+Die Seitenleiste zeigt die Aktionen über dem Korrekturlesen auf einer Seite:
 
-- **Korrekturlesen** zeigt die aktuelle Markdown-Notiz, startet die Prüfung und zeigt den Bericht mit Aktualisierung, Sortierung, Fortschritt und Abbruch. Bei anderen Dateitypen oder während einer eigenen Prüfung ist der Start deaktiviert.
-- **Aktionen** zeigt Dateiname und Pfad, die von Datei und DocWen unterstützten Exportformate sowie **DocWen öffnen** und **Aktuelle Datei in DocWen öffnen**. Ohne lokale Datei sind Dateiaktionen deaktiviert; DocWen lässt sich weiterhin öffnen.
+- **Aktionen** bietet die von Datei und DocWen unterstützten Exportformate sowie **DocWen öffnen** und **In DocWen öffnen**. Bei ausreichendem Platz stehen die Schaltflächen in zwei Spalten, in schmalen Seitenleisten in einer. Ohne lokale Datei sind Dateiaktionen deaktiviert; DocWen lässt sich weiterhin öffnen.
+- **Korrekturlesen** folgt der aktuellen Markdown-Notiz. Wählen Sie **Prüfen** oder **Erneut prüfen**, um die Prüfung zu starten. Währenddessen lässt sie sich an derselben Stelle abbrechen. Daneben befindet sich die Sortierung. Andere Dateitypen können nicht geprüft werden.
 
-Wenn Sie die Datei wechseln, ändern sich die verfügbaren Aktionen. Beim Aktualisieren eines Berichts wird dessen ursprüngliche Notiz erneut geprüft. Das Schließen der Seitenleiste beendet die dort laufende Prüfung.
+Ein Notizwechsel aktualisiert die Anzeige, ohne eine neue Prüfung zu starten. Ein früheres Ergebnis wird nur wiederverwendet, wenn der aktuelle Text einschließlich ungespeicherter Änderungen und die bekannten Prüfeinstellungen noch übereinstimmen. Andernfalls zeigt die Seitenleiste an, dass die Notiz noch nicht oder erneut geprüft werden muss. Verspätete Ergebnisse einer anderen Notiz ersetzen nicht die aktuelle Anzeige.
+
+Die letzten Ergebnisse liegen in einem begrenzten Arbeitsspeicher-Cache für diesen Vault. Nach dem Schließen und erneuten Öffnen der Seitenleiste können sie wiederhergestellt werden; beim Neuladen des Plugins oder Neustart von Obsidian werden sie gelöscht. Sie werden weder in Notizen noch in `data.json` gespeichert. Das Schließen der Seitenleiste bricht ihre laufende Prüfung ab. Wenn Sie DocWen-Wörterbücher oder -Einstellungen außerhalb von Assistant ändern, wählen Sie **Erneut prüfen**; solche Änderungen sind nicht immer automatisch erkennbar.
 
 Klicken Sie mit der rechten Maustaste auf eine Datei. Im Untermenü **DocWen** finden Sie die verfügbaren Aktionen für Export, Korrekturlesen und Überschriftennummerierung. Wählen Sie in der Befehlspalette **DocWen-Verbindung prüfen**. Dort können Sie DocWen auch ohne Datei starten.
 
@@ -87,7 +89,7 @@ Die Einstellungen sind auf vier Registerkarten verteilt: Allgemein, In Markdown 
 
 Die Oberflächensprache ändert nur Texte und Layout von Assistant. Ausgabesprache, Vorlagen und OCR werden durch die Aufgabenoptionen und DocWen-Einstellungen gesteuert.
 
-Fehlt nach einem DocWen-Update ein Format, führen Sie in der Befehlspalette **DocWen-Verbindung prüfen** aus. Öffnen Sie in der Seitenleiste **Aktionen** und wählen Sie **Verfügbare Exportformate aktualisieren**, um die Formate für die aktuelle Datei neu zu laden.
+Fehlt nach einem DocWen-Update ein Format, führen Sie in der Befehlspalette **DocWen-Verbindung prüfen** aus. Wählen Sie im Bereich **Aktionen** der Seitenleiste **Verfügbare Exportformate aktualisieren**, um die Formate für die aktuelle Datei neu zu laden.
 
 ## Einschränkungen
 

@@ -20,8 +20,18 @@ permissions:
 
 jobs:
   seven-plugin-vault:
+    strategy:
+      fail-fast: false
+      matrix:
+        host:
+          - version: 1.12.7
+            sha256: 3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0
+          - version: 1.15.1
+            sha256: f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec
     runs-on: ubuntu-24.04
-    timeout-minutes: 18
+    timeout-minutes: 25
+    env:
+      OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -35,11 +45,12 @@ jobs:
         run: |
           set -euo pipefail
           npm install --global "$(node -p 'require("./package.json").packageManager')"
-          if ! command -v xclip >/dev/null || ! command -v xdotool >/dev/null; then sudo apt-get update && sudo apt-get install --yes xclip xdotool; fi
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends xclip xdotool x11-utils imagemagick fonts-noto-core fonts-noto-cjk
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 --output obsidian.deb \
-            https://github.com/obsidianmd/obsidian-releases/releases/download/v1.12.7/obsidian_1.12.7_amd64.deb
-          echo '3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0  obsidian.deb' | sha256sum --check --strict
+            "https://github.com/obsidianmd/obsidian-releases/releases/download/v${OBSIDIAN_TEST_VERSION}/obsidian_${OBSIDIAN_TEST_VERSION}_amd64.deb"
+          echo '${{ matrix.host.sha256 }}  obsidian.deb' | sha256sum --check --strict
           dpkg-deb -x obsidian.deb obsidian-release
           curl --fail --location --retry 3 --output core.tar.gz \
             https://github.com/ZHYX91/docwen/releases/download/0.24.1/DocWenCLI-0.24.1-linux-x64.tar.gz
@@ -50,3 +61,11 @@ jobs:
         run: python3 acceptance/desktop/prepare.py
       - name: Start the real desktop host and run the user-facing probes
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" node acceptance/desktop/host.mjs
+      - name: Retain candidate identities and rendered host evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: seven-plugin-host-${{ matrix.host.version }}-${{ github.sha }}
+          path: ${{ runner.temp }}/obsidian-desktop-check/evidence
+          if-no-files-found: warn
+          retention-days: 7

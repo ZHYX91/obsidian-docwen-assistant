@@ -39,16 +39,20 @@ export const AR_TRANSLATIONS: Translations = {
   ribbonTooltip: "فتح الشريط الجانبي لـ DocWen Assistant",
   commandOpenSidebar: "فتح الشريط الجانبي لـ DocWen Assistant",
   sidebarTitle: "DocWen Assistant",
-  sidebarProofreadTab: "التدقيق",
-  sidebarActionsTab: "الإجراءات",
-  sidebarExportTitle: "تصدير",
+  sidebarActionsTitle: "الإجراءات",
+  sidebarProofreadTitle: "التدقيق",
+  sidebarProofreadStart: "بدء التدقيق",
+  sidebarProofreadAgain: "التدقيق مجددًا",
+  sidebarProofreadNotRun: "لم تُدقّق هذه الملاحظة بعد.",
+  sidebarProofreadChecking: "جارٍ التحقق من نتائج التدقيق السابقة…",
+  sidebarProofreadEnvironmentChanged: "تغيّرت إعدادات التدقيق أو الاتصال بـ DocWen. شغّل التدقيق مجددًا.",
+  sidebarOpenCurrent: "فتح في DocWen",
   sidebarNoExports: "لا توجد تنسيقات تصدير متاحة لهذا الملف.",
   sidebarRefreshExports: "تحديث تنسيقات التصدير المتاحة",
   sidebarExportDocx: "تصدير إلى Word",
   sidebarExportXlsx: "تصدير إلى Excel",
   sidebarExportMarkdown: "تصدير إلى Markdown",
   sidebarOpenGui: "فتح DocWen",
-  sidebarCurrentFile: "الملف الحالي: {filename}",
   sidebarNoFile: "افتح ملفًا محليًا لاستخدام إجراءات الملفات.",
   noticeSidebarOpenFailed: "تعذر فتح الشريط الجانبي لـ Assistant: {error}",
   commandLaunch: "فتح DocWen",
@@ -129,15 +133,6 @@ export const AR_TRANSLATIONS: Translations = {
   settingsPathNotFile: "✗ المسار لا يشير إلى ملف",
   settingsPathNotExecutable: "✗ لا يمكن تشغيل DocWenCLI",
   settingsPathUnsupportedSelection: "✗ اختر مجلد DocWen بعد فك ضغطه أو ملف DocWen أو DocWenCLI التنفيذي",
-  settingsUsageTitle: "طريقة الاستخدام",
-  settingsUsageList: `
-    <ul>
-      <li>اضغط أيقونة المستند في الشريط الأيسر لفتح الشريط الجانبي لـ DocWen Assistant أو التركيز عليه.</li>
-      <li>استخدم التدقيق لفحص ملاحظة Markdown الحالية وقراءة التقرير. في الإجراءات، صدّر الملف الحالي أو افتح DocWen أو افتح الملف الحالي فيه.</li>
-      <li>اضغط بزر الفأرة الأيمن على ملف واختر <b>DocWen</b>، أو ابحث عن <b>DocWen</b> في لوحة الأوامر (Ctrl/Cmd + P) للوصول إلى إجراءات أخرى.</li>
-      <li>لا يُرسل مسار الملف إلا عند تشغيل إجراء يستخدم ذلك الملف.</li>
-    </ul>
-  `,
   settingsPersistence: "حفظ الإعدادات",
   settingsChangesSaved: "حُفظت التغييرات.",
   settingsChangesPending: "لم تُحفظ التغييرات بعد.",
@@ -269,10 +264,7 @@ export const AR_TRANSLATIONS: Translations = {
   proofreadSortByLine: "الترتيب بحسب السطر",
   proofreadSortByRule: "الترتيب بحسب القاعدة",
   proofreadColumnNumber: "العمود {column}",
-  proofreadReportFile: "التقرير: {file}",
-  proofreadRefreshReport: "تحديث تقرير تدقيق {file}",
-  proofreadRefresh: "تحديث",
-  proofreadSourceChanged: "تغيّرت الملاحظة أو محتويات المحرر. حدّث نتائج التدقيق قبل الانتقال إلى المشكلة.",
+  proofreadSourceChanged: "تغيّرت الملاحظة أو محتويات المحرر. شغّل التدقيق مجددًا قبل الانتقال إلى المشكلة.",
   proofreadLocationNeedsEditor: "افتح الملف في محرر Markdown للانتقال إلى موضع هذه المشكلة.",
   operationProofread: "التدقيق",
   operationExport: "التصدير",

@@ -42,16 +42,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "打开 DocWen Assistant 侧栏",
     commandOpenSidebar: "打开 DocWen Assistant 侧栏",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "校对",
-    sidebarActionsTab: "操作",
-    sidebarExportTitle: "导出",
+    sidebarActionsTitle: "操作",
+    sidebarProofreadTitle: "校对",
+    sidebarProofreadStart: "开始校对",
+    sidebarProofreadAgain: "重新校对",
+    sidebarProofreadNotRun: "此笔记尚未校对。",
+    sidebarProofreadChecking: "正在检查已有校对结果…",
+    sidebarProofreadEnvironmentChanged: "校对设置或 DocWen 连接已变化，请重新校对。",
+    sidebarOpenCurrent: "在 DocWen 中打开",
     sidebarNoExports: "当前文件没有可用的导出格式。",
     sidebarRefreshExports: "刷新可用导出格式",
     sidebarExportDocx: "导出为 Word",
     sidebarExportXlsx: "导出为 Excel",
     sidebarExportMarkdown: "导出为 Markdown",
     sidebarOpenGui: "打开 DocWen",
-    sidebarCurrentFile: "当前文件：{filename}",
     sidebarNoFile: "请先打开一个本地文件，再使用文件操作。",
     noticeSidebarOpenFailed: "无法打开助手侧栏：{error}",
     commandLaunch: "启动 DocWen",
@@ -134,15 +138,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ 错误: 路径指向的不是文件",
     settingsPathNotExecutable: "✗ DocWenCLI 没有执行权限",
     settingsPathUnsupportedSelection: "✗ 请选择解压后的 DocWen 文件夹，或 DocWen/DocWenCLI 可执行文件",
-    settingsUsageTitle: "使用方法",
-    settingsUsageList: `
-      <ul>
-        <li>点击左侧栏的文档图标，打开或聚焦 DocWen Assistant 侧栏。</li>
-        <li>在“校对”页签中校对当前 Markdown 并查看报告；在“操作”页签中导出当前文件、打开 DocWen 或在 DocWen 中打开当前文件。</li>
-        <li>在文件列表中右键文件选择 <b>DocWen</b>，或在命令面板 (Ctrl/Cmd + P) 搜索 <b>DocWen</b> 使用更多操作。</li>
-        <li>只有执行需要文件的操作时，才会传递相应文件路径。</li>
-      </ul>
-    `,
 
     settingsPersistence: "设置保存状态",
     settingsChangesSaved: "更改已保存。",
@@ -276,10 +271,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "按行号排序",
     proofreadSortByRule: "按规则排序",
     proofreadColumnNumber: "第 {column} 列",
-    proofreadReportFile: "报告：{file}",
-    proofreadRefreshReport: "刷新 {file} 的校对报告",
-    proofreadRefresh: "刷新",
-    proofreadSourceChanged: "笔记内容或编辑器已变化。请刷新校对结果后再定位问题。",
+    proofreadSourceChanged: "笔记内容或编辑器已变化。请重新校对后再定位问题。",
     proofreadLocationNeedsEditor: "请在 Markdown 编辑器中打开此文件，以定位这条校对结果。",
     operationProofread: "校对",
     operationExport: "导出",
@@ -336,16 +328,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "開啟 DocWen Assistant 側欄",
     commandOpenSidebar: "開啟 DocWen Assistant 側欄",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "校對",
-    sidebarActionsTab: "操作",
-    sidebarExportTitle: "匯出",
+    sidebarActionsTitle: "操作",
+    sidebarProofreadTitle: "校對",
+    sidebarProofreadStart: "開始校對",
+    sidebarProofreadAgain: "重新校對",
+    sidebarProofreadNotRun: "此筆記尚未校對。",
+    sidebarProofreadChecking: "正在檢查已有校對結果…",
+    sidebarProofreadEnvironmentChanged: "校對設定或 DocWen 連線已變更，請重新校對。",
+    sidebarOpenCurrent: "在 DocWen 中開啟",
     sidebarNoExports: "目前檔案沒有可用的匯出格式。",
     sidebarRefreshExports: "重新整理可用匯出格式",
     sidebarExportDocx: "匯出為 Word",
     sidebarExportXlsx: "匯出為 Excel",
     sidebarExportMarkdown: "匯出為 Markdown",
     sidebarOpenGui: "開啟 DocWen",
-    sidebarCurrentFile: "目前檔案：{filename}",
     sidebarNoFile: "請先開啟一個本機檔案，再使用檔案操作。",
     noticeSidebarOpenFailed: "無法開啟助手側欄：{error}",
     commandLaunch: "啟動 DocWen",
@@ -428,15 +424,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ 錯誤: 路徑指向的不是檔案",
     settingsPathNotExecutable: "✗ DocWenCLI 沒有執行權限",
     settingsPathUnsupportedSelection: "✗ 請選擇解壓縮後的 DocWen 資料夾，或 DocWen/DocWenCLI 執行檔",
-    settingsUsageTitle: "使用方法",
-    settingsUsageList: `
-      <ul>
-        <li>點擊左側欄的文件圖示，開啟或聚焦 DocWen Assistant 側欄。</li>
-        <li>在「校對」頁籤中校對目前的 Markdown 並查看報告；在「操作」頁籤中匯出目前檔案、開啟 DocWen 或在 DocWen 中開啟目前檔案。</li>
-        <li>在檔案清單中右鍵選擇 <b>DocWen</b>，或在命令面板 (Ctrl/Cmd + P) 搜尋 <b>DocWen</b> 使用更多操作。</li>
-        <li>只有執行需要檔案的操作時，才會傳遞相應檔案路徑。</li>
-      </ul>
-    `,
 
     settingsPersistence: "設定儲存狀態",
     settingsChangesSaved: "變更已儲存。",
@@ -570,10 +557,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "依行號排序",
     proofreadSortByRule: "依規則排序",
     proofreadColumnNumber: "第 {column} 欄",
-    proofreadReportFile: "報告：{file}",
-    proofreadRefreshReport: "重新整理 {file} 的校對報告",
-    proofreadRefresh: "重新整理",
-    proofreadSourceChanged: "筆記內容或編輯器已變更。請重新整理校對結果後再定位問題。",
+    proofreadSourceChanged: "筆記內容或編輯器已變更。請重新校對後再定位問題。",
     proofreadLocationNeedsEditor: "請在 Markdown 編輯器中開啟此檔案，以定位這項校對結果。",
     operationProofread: "校對",
     operationExport: "匯出",
@@ -630,16 +614,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "Open DocWen Assistant sidebar",
     commandOpenSidebar: "Open DocWen Assistant sidebar",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Proofreading",
-    sidebarActionsTab: "Actions",
-    sidebarExportTitle: "Export",
+    sidebarActionsTitle: "Actions",
+    sidebarProofreadTitle: "Proofreading",
+    sidebarProofreadStart: "Proofread",
+    sidebarProofreadAgain: "Proofread again",
+    sidebarProofreadNotRun: "This note has not been proofread.",
+    sidebarProofreadChecking: "Checking previous proofreading results…",
+    sidebarProofreadEnvironmentChanged: "Proofreading settings or the DocWen connection changed. Run proofreading again.",
+    sidebarOpenCurrent: "Open in DocWen",
     sidebarNoExports: "No export formats are available for this file.",
     sidebarRefreshExports: "Refresh available export formats",
     sidebarExportDocx: "Export to Word",
     sidebarExportXlsx: "Export to Excel",
     sidebarExportMarkdown: "Export to Markdown",
     sidebarOpenGui: "Open DocWen",
-    sidebarCurrentFile: "Current file: {filename}",
     sidebarNoFile: "Open a local file to use the file actions.",
     noticeSidebarOpenFailed: "Could not open the Assistant sidebar: {error}",
     commandLaunch: "Launch DocWen",
@@ -722,15 +710,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Error: Path does not point to a file",
     settingsPathNotExecutable: "✗ DocWenCLI is not executable",
     settingsPathUnsupportedSelection: "✗ Choose an extracted DocWen folder or its DocWen/DocWenCLI executable",
-    settingsUsageTitle: "Usage",
-    settingsUsageList: `
-      <ul>
-        <li>Click the document icon in the left ribbon to open or focus the DocWen Assistant sidebar.</li>
-        <li>Use Proofreading to check the current Markdown note and read its report. Use Actions to export the current file, open DocWen, or open the current file in DocWen.</li>
-        <li>Right-click a file and choose <b>DocWen</b>, or search for <b>DocWen</b> in the command palette (Ctrl/Cmd + P) for more actions.</li>
-        <li>A file path is sent only when you run an action that uses that file.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Settings save status",
     settingsChangesSaved: "Changes are saved.",
@@ -864,10 +843,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "Sort by line",
     proofreadSortByRule: "Sort by rule",
     proofreadColumnNumber: "Column {column}",
-    proofreadReportFile: "Report: {file}",
-    proofreadRefreshReport: "Refresh the proofreading report for {file}",
-    proofreadRefresh: "Refresh",
-    proofreadSourceChanged: "The note or editor has changed. Refresh proofreading before locating an issue.",
+    proofreadSourceChanged: "The note or editor has changed. Run proofreading again before locating an issue.",
     proofreadLocationNeedsEditor: "Open this file in a Markdown editor to locate this issue.",
     operationProofread: "Proofreading",
     operationExport: "Export",
@@ -927,16 +903,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "DocWen Assistant-Seitenleiste öffnen",
     commandOpenSidebar: "DocWen Assistant-Seitenleiste öffnen",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Korrekturlesen",
-    sidebarActionsTab: "Aktionen",
-    sidebarExportTitle: "Export",
+    sidebarActionsTitle: "Aktionen",
+    sidebarProofreadTitle: "Korrekturlesen",
+    sidebarProofreadStart: "Prüfen",
+    sidebarProofreadAgain: "Erneut prüfen",
+    sidebarProofreadNotRun: "Diese Notiz wurde noch nicht geprüft.",
+    sidebarProofreadChecking: "Vorheriges Prüfergebnis wird überprüft…",
+    sidebarProofreadEnvironmentChanged: "Die Prüfeinstellungen oder die DocWen-Verbindung haben sich geändert. Prüfen Sie die Notiz erneut.",
+    sidebarOpenCurrent: "In DocWen öffnen",
     sidebarNoExports: "Für diese Datei sind keine Exportformate verfügbar.",
     sidebarRefreshExports: "Verfügbare Exportformate aktualisieren",
     sidebarExportDocx: "Als Word exportieren",
     sidebarExportXlsx: "Als Excel exportieren",
     sidebarExportMarkdown: "Als Markdown exportieren",
     sidebarOpenGui: "DocWen öffnen",
-    sidebarCurrentFile: "Aktuelle Datei: {filename}",
     sidebarNoFile: "Öffnen Sie eine lokale Datei, um die Dateiaktionen zu verwenden.",
     noticeSidebarOpenFailed: "Die Assistant-Seitenleiste konnte nicht geöffnet werden: {error}",
     commandLaunch: "DocWen starten",
@@ -1019,15 +999,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Fehler: Pfad zeigt nicht auf eine Datei",
     settingsPathNotExecutable: "✗ DocWenCLI ist nicht ausführbar",
     settingsPathUnsupportedSelection: "✗ Wählen Sie den entpackten DocWen-Ordner oder die ausführbare Datei DocWen/DocWenCLI",
-    settingsUsageTitle: "Verwendung",
-    settingsUsageList: `
-      <ul>
-        <li>Klicken Sie auf das Dokumentsymbol in der linken Symbolleiste, um die DocWen Assistant-Seitenleiste zu öffnen oder zu fokussieren.</li>
-        <li>Prüfen Sie unter Korrekturlesen die aktuelle Markdown-Notiz und lesen Sie den Bericht. Unter Aktionen können Sie die aktuelle Datei exportieren, DocWen öffnen oder die aktuelle Datei in DocWen öffnen.</li>
-        <li>Klicken Sie mit der rechten Maustaste auf eine Datei und wählen Sie <b>DocWen</b>, oder suchen Sie in der Befehlspalette (Strg/Cmd + P) nach <b>DocWen</b>, um weitere Aktionen aufzurufen.</li>
-        <li>Ein Dateipfad wird nur übermittelt, wenn Sie eine Aktion für diese Datei ausführen.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Speicherstatus der Einstellungen",
     settingsChangesSaved: "Änderungen sind gespeichert.",
@@ -1161,10 +1132,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "Nach Zeile sortieren",
     proofreadSortByRule: "Nach Regel sortieren",
     proofreadColumnNumber: "Spalte {column}",
-    proofreadReportFile: "Bericht: {file}",
-    proofreadRefreshReport: "Korrekturbericht für {file} aktualisieren",
-    proofreadRefresh: "Aktualisieren",
-    proofreadSourceChanged: "Die Notiz oder der Editor hat sich geändert. Aktualisieren Sie die Prüfung, bevor Sie zu einem Problem springen.",
+    proofreadSourceChanged: "Die Notiz oder der Editor hat sich geändert. Prüfen Sie die Notiz erneut, bevor Sie zu einem Problem springen.",
     proofreadLocationNeedsEditor: "Öffnen Sie die Datei in einem Markdown-Editor, um zu dieser Fundstelle zu springen.",
     operationProofread: "Korrektur",
     operationExport: "Export",
@@ -1221,16 +1189,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "Ouvrir le panneau latéral DocWen Assistant",
     commandOpenSidebar: "Ouvrir le panneau latéral DocWen Assistant",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Relecture",
-    sidebarActionsTab: "Actions",
-    sidebarExportTitle: "Exporter",
+    sidebarActionsTitle: "Actions",
+    sidebarProofreadTitle: "Relecture",
+    sidebarProofreadStart: "Vérifier",
+    sidebarProofreadAgain: "Vérifier à nouveau",
+    sidebarProofreadNotRun: "Cette note n’a pas encore été vérifiée.",
+    sidebarProofreadChecking: "Vérification des résultats précédents…",
+    sidebarProofreadEnvironmentChanged: "Les réglages de relecture ou la connexion à DocWen ont changé. Vérifiez à nouveau la note.",
+    sidebarOpenCurrent: "Ouvrir dans DocWen",
     sidebarNoExports: "Aucun format d’export n’est disponible pour ce fichier.",
     sidebarRefreshExports: "Actualiser les formats d’export disponibles",
     sidebarExportDocx: "Exporter vers Word",
     sidebarExportXlsx: "Exporter vers Excel",
     sidebarExportMarkdown: "Exporter vers Markdown",
     sidebarOpenGui: "Ouvrir DocWen",
-    sidebarCurrentFile: "Fichier actuel : {filename}",
     sidebarNoFile: "Ouvrez un fichier local pour utiliser les actions sur les fichiers.",
     noticeSidebarOpenFailed: "Impossible d’ouvrir le panneau Assistant : {error}",
     commandLaunch: "Lancer DocWen",
@@ -1313,15 +1285,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Erreur : Le chemin ne pointe pas vers un fichier",
     settingsPathNotExecutable: "✗ DocWenCLI n’est pas exécutable",
     settingsPathUnsupportedSelection: "✗ Choisissez le dossier DocWen extrait ou son exécutable DocWen/DocWenCLI",
-    settingsUsageTitle: "Utilisation",
-    settingsUsageList: `
-      <ul>
-        <li>Cliquez sur l’icône de document dans la barre de gauche pour ouvrir ou activer le panneau latéral DocWen Assistant.</li>
-        <li>Utilisez Relecture pour vérifier la note Markdown actuelle et lire le rapport. Dans Actions, exportez le fichier actuel, ouvrez DocWen ou ouvrez le fichier actuel dans DocWen.</li>
-        <li>Faites un clic droit sur un fichier et choisissez <b>DocWen</b>, ou recherchez <b>DocWen</b> dans la palette de commandes (Ctrl/Cmd + P) pour accéder aux autres actions.</li>
-        <li>Le chemin d’un fichier n’est transmis que lorsque vous lancez une action qui utilise ce fichier.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Enregistrement des paramètres",
     settingsChangesSaved: "Les modifications sont enregistrées.",
@@ -1455,10 +1418,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "Trier par ligne",
     proofreadSortByRule: "Trier par règle",
     proofreadColumnNumber: "Colonne {column}",
-    proofreadReportFile: "Rapport : {file}",
-    proofreadRefreshReport: "Actualiser le rapport de relecture de {file}",
-    proofreadRefresh: "Actualiser",
-    proofreadSourceChanged: "La note ou l’éditeur a changé. Actualisez la relecture avant de localiser un problème.",
+    proofreadSourceChanged: "La note ou l’éditeur a changé. Vérifiez à nouveau la note avant de localiser un problème.",
     proofreadLocationNeedsEditor: "Ouvrez ce fichier dans un éditeur Markdown pour accéder au problème.",
     operationProofread: "Relecture",
     operationExport: "Export",
@@ -1515,16 +1475,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "Открыть боковую панель DocWen Assistant",
     commandOpenSidebar: "Открыть боковую панель DocWen Assistant",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Корректура",
-    sidebarActionsTab: "Действия",
-    sidebarExportTitle: "Экспорт",
+    sidebarActionsTitle: "Действия",
+    sidebarProofreadTitle: "Корректура",
+    sidebarProofreadStart: "Проверить",
+    sidebarProofreadAgain: "Проверить снова",
+    sidebarProofreadNotRun: "Эта заметка ещё не проверена.",
+    sidebarProofreadChecking: "Проверка предыдущих результатов…",
+    sidebarProofreadEnvironmentChanged: "Параметры проверки или подключение к DocWen изменились. Проверьте заметку снова.",
+    sidebarOpenCurrent: "Открыть в DocWen",
     sidebarNoExports: "Для этого файла нет доступных форматов экспорта.",
     sidebarRefreshExports: "Обновить доступные форматы экспорта",
     sidebarExportDocx: "Экспорт в Word",
     sidebarExportXlsx: "Экспорт в Excel",
     sidebarExportMarkdown: "Экспорт в Markdown",
     sidebarOpenGui: "Открыть DocWen",
-    sidebarCurrentFile: "Текущий файл: {filename}",
     sidebarNoFile: "Откройте локальный файл, чтобы использовать действия с файлами.",
     noticeSidebarOpenFailed: "Не удалось открыть панель Assistant: {error}",
     commandLaunch: "Запустить DocWen",
@@ -1607,15 +1571,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Ошибка: Путь не указывает на файл",
     settingsPathNotExecutable: "✗ DocWenCLI не является исполняемым файлом",
     settingsPathUnsupportedSelection: "✗ Выберите распакованную папку DocWen или исполняемый файл DocWen/DocWenCLI",
-    settingsUsageTitle: "Использование",
-    settingsUsageList: `
-      <ul>
-        <li>Нажмите значок документа на левой панели, чтобы открыть боковую панель DocWen Assistant или перейти к ней.</li>
-        <li>На вкладке «Корректура» проверяйте текущую заметку Markdown и читайте отчёт. На вкладке «Действия» экспортируйте текущий файл, открывайте DocWen или текущий файл в DocWen.</li>
-        <li>Нажмите правой кнопкой мыши на файл и выберите <b>DocWen</b> или найдите <b>DocWen</b> в палитре команд (Ctrl/Cmd + P), чтобы вызвать другие действия.</li>
-        <li>Путь к файлу передаётся только при выполнении действия, использующего этот файл.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Сохранение настроек",
     settingsChangesSaved: "Изменения сохранены.",
@@ -1749,10 +1704,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "По строке",
     proofreadSortByRule: "По правилу",
     proofreadColumnNumber: "Столбец {column}",
-    proofreadReportFile: "Отчёт: {file}",
-    proofreadRefreshReport: "Обновить отчёт о проверке файла {file}",
-    proofreadRefresh: "Обновить",
-    proofreadSourceChanged: "Заметка или редактор изменились. Обновите проверку перед переходом к проблеме.",
+    proofreadSourceChanged: "Заметка или редактор изменились. Проверьте заметку снова перед переходом к проблеме.",
     proofreadLocationNeedsEditor: "Откройте файл в редакторе Markdown, чтобы перейти к этому замечанию.",
     operationProofread: "Корректура",
     operationExport: "Экспорт",
@@ -1809,16 +1761,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "Abrir a barra lateral do DocWen Assistant",
     commandOpenSidebar: "Abrir a barra lateral do DocWen Assistant",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Revisão",
-    sidebarActionsTab: "Ações",
-    sidebarExportTitle: "Exportar",
+    sidebarActionsTitle: "Ações",
+    sidebarProofreadTitle: "Revisão",
+    sidebarProofreadStart: "Revisar",
+    sidebarProofreadAgain: "Revisar novamente",
+    sidebarProofreadNotRun: "Esta nota ainda não foi revisada.",
+    sidebarProofreadChecking: "Verificando os resultados anteriores…",
+    sidebarProofreadEnvironmentChanged: "As opções de revisão ou a conexão com o DocWen mudaram. Revise a nota novamente.",
+    sidebarOpenCurrent: "Abrir no DocWen",
     sidebarNoExports: "Não há formatos de exportação disponíveis para este arquivo.",
     sidebarRefreshExports: "Atualizar formatos de exportação disponíveis",
     sidebarExportDocx: "Exportar para Word",
     sidebarExportXlsx: "Exportar para Excel",
     sidebarExportMarkdown: "Exportar para Markdown",
     sidebarOpenGui: "Abrir DocWen",
-    sidebarCurrentFile: "Arquivo atual: {filename}",
     sidebarNoFile: "Abra um arquivo local para usar as ações de arquivo.",
     noticeSidebarOpenFailed: "Não foi possível abrir a barra lateral do Assistant: {error}",
     commandLaunch: "Iniciar DocWen",
@@ -1901,15 +1857,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Erro: Caminho não aponta para um arquivo",
     settingsPathNotExecutable: "✗ O DocWenCLI não é executável",
     settingsPathUnsupportedSelection: "✗ Escolha a pasta extraída do DocWen ou o executável DocWen/DocWenCLI",
-    settingsUsageTitle: "Uso",
-    settingsUsageList: `
-      <ul>
-        <li>Clique no ícone de documento na barra esquerda para abrir ou focar a barra lateral do DocWen Assistant.</li>
-        <li>Use Revisão para verificar a nota Markdown atual e ler o relatório. Em Ações, exporte o arquivo atual, abra o DocWen ou abra o arquivo atual no DocWen.</li>
-        <li>Clique com o botão direito em um arquivo e escolha <b>DocWen</b>, ou pesquise <b>DocWen</b> na paleta de comandos (Ctrl/Cmd + P) para acessar mais ações.</li>
-        <li>O caminho de um arquivo só é enviado quando você executa uma ação que usa esse arquivo.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Persistência das configurações",
     settingsChangesSaved: "As alterações foram salvas.",
@@ -2043,10 +1990,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "Ordenar por linha",
     proofreadSortByRule: "Ordenar por regra",
     proofreadColumnNumber: "Coluna {column}",
-    proofreadReportFile: "Relatório: {file}",
-    proofreadRefreshReport: "Atualizar o relatório de revisão de {file}",
-    proofreadRefresh: "Atualizar",
-    proofreadSourceChanged: "A nota ou o editor mudou. Atualize a revisão antes de localizar um problema.",
+    proofreadSourceChanged: "A nota ou o editor mudou. Revise a nota novamente antes de localizar um problema.",
     proofreadLocationNeedsEditor: "Abra este arquivo em um editor Markdown para localizar o problema.",
     operationProofread: "Revisão",
     operationExport: "Exportação",
@@ -2103,16 +2047,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "DocWen Assistant サイドバーを開く",
     commandOpenSidebar: "DocWen Assistant サイドバーを開く",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "校正",
-    sidebarActionsTab: "操作",
-    sidebarExportTitle: "エクスポート",
+    sidebarActionsTitle: "操作",
+    sidebarProofreadTitle: "校正",
+    sidebarProofreadStart: "校正する",
+    sidebarProofreadAgain: "再校正する",
+    sidebarProofreadNotRun: "このノートはまだ校正されていません。",
+    sidebarProofreadChecking: "前回の校正結果を確認中…",
+    sidebarProofreadEnvironmentChanged: "校正設定または DocWen への接続が変更されました。再度校正してください。",
+    sidebarOpenCurrent: "DocWen で開く",
     sidebarNoExports: "このファイルで利用できるエクスポート形式はありません。",
     sidebarRefreshExports: "利用可能なエクスポート形式を更新",
     sidebarExportDocx: "Word にエクスポート",
     sidebarExportXlsx: "Excel にエクスポート",
     sidebarExportMarkdown: "Markdown にエクスポート",
     sidebarOpenGui: "DocWen を開く",
-    sidebarCurrentFile: "現在のファイル: {filename}",
     sidebarNoFile: "ファイル操作を使うには、ローカルファイルを開いてください。",
     noticeSidebarOpenFailed: "Assistant サイドバーを開けませんでした: {error}",
     commandLaunch: "DocWen を起動",
@@ -2195,15 +2143,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ エラー：パスがファイルを指していません",
     settingsPathNotExecutable: "✗ DocWenCLI に実行権限がありません",
     settingsPathUnsupportedSelection: "✗ 展開した DocWen フォルダーまたは DocWen/DocWenCLI 実行ファイルを選択してください",
-    settingsUsageTitle: "使用方法",
-    settingsUsageList: `
-      <ul>
-        <li>左のリボンにある文書アイコンをクリックすると、DocWen Assistant サイドバーが開くか、既存のサイドバーにフォーカスします。</li>
-        <li>「校正」で現在の Markdown ノートを校正して結果を確認できます。「操作」では現在のファイルのエクスポート、DocWen の起動、現在のファイルを DocWen で開く操作ができます。</li>
-        <li>ファイルを右クリックして <b>DocWen</b> を選ぶか、コマンドパレット (Ctrl/Cmd + P) で <b>DocWen</b> を検索すると、その他の操作を利用できます。</li>
-        <li>ファイルのパスは、そのファイルを使う操作を実行したときにのみ送信されます。</li>
-      </ul>
-    `,
 
     settingsPersistence: "設定の保存状態",
     settingsChangesSaved: "変更は保存されています。",
@@ -2337,10 +2276,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "行番号順",
     proofreadSortByRule: "ルール順",
     proofreadColumnNumber: "{column} 列目",
-    proofreadReportFile: "レポート：{file}",
-    proofreadRefreshReport: "{file} の校正レポートを更新",
-    proofreadRefresh: "更新",
-    proofreadSourceChanged: "ノートまたはエディターが変更されました。問題の位置に移動する前に校正結果を更新してください。",
+    proofreadSourceChanged: "ノートまたはエディターが変更されました。問題の位置に移動する前に再度校正してください。",
     proofreadLocationNeedsEditor: "この指摘箇所に移動するには、ファイルを Markdown エディターで開いてください。",
     operationProofread: "校正",
     operationExport: "エクスポート",
@@ -2396,16 +2332,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "DocWen Assistant 사이드바 열기",
     commandOpenSidebar: "DocWen Assistant 사이드바 열기",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "교정",
-    sidebarActionsTab: "작업",
-    sidebarExportTitle: "내보내기",
+    sidebarActionsTitle: "작업",
+    sidebarProofreadTitle: "교정",
+    sidebarProofreadStart: "교정 시작",
+    sidebarProofreadAgain: "다시 교정",
+    sidebarProofreadNotRun: "아직 교정하지 않은 노트입니다.",
+    sidebarProofreadChecking: "이전 교정 결과 확인 중…",
+    sidebarProofreadEnvironmentChanged: "교정 설정 또는 DocWen 연결이 변경되었습니다. 다시 교정하세요.",
+    sidebarOpenCurrent: "DocWen에서 열기",
     sidebarNoExports: "이 파일에 사용할 수 있는 내보내기 형식이 없습니다.",
     sidebarRefreshExports: "사용 가능한 내보내기 형식 새로 고침",
     sidebarExportDocx: "Word로 내보내기",
     sidebarExportXlsx: "Excel로 내보내기",
     sidebarExportMarkdown: "Markdown으로 내보내기",
     sidebarOpenGui: "DocWen 열기",
-    sidebarCurrentFile: "현재 파일: {filename}",
     sidebarNoFile: "파일 작업을 사용하려면 로컬 파일을 여세요.",
     noticeSidebarOpenFailed: "Assistant 사이드바를 열 수 없습니다: {error}",
     commandLaunch: "DocWen 실행",
@@ -2488,15 +2428,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ 오류: 경로가 파일을 가리키지 않습니다",
     settingsPathNotExecutable: "✗ DocWenCLI에 실행 권한이 없습니다",
     settingsPathUnsupportedSelection: "✗ 압축을 푼 DocWen 폴더 또는 DocWen/DocWenCLI 실행 파일을 선택하세요",
-    settingsUsageTitle: "사용 방법",
-    settingsUsageList: `
-      <ul>
-        <li>왼쪽 리본의 문서 아이콘을 클릭하면 DocWen Assistant 사이드바가 열리거나 기존 사이드바로 포커스가 이동합니다.</li>
-        <li>교정 탭에서 현재 Markdown 노트를 검사하고 보고서를 확인하세요. 작업 탭에서 현재 파일을 내보내거나 DocWen을 열거나 현재 파일을 DocWen에서 열 수 있습니다.</li>
-        <li>파일을 오른쪽 클릭하여 <b>DocWen</b>을 선택하거나 명령 팔레트 (Ctrl/Cmd + P)에서 <b>DocWen</b>을 검색하면 더 많은 작업을 사용할 수 있습니다.</li>
-        <li>파일 경로는 해당 파일을 사용하는 작업을 실행할 때만 전달됩니다.</li>
-      </ul>
-    `,
 
     settingsPersistence: "설정 저장 상태",
     settingsChangesSaved: "변경 사항이 저장되었습니다.",
@@ -2630,10 +2561,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "줄 번호순",
     proofreadSortByRule: "규칙순",
     proofreadColumnNumber: "{column}열",
-    proofreadReportFile: "보고서: {file}",
-    proofreadRefreshReport: "{file}의 교정 보고서 새로고침",
-    proofreadRefresh: "새로고침",
-    proofreadSourceChanged: "노트 또는 편집기가 변경되었습니다. 문제 위치로 이동하기 전에 교정 결과를 새로 고치세요.",
+    proofreadSourceChanged: "노트 또는 편집기가 변경되었습니다. 문제 위치로 이동하기 전에 다시 교정하세요.",
     proofreadLocationNeedsEditor: "이 문제의 위치로 이동하려면 Markdown 편집기에서 파일을 여세요.",
     operationProofread: "교정",
     operationExport: "내보내기",
@@ -2689,16 +2617,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "Abrir la barra lateral de DocWen Assistant",
     commandOpenSidebar: "Abrir la barra lateral de DocWen Assistant",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Corrección",
-    sidebarActionsTab: "Acciones",
-    sidebarExportTitle: "Exportar",
+    sidebarActionsTitle: "Acciones",
+    sidebarProofreadTitle: "Corrección",
+    sidebarProofreadStart: "Revisar",
+    sidebarProofreadAgain: "Revisar de nuevo",
+    sidebarProofreadNotRun: "Esta nota aún no se ha revisado.",
+    sidebarProofreadChecking: "Comprobando los resultados anteriores…",
+    sidebarProofreadEnvironmentChanged: "Las opciones de revisión o la conexión con DocWen han cambiado. Revisa la nota de nuevo.",
+    sidebarOpenCurrent: "Abrir en DocWen",
     sidebarNoExports: "No hay formatos de exportación disponibles para este archivo.",
     sidebarRefreshExports: "Actualizar formatos de exportación disponibles",
     sidebarExportDocx: "Exportar a Word",
     sidebarExportXlsx: "Exportar a Excel",
     sidebarExportMarkdown: "Exportar a Markdown",
     sidebarOpenGui: "Abrir DocWen",
-    sidebarCurrentFile: "Archivo actual: {filename}",
     sidebarNoFile: "Abre un archivo local para usar las acciones de archivo.",
     noticeSidebarOpenFailed: "No se pudo abrir la barra lateral de Assistant: {error}",
     commandLaunch: "Iniciar DocWen",
@@ -2781,15 +2713,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Error: La ruta no apunta a un archivo",
     settingsPathNotExecutable: "✗ DocWenCLI no tiene permiso de ejecución",
     settingsPathUnsupportedSelection: "✗ Elige la carpeta de DocWen extraída o el ejecutable DocWen/DocWenCLI",
-    settingsUsageTitle: "Uso",
-    settingsUsageList: `
-      <ul>
-        <li>Haz clic en el icono de documento de la barra izquierda para abrir o enfocar la barra lateral de DocWen Assistant.</li>
-        <li>Usa Corrección para revisar la nota Markdown actual y leer el informe. En Acciones, exporta el archivo actual, abre DocWen o abre el archivo actual en DocWen.</li>
-        <li>Haz clic derecho en un archivo y elige <b>DocWen</b>, o busca <b>DocWen</b> en la paleta de comandos (Ctrl/Cmd + P) para acceder a más acciones.</li>
-        <li>La ruta de un archivo solo se envía cuando ejecutas una acción que utiliza ese archivo.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Persistencia de los ajustes",
     settingsChangesSaved: "Los cambios están guardados.",
@@ -2923,10 +2846,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "Ordenar por línea",
     proofreadSortByRule: "Ordenar por regla",
     proofreadColumnNumber: "Columna {column}",
-    proofreadReportFile: "Informe: {file}",
-    proofreadRefreshReport: "Actualizar el informe de revisión de {file}",
-    proofreadRefresh: "Actualizar",
-    proofreadSourceChanged: "La nota o el editor ha cambiado. Actualiza la revisión antes de localizar un problema.",
+    proofreadSourceChanged: "La nota o el editor ha cambiado. Revisa la nota de nuevo antes de localizar un problema.",
     proofreadLocationNeedsEditor: "Abre el archivo en un editor de Markdown para ir a este problema.",
     operationProofread: "Corrección",
     operationExport: "Exportación",
@@ -2982,16 +2902,20 @@ export const translations: Record<string, Translations> = {
     ribbonTooltip: "Mở thanh bên DocWen Assistant",
     commandOpenSidebar: "Mở thanh bên DocWen Assistant",
     sidebarTitle: "DocWen Assistant",
-    sidebarProofreadTab: "Hiệu đính",
-    sidebarActionsTab: "Thao tác",
-    sidebarExportTitle: "Xuất",
+    sidebarActionsTitle: "Thao tác",
+    sidebarProofreadTitle: "Hiệu đính",
+    sidebarProofreadStart: "Hiệu đính",
+    sidebarProofreadAgain: "Hiệu đính lại",
+    sidebarProofreadNotRun: "Ghi chú này chưa được hiệu đính.",
+    sidebarProofreadChecking: "Đang kiểm tra kết quả hiệu đính trước đó…",
+    sidebarProofreadEnvironmentChanged: "Thiết lập hiệu đính hoặc kết nối DocWen đã thay đổi. Hãy hiệu đính lại.",
+    sidebarOpenCurrent: "Mở bằng DocWen",
     sidebarNoExports: "Không có định dạng xuất khả dụng cho tệp này.",
     sidebarRefreshExports: "Làm mới các định dạng xuất khả dụng",
     sidebarExportDocx: "Xuất sang Word",
     sidebarExportXlsx: "Xuất sang Excel",
     sidebarExportMarkdown: "Xuất sang Markdown",
     sidebarOpenGui: "Mở DocWen",
-    sidebarCurrentFile: "Tệp hiện tại: {filename}",
     sidebarNoFile: "Hãy mở một tệp cục bộ để sử dụng các thao tác với tệp.",
     noticeSidebarOpenFailed: "Không thể mở thanh bên Assistant: {error}",
     commandLaunch: "Khởi chạy DocWen",
@@ -3074,15 +2998,6 @@ export const translations: Record<string, Translations> = {
     settingsPathNotFile: "✗ Lỗi: Đường dẫn không trỏ tới tệp",
     settingsPathNotExecutable: "✗ DocWenCLI không có quyền thực thi",
     settingsPathUnsupportedSelection: "✗ Chọn thư mục DocWen đã giải nén hoặc tệp thực thi DocWen/DocWenCLI",
-    settingsUsageTitle: "Cách dùng",
-    settingsUsageList: `
-      <ul>
-        <li>Nhấp vào biểu tượng tài liệu trên dải công cụ bên trái để mở hoặc đưa tiêu điểm đến thanh bên DocWen Assistant.</li>
-        <li>Dùng Hiệu đính để kiểm tra ghi chú Markdown hiện tại và đọc báo cáo. Trong Thao tác, xuất tệp hiện tại, mở DocWen hoặc mở tệp hiện tại trong DocWen.</li>
-        <li>Nhấp chuột phải vào tệp và chọn <b>DocWen</b>, hoặc tìm <b>DocWen</b> trong bảng lệnh (Ctrl/Cmd + P) để dùng thêm các thao tác.</li>
-        <li>Đường dẫn tệp chỉ được gửi khi bạn chạy một thao tác sử dụng tệp đó.</li>
-      </ul>
-    `,
 
     settingsPersistence: "Trạng thái lưu cài đặt",
     settingsChangesSaved: "Các thay đổi đã được lưu.",
@@ -3216,10 +3131,7 @@ export const translations: Record<string, Translations> = {
     proofreadSortByLine: "Sắp xếp theo dòng",
     proofreadSortByRule: "Sắp xếp theo quy tắc",
     proofreadColumnNumber: "Cột {column}",
-    proofreadReportFile: "Báo cáo: {file}",
-    proofreadRefreshReport: "Cập nhật báo cáo hiệu đính của {file}",
-    proofreadRefresh: "Làm mới",
-    proofreadSourceChanged: "Ghi chú hoặc trình soạn thảo đã thay đổi. Hãy làm mới kết quả hiệu đính trước khi tìm vị trí lỗi.",
+    proofreadSourceChanged: "Ghi chú hoặc trình soạn thảo đã thay đổi. Hãy hiệu đính lại trước khi tìm vị trí lỗi.",
     proofreadLocationNeedsEditor: "Hãy mở tệp trong trình chỉnh sửa Markdown để chuyển đến vị trí của vấn đề này.",
     operationProofread: "Hiệu đính",
     operationExport: "Xuất",
