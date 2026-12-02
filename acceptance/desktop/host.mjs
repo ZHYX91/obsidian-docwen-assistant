@@ -159,6 +159,52 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
             return measurement;
           });
         };
+        const readableToggleRows = () => {
+          const observations = [];
+          for (const row of tab.containerEl.querySelectorAll(".setting-item")) {
+            const control = row.querySelector(":scope > .setting-item-control");
+            const toggle = control?.querySelector(".checkbox-container");
+            if (!toggle || toggle.getBoundingClientRect().width === 0) continue;
+            const bounds = row.getBoundingClientRect();
+            const controls = control.getBoundingClientRect();
+            const checkbox = toggle.getBoundingClientRect();
+            const observation = { label: row.querySelector(".setting-item-name")?.textContent.trim() ?? "",
+              rowWidth: bounds.width, controlWidth: controls.width, toggleWidth: checkbox.width,
+              textFragments: 0, minimumTextGap: null };
+            check(controls.width + 1 >= checkbox.width,
+              id + " settings control collapsed around its toggle: " + JSON.stringify(observation));
+            check(checkbox.left >= bounds.left - 1 && checkbox.right <= bounds.right + 1,
+              id + " settings toggle escaped its row: " + JSON.stringify(observation));
+            for (const text of row.querySelectorAll(":scope > .setting-item-info .setting-item-name, :scope > .setting-item-info .setting-item-description")) {
+              const walker = doc.createTreeWalker(text, doc.defaultView.NodeFilter.SHOW_TEXT);
+              let node;
+              while ((node = walker.nextNode())) {
+                if (!node.textContent.trim()) continue;
+                const range = doc.createRange();
+                range.selectNodeContents(node);
+                for (const fragment of range.getClientRects()) {
+                  if (fragment.width === 0 || fragment.height === 0) continue;
+                  observation.textFragments++;
+                  const verticalOverlap = Math.min(fragment.bottom, checkbox.bottom) - Math.max(fragment.top, checkbox.top);
+                  if (verticalOverlap <= 0.5) continue;
+                  const textGap = Math.max(fragment.left - checkbox.right, checkbox.left - fragment.right);
+                  observation.minimumTextGap = observation.minimumTextGap === null ? textGap
+                    : Math.min(observation.minimumTextGap, textGap);
+                  check(textGap >= -0.5,
+                    id + " settings toggle overlaps rendered text: " + JSON.stringify(observation));
+                }
+              }
+            }
+            observations.push(observation);
+          }
+          if (id === "folder-nodes") {
+            for (const label of ["Apply hidden markers", "Enable homepage"]) {
+              check(observations.some(observation => observation.label === label && observation.textFragments > 0),
+                "Folder Nodes narrow toggle regression row was not exercised: " + label);
+            }
+          }
+          return observations;
+        };
         const captureTab = async label => {
           let scrollport = tab.containerEl;
           while (scrollport && !(scrollport.scrollHeight > scrollport.clientHeight + 1
@@ -167,7 +213,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           }
           if (!scrollport) {
             await screenshot(label, doc);
-            return { label, pages: 1, propertyColumns: readablePropertyColumns() };
+            return { label, pages: 1, propertyColumns: readablePropertyColumns(),
+              toggleRows: label.includes("-narrow-") ? readableToggleRows() : [] };
           }
           const saved = scrollport.scrollTop;
           let page = 0;
@@ -182,7 +229,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
               await screenshot(label + "-scroll-" + (++page), doc);
             }
           } finally { scrollport.scrollTop = saved; }
-          return { label, pages: page + 1, propertyColumns: readablePropertyColumns() };
+          return { label, pages: page + 1, propertyColumns: readablePropertyColumns(),
+            toggleRows: label.includes("-narrow-") ? readableToggleRows() : [] };
         };
         const renderedPages = [];
         const nativeSelectReview = [];
@@ -371,6 +419,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     await reviewSettings();
     checks.push("all seven settings pages and tabs rendered in both host themes, every offered interface locale in Light, and trusted Home/End keys in the owning window");
     checks.push("Property Order: key-rule and diagnostic explanations retain readable columns and bounded fields in every offered Light locale, English Dark, and all English narrow-window tabs");
+    checks.push("narrow settings: native checkbox controls retain their full toggle width, stay within the row, and do not overlap rendered name or description text");
     check(settingsCoverage.find(item => item.id === "number-suite" && item.theme === "Light")?.nativeSelectReview.length === 4,
       "All four observed German Number Suite native menus must be exercised");
     checks.push("Number Suite: four German native menus open with Enter, preserve complete accessible labels/options, and return focus with unchanged values on Escape");
