@@ -17,8 +17,8 @@ DocWen Assistant связывает Obsidian с локальной устано�
 ### Установка DocWen и плагина
 
 1. В Windows установите совместимую версию DocWen 0.23.0 или новее из [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) либо распакуйте пакет Windows из [DocWen Releases](https://github.com/ZHYX91/docwen/releases). В Linux x64 полностью распакуйте пакет Linux с той же страницы.
-2. Установите DocWen Assistant через Community Plugins. Для ручной установки скачайте `docwen-assistant-x.y.z.zip` со [страницы выпусков плагина](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) и скопируйте `main.js`, `manifest.json` и `styles.css` в `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Перезагрузите Community Plugins и включите DocWen Assistant.
+2. В настройках Obsidian откройте **Сторонние плагины → Обзор**, найдите DocWen Assistant и выберите **Установить**. Для ручной установки скачайте `docwen-assistant-x.y.z.zip` со [страницы выпусков плагина](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) и скопируйте `main.js`, `manifest.json` и `styles.css` в `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. После ручной установки перезапустите Obsidian. Включите DocWen Assistant в разделе **Сторонние плагины**.
 4. Версия Windows из Store определяется автоматически. Для переносимой версии Windows или Linux откройте **Настройки → DocWen Assistant → Общие**, выберите **Выбрать установку вручную**, затем укажите распакованную папку или исполняемый файл.
 
 **Экспорт первой заметки в Word.** Откройте заметку Markdown и боковую панель помощника. Выберите **Экспорт в Word**, укажите папку и подтвердите экспорт. Откройте в ней файл DOCX. Исходная заметка сохранится.

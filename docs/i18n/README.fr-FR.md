@@ -17,8 +17,8 @@ Sous Windows, l’installation du Store est détectée via l’alias `docwen.exe
 ### Installer DocWen et le plugin
 
 1. Sous Windows, installez une version compatible de DocWen 0.23.0 ou ultérieure depuis [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97), ou extrayez le paquet Windows de [DocWen Releases](https://github.com/ZHYX91/docwen/releases). Sous Linux x64, extrayez entièrement le paquet Linux de la même page.
-2. Installez DocWen Assistant depuis Community Plugins. Pour l’installation manuelle, téléchargez `docwen-assistant-x.y.z.zip` depuis les [versions du plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) et copiez `main.js`, `manifest.json` et `styles.css` dans `<Vault>/.obsidian/plugins/docwen-assistant/`.
-3. Rechargez Community Plugins et activez DocWen Assistant.
+2. Dans les paramètres d’Obsidian, ouvrez **Modules complémentaires → Parcourir**, recherchez DocWen Assistant et choisissez **Installer**. Pour l’installation manuelle, téléchargez `docwen-assistant-x.y.z.zip` depuis les [versions du plugin](https://github.com/ZHYX91/obsidian-docwen-assistant/releases) et copiez `main.js`, `manifest.json` et `styles.css` dans `<Vault>/.obsidian/plugins/docwen-assistant/`.
+3. Après une installation manuelle, redémarrez Obsidian. Activez DocWen Assistant dans **Modules complémentaires**.
 4. La version Windows du Store peut être détectée automatiquement. Pour Windows portable ou Linux, ouvrez **Paramètres → DocWen Assistant → Général**, choisissez **Choisir l’installation manuellement**, puis le dossier extrait ou l’exécutable.
 
 **Exporter une première note vers Word.** Ouvrez une note Markdown et le panneau latéral de l’assistant. Choisissez **Exporter vers Word**, sélectionnez un dossier et confirmez l’export. Ouvrez le DOCX dans ce dossier. La note d’origine est conservée.
