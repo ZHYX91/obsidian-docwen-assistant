@@ -17,8 +17,8 @@ Windows 商店版可透過 `docwen.exe` 別名自動偵測。手動連線時，�
 ### 安裝 DocWen 與外掛
 
 1. Windows 可從 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安裝相容的 DocWen 0.23.0 或更新版本，或從 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 下載並完整解壓縮 Windows 可攜版。Linux x64 請從同一頁面下載並解壓縮 Linux 套件。
-2. 從 Community Plugins 安裝 DocWen Assistant。手動安裝時，從[外掛發行頁](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)下載 `docwen-assistant-x.y.z.zip`，將 `main.js`、`manifest.json`、`styles.css` 複製到 `<Vault>/.obsidian/plugins/docwen-assistant/`。
-3. 重新載入 Community Plugins 並啟用 DocWen Assistant。
+2. 在 Obsidian 設定中開啟**第三方外掛程式 → 瀏覽**，搜尋 DocWen Assistant 並按下**安裝**。手動安裝時，從[外掛發行頁](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)下載 `docwen-assistant-x.y.z.zip`，將 `main.js`、`manifest.json`、`styles.css` 複製到 `<Vault>/.obsidian/plugins/docwen-assistant/`。
+3. 手動安裝後重新啟動 Obsidian，然後在**第三方外掛程式**中啟用 DocWen Assistant。
 4. Windows 商店版可自動偵測。Windows 可攜版與 Linux 使用者請開啟 **設定 → DocWen Assistant → 一般**，選擇**手動選擇安裝位置**，再選取解壓縮後的資料夾或執行檔。
 
 **試著匯出一份 Word 文件** 開啟一篇 Markdown 筆記，再開啟助手側欄。按下**匯出為 Word**，選好儲存資料夾，確認匯出。到該資料夾開啟 DOCX 即可，原筆記會保留。
