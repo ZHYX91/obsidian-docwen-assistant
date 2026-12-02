@@ -7,7 +7,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
 import { runAssistantContextHostProbes } from "./assistant-context.mjs";
+import { shouldCaptureSettingsPage, visitSettingsPages } from "./settings-evidence.mjs";
 
+const settingsScreenshotMode = process.env.OBSIDIAN_SETTINGS_SCREENSHOTS ?? "representative";
+assert.ok(["representative", "full"].includes(settingsScreenshotMode), "Unknown settings screenshot mode");
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
 const evidence = path.join(work, "evidence");
 await mkdir(evidence, { recursive: true });
@@ -25,7 +28,8 @@ for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk =
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
 });
 
-async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
+async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode },
+  visitSettingsPages, shouldCaptureSettingsPage) {
   const app = globalThis.app;
   const delay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
   const check = (value, message) => { if (!value) throw new Error(message); };
@@ -45,7 +49,9 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   const limitations = [];
   const peerResults = {};
   const contrast = [];
-  const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast };
+  const timingsMs = { settingsMatrix: 0, settingsScreenshots: 0 };
+  const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast,
+    settingsScreenshotMode, timingsMs };
   window.desktopProbeResult = result;
   const paint = async (doc = document) => {
     const win = doc.defaultView;
@@ -69,6 +75,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     await paint(doc);
     win.desktopProbeScreenshot = label;
     await until(() => win.desktopProbeScreenshot === null, "screenshot " + label, 15000);
+  };
+  const settingsFailureScreenshot = async (label, doc) => {
+    try { await screenshot(label, doc); }
+    catch (error) { limitations.push(label + " could not be captured: " + String(error)); }
   };
   const key = async (name, code, doc = document) => {
     const win = doc.defaultView;
@@ -209,32 +219,26 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           }
           return observations;
         };
-        const captureTab = async label => {
-          let scrollport = tab.containerEl;
-          while (scrollport && !(scrollport.scrollHeight > scrollport.clientHeight + 1
-            && /auto|scroll|overlay/u.test(doc.defaultView.getComputedStyle(scrollport).overflowY))) {
-            scrollport = scrollport.parentElement;
-          }
-          if (!scrollport) {
-            await screenshot(label, doc);
-            return { label, pages: 1, propertyColumns: readablePropertyColumns(),
-              toggleRows: label.includes("-narrow-") ? readableToggleRows() : [] };
-          }
-          const saved = scrollport.scrollTop;
-          let page = 0;
-          try {
-            scrollport.scrollTop = 0;
-            await screenshot(label, doc);
-            while (scrollport.scrollTop + scrollport.clientHeight < scrollport.scrollHeight - 1) {
-              const previous = scrollport.scrollTop;
-              scrollport.scrollTop = Math.min(scrollport.scrollHeight - scrollport.clientHeight,
-                previous + Math.max(200, Math.floor(scrollport.clientHeight * 0.85)));
-              check(scrollport.scrollTop > previous, id + " settings scroll did not advance");
-              await screenshot(label + "-scroll-" + (++page), doc);
+        const inspectTab = async (label, specimen = {}) => {
+          const screenshots = [];
+          const pages = await visitSettingsPages(tab.containerEl, label, async page => {
+            if (!shouldCaptureSettingsPage(settingsScreenshotMode, specimen, page)) {
+              await paint(doc);
+              return;
             }
-          } finally { scrollport.scrollTop = saved; }
-          return { label, pages: page + 1, propertyColumns: readablePropertyColumns(),
-            toggleRows: label.includes("-narrow-") ? readableToggleRows() : [] };
+            const pageLabel = page === 0 ? label : label + "-scroll-" + page;
+            const started = performance.now();
+            await screenshot(pageLabel, doc);
+            timingsMs.settingsScreenshots += performance.now() - started;
+            screenshots.push(pageLabel);
+          });
+          const propertyColumns = readablePropertyColumns();
+          const previousFailures = toggleGeometryFailures.length;
+          const toggleRows = specimen.narrow ? readableToggleRows() : [];
+          if (toggleGeometryFailures.length > previousFailures) {
+            await settingsFailureScreenshot(label + "-geometry-failure", doc);
+          }
+          return { label, pages, propertyColumns, toggleRows, screenshots };
         };
         const renderedPages = [];
         const nativeSelectReview = [];
@@ -303,7 +307,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
         for (let index = 0; index < Math.max(1, labels.length); index++) {
           tabs()[index]?.click();
           if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " selected tab " + index);
-          renderedPages.push(await captureTab(`${id}-${theme.toLowerCase()}-tab-${index}`));
+          renderedPages.push(await inspectTab(`${id}-${theme.toLowerCase()}-tab-${index}`));
         }
         tabs()[0]?.click();
         if (theme === "Light" && labels.length > 1) {
@@ -320,12 +324,12 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
             const resized = await resizeWindow(doc, 640, 700);
             if (resized.error) limitations.push(id + " native narrow-window probe: " + resized.error);
             else {
-              renderedPages.push(await captureTab(`${id}-light-narrow-tab-0`));
+              renderedPages.push(await inspectTab(`${id}-light-narrow-tab-0`, { narrow: true }));
               if (id === "property-order") {
                 for (let index = 1; index < labels.length; index++) {
                   tabs()[index].click();
                   await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " narrow tab " + index);
-                  renderedPages.push(await captureTab(`${id}-light-narrow-tab-${index}`));
+                  renderedPages.push(await inspectTab(`${id}-light-narrow-tab-${index}`, { narrow: true }));
                 }
                 tabs()[0].click();
               }
@@ -357,7 +361,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
               for (let index = 0; index < Math.max(1, labels.length); index++) {
                 tabs()[index]?.click();
                 if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " translated tab " + index);
-                renderedPages.push(await captureTab(`${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`));
+                const label = `${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`;
+                renderedPages.push(await inspectTab(label, { locale: option.value, tab: index }));
               }
               if (id === "number-suite" && option.value === "de") await reviewNumberNativeSelects();
               tabs()[0]?.click();
@@ -374,7 +379,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
         }
         settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document, renderedPages, narrowViewport, nativeSelectReview });
         } catch (error) {
-          await screenshot(`${id}-${theme.toLowerCase()}-settings-failure`, doc);
+          await settingsFailureScreenshot(`${id}-${theme.toLowerCase()}-settings-failure`, doc);
           throw error;
         } finally {
           // A failed probe must not leave a translated tab selected for the
@@ -421,6 +426,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   }
   const remaining = visibleModal();
   if (remaining) throw new Error("Unexpected remaining startup dialog: " + describeModal(remaining));
+  const settingsStarted = performance.now();
   try {
     await reviewSettings();
     checks.push("all seven settings pages and tabs rendered in both host themes, every offered interface locale in Light, and trusted Home/End keys in the owning window");
@@ -431,8 +437,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     checks.push("Number Suite: four German native menus open with Enter, preserve complete accessible labels/options, and return focus with unchanged values on Escape");
   } catch (error) {
     failures.push("settings matrix: " + String(error));
-    await screenshot("settings-matrix-failure", app.setting.activeTab?.containerEl.ownerDocument ?? document);
+    await settingsFailureScreenshot("settings-matrix-failure", app.setting.activeTab?.containerEl.ownerDocument ?? document);
   } finally {
+    timingsMs.settingsMatrix = Math.round(performance.now() - settingsStarted);
+    timingsMs.settingsScreenshots = Math.round(timingsMs.settingsScreenshots);
     await chooseTheme("Light");
     await closeSettings();
   }
@@ -892,10 +900,12 @@ try {
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
+    settingsScreenshotMode,
   };
   let done = false;
   const driver = driveDesktop(() => done, args.outputDirectory).catch(error => console.error("Pop-out input driver:", error.message));
-  const result = await session.evaluate("(" + runInVault.toString() + ")(" + JSON.stringify(args) + ")").finally(() => { done = true; });
+  const probe = `(${runInVault.toString()})(${JSON.stringify(args)}, ${visitSettingsPages.toString()}, ${shouldCaptureSettingsPage.toString()})`;
+  const result = await session.evaluate(probe).finally(() => { done = true; });
   await driver;
   await writeFile(path.join(evidence, "host-results.json"), JSON.stringify(result, null, 2) + "\n");
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));

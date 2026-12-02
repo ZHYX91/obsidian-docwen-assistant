@@ -2,6 +2,14 @@ name: Obsidian desktop integration
 
 on:
   workflow_dispatch:
+    inputs:
+      settings_screenshots:
+        description: Settings screenshot coverage
+        type: choice
+        default: representative
+        options:
+          - representative
+          - full
   pull_request:
     paths:
       - .github/workflows/desktop-host-acceptance.yml
@@ -32,6 +40,7 @@ jobs:
     timeout-minutes: 25
     env:
       OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
+      OBSIDIAN_SETTINGS_SCREENSHOTS: ${{ inputs.settings_screenshots || 'representative' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -40,6 +49,8 @@ jobs:
         with:
           node-version-file: .node-version
           cache: npm
+      - name: Check settings evidence policy and traversal
+        run: node --test acceptance/desktop/settings-evidence.test.mjs
       - name: Install pinned consumer tools and desktop executables
         shell: bash
         run: |
