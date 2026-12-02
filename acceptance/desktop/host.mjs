@@ -68,10 +68,6 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   };
   const screenshot = async (label, doc = document) => {
     const win = doc.defaultView;
-    if (label.includes("-tab-")) {
-      await until(() => ![...doc.querySelectorAll(".notice")].some(notice =>
-        notice.getBoundingClientRect().width > 0), "settings feedback to leave the screenshot", 10000);
-    }
     await paint(doc);
     win.desktopProbeScreenshot = label;
     await until(() => win.desktopProbeScreenshot === null, "screenshot " + label, 15000);
@@ -228,6 +224,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
             }
             const pageLabel = page === 0 ? label : label + "-scroll-" + page;
             const started = performance.now();
+            await until(() => ![...doc.querySelectorAll(".notice")].some(notice =>
+              notice.getBoundingClientRect().width > 0), "settings feedback to leave the screenshot", 10000);
             await screenshot(pageLabel, doc);
             timingsMs.settingsScreenshots += performance.now() - started;
             screenshots.push(pageLabel);
