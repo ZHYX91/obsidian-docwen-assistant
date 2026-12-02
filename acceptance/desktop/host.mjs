@@ -74,6 +74,18 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
     win.desktopProbeKey = { key: name, code: name, windowsVirtualKeyCode: code };
     await until(() => win.desktopProbeKey === null, "trusted key " + name, 7000);
   };
+  const nativeScreenshot = async (label, doc = document) => {
+    // Native select popups live outside the page surface. Do not bring the page
+    // to the front again here: that can dismiss the popup before it is captured.
+    const win = doc.defaultView;
+    win.desktopProbeNativeScreenshot = label;
+    await until(() => win.desktopProbeNativeScreenshot === null, "native screenshot " + label, 15000);
+  };
+  const nativeKey = async (name, doc = document) => {
+    const win = doc.defaultView;
+    win.desktopProbeNativeKey = name;
+    await until(() => win.desktopProbeNativeKey === null, "native key " + name, 7000);
+  };
   const closeSettings = async () => {
     const container = app.setting.activeTab?.containerEl;
     const owner = container?.ownerDocument.defaultView;
@@ -107,13 +119,56 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           && tab.containerEl.textContent.trim(), "settings for " + id, 5000);
         const doc = tab.containerEl.ownerDocument;
         const tabs = () => [...tab.containerEl.querySelectorAll('[role="tab"]')];
+        const readablePropertyColumns = () => {
+          if (id !== "property-order") return [];
+          const rows = [...tab.containerEl.querySelectorAll(
+            ".property-order-key-list-setting, .property-order-rule-diagnostic-setting",
+          )].filter(row => row.getBoundingClientRect().width > 0);
+          if (tabs()[2]?.getAttribute("aria-selected") === "true") {
+            check(rows.filter(row => row.matches(".property-order-key-list-setting")).length === 3
+              && rows.filter(row => row.matches(".property-order-rule-diagnostic-setting")).length === 1,
+            "Property key suggestions must expose all three rule rows and the diagnostic row to the geometry probe");
+          }
+          return rows.map(row => {
+            const info = row.querySelector(":scope > .setting-item-info");
+            const control = row.querySelector(":scope > .setting-item-control");
+            check(info && control, "Property settings row is missing its native information/control columns");
+            const bounds = row.getBoundingClientRect();
+            const information = info.getBoundingClientRect();
+            const controls = control.getBoundingClientRect();
+            const name = info.querySelector(".setting-item-name") ?? info;
+            const body = info.querySelector(".setting-item-description") ?? name;
+            const fontSize = parseFloat(doc.defaultView.getComputedStyle(body).fontSize);
+            const rowStyle = doc.defaultView.getComputedStyle(row);
+            const contentWidth = bounds.width - parseFloat(rowStyle.paddingLeft) - parseFloat(rowStyle.paddingRight);
+            const minimumReadableWidth = Math.min(12 * fontSize, contentWidth);
+            const fields = [...control.querySelectorAll("textarea, input")].filter(field =>
+              field.getBoundingClientRect().width > 0).map(field => {
+                const rect = field.getBoundingClientRect();
+                return { tag: field.tagName, width: rect.width, left: rect.left, right: rect.right };
+              });
+            const measurement = { label: name.textContent.trim(), rowWidth: bounds.width,
+              informationWidth: information.width, informationHeight: information.height,
+              controlWidth: controls.width, minimumReadableWidth, fields };
+            check(information.width + 2 >= minimumReadableWidth,
+              "Property settings explanation collapsed into a narrow column: " + JSON.stringify(measurement));
+            check(controls.left >= bounds.left - 1 && controls.right <= bounds.right + 1,
+              "Property settings controls escaped their row: " + JSON.stringify(measurement));
+            check(fields.every(field => field.left >= bounds.left - 1 && field.right <= bounds.right + 1),
+              "Property settings field escaped its row: " + JSON.stringify(measurement));
+            return measurement;
+          });
+        };
         const captureTab = async label => {
           let scrollport = tab.containerEl;
           while (scrollport && !(scrollport.scrollHeight > scrollport.clientHeight + 1
             && /auto|scroll|overlay/u.test(doc.defaultView.getComputedStyle(scrollport).overflowY))) {
             scrollport = scrollport.parentElement;
           }
-          if (!scrollport) { await screenshot(label, doc); return { label, pages: 1 }; }
+          if (!scrollport) {
+            await screenshot(label, doc);
+            return { label, pages: 1, propertyColumns: readablePropertyColumns() };
+          }
           const saved = scrollport.scrollTop;
           let page = 0;
           try {
@@ -127,10 +182,56 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
               await screenshot(label + "-scroll-" + (++page), doc);
             }
           } finally { scrollport.scrollTop = saved; }
-          return { label, pages: page + 1 };
+          return { label, pages: page + 1, propertyColumns: readablePropertyColumns() };
         };
         const renderedPages = [];
+        const nativeSelectReview = [];
         let narrowViewport;
+        const reviewNumberNativeSelects = async () => {
+          const resolveRefs = (element, attribute) => (element.getAttribute(attribute) ?? "")
+            .split(/\s+/u).filter(Boolean).map(id => doc.getElementById(id)?.textContent.trim() ?? "").join(" ");
+          const cases = [
+            { id: "conceal-scope", tab: "headings", values: ["plugin", "templates", "common"] },
+            { id: "stored-style", tab: "headings", values: ["off", "templates", "common"] },
+            { id: "missing-levels", tab: "headings", values: ["fill-one", "current-only", "skip"] },
+            { id: "cleanup-scope", tab: "cleanup", values: ["plugin", "templates", "common"] },
+          ];
+          for (const item of cases) {
+            const button = doc.getElementById("number-suite-settings-tab-" + item.tab);
+            check(button, "Number Suite native menu tab missing: " + item.tab);
+            button.click();
+            await until(() => button.getAttribute("aria-selected") === "true", "Number Suite menu tab " + item.tab);
+            const panel = doc.getElementById("number-suite-settings-panel-" + item.tab);
+            const controls = [...panel.querySelectorAll("select:not(.is-measuring)")].filter(control => {
+              const values = [...control.options].map(option => option.value);
+              return control.getBoundingClientRect().width > 0 && values.length === item.values.length
+                && item.values.every(value => values.includes(value));
+            });
+            check(controls.length === 1, "Number Suite native menu is not uniquely identified: " + item.id);
+            const control = controls[0];
+            const before = control.value;
+            control.scrollIntoView({ block: "center" });
+            control.focus();
+            await paint(doc);
+            const observation = { id: item.id, locale: "de", before, name: resolveRefs(control, "aria-labelledby"),
+              description: resolveRefs(control, "aria-describedby"), title: control.title,
+              options: [...control.options].map(option => ({ value: option.value, text: option.text })) };
+            check(observation.name.length > 0, "Number Suite native menu has no resolved accessible name: " + item.id);
+            await nativeKey("Return", doc);
+            try {
+              await delay(150);
+              try { observation.openState = control.matches(":open"); }
+              catch { observation.openState = "selector-unsupported; inspect native screenshot"; }
+              check(observation.openState !== false, "Number Suite native menu did not open through Enter: " + item.id);
+              await nativeScreenshot("number-suite-native-de-" + item.id, doc);
+            } finally { await nativeKey("Escape", doc); }
+            observation.after = control.value;
+            observation.focusReturned = doc.activeElement === control;
+            check(observation.after === before && observation.focusReturned,
+              "Number Suite native menu changed its value or lost focus on Escape: " + item.id);
+            nativeSelectReview.push(observation);
+          }
+        };
         const language = () => [...tab.containerEl.querySelectorAll("select")].find(select =>
           [...select.options].some(option => option.text === "English"));
         const selectLanguage = async label => {
@@ -166,6 +267,14 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
             if (resized.error) limitations.push(id + " native narrow-window probe: " + resized.error);
             else {
               renderedPages.push(await captureTab(`${id}-light-narrow-tab-0`));
+              if (id === "property-order") {
+                for (let index = 1; index < labels.length; index++) {
+                  tabs()[index].click();
+                  await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " narrow tab " + index);
+                  renderedPages.push(await captureTab(`${id}-light-narrow-tab-${index}`));
+                }
+                tabs()[0].click();
+              }
               const context = doc.createElement("canvas").getContext("2d");
               const buttons = [...tab.containerEl.querySelectorAll(".setting-item-control button")].filter(button =>
                 button.textContent.trim() && button.getBoundingClientRect().width > 0).map(button => {
@@ -196,6 +305,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
                 if (labels.length) await until(() => tabs()[index]?.getAttribute("aria-selected") === "true", id + " translated tab " + index);
                 renderedPages.push(await captureTab(`${id}-light-${option.value.replace(/[^a-zA-Z0-9-]/gu, "-")}-tab-${index}`));
               }
+              if (id === "number-suite" && option.value === "de") await reviewNumberNativeSelects();
               tabs()[0]?.click();
               if (labels.length > 1 && doc.defaultView.getComputedStyle(tabs()[0]).direction === "rtl") {
                 tabs()[0].focus();
@@ -208,7 +318,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           }
           await selectLanguage("English");
         }
-        settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document, renderedPages, narrowViewport });
+        settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document, renderedPages, narrowViewport, nativeSelectReview });
       }
     }
     await chooseTheme("Light");
@@ -249,6 +359,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   try {
     await reviewSettings();
     checks.push("all seven settings pages and tabs rendered in both host themes, every offered interface locale in Light, and trusted Home/End keys in the owning window");
+    checks.push("Property Order: key-rule and diagnostic explanations retain readable columns and bounded fields in every offered Light locale, English Dark, and all English narrow-window tabs");
+    check(settingsCoverage.find(item => item.id === "number-suite" && item.theme === "Light")?.nativeSelectReview.length === 4,
+      "All four observed German Number Suite native menus must be exercised");
+    checks.push("Number Suite: four German native menus open with Enter, preserve complete accessible labels/options, and return focus with unchanged values on Escape");
   } catch (error) {
     failures.push("settings matrix: " + String(error));
     await screenshot("settings-matrix-failure", app.setting.activeTab?.containerEl.ownerDocument ?? document);
@@ -601,6 +715,33 @@ async function driveDesktop(stopped, outputDirectory) {
             focus: document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.textContent?.slice(0, 80)
           })`)) });
           await target.evaluate("globalThis.desktopProbeScreenshot = null; globalThis.desktopProbeScreenshotClip = null");
+        }
+        const nativeLabel = await target.evaluate("globalThis.desktopProbeNativeScreenshot");
+        if (typeof nativeLabel === "string") {
+          assert.match(nativeLabel, /^[a-zA-Z0-9-]+$/u);
+          const captured = spawnSync("import", ["-window", "root", path.join(evidence, nativeLabel + ".png")], { timeout: 5000 });
+          assert.equal(captured.status, 0, captured.stderr?.toString() || String(captured.error));
+          captures.push({ label: nativeLabel, surface: "native-desktop-root", ...(await target.evaluate(`({
+            width: innerWidth, height: innerHeight, theme: document.body.className,
+            focus: document.activeElement?.getAttribute('aria-labelledby')
+          })`)) });
+          await target.evaluate("globalThis.desktopProbeNativeScreenshot = null");
+        }
+        const nativeKey = await target.evaluate("globalThis.desktopProbeNativeKey");
+        if (typeof nativeKey === "string") {
+          assert.ok(["Return", "Escape"].includes(nativeKey), "Unexpected native menu key");
+          if (nativeKey === "Return") {
+            const title = await target.evaluate("document.title");
+            const pattern = "^" + title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "$";
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", pattern], { encoding: "utf8", timeout: 3000 });
+            const ids = (found.stdout ?? "").trim().split("\n").filter(Boolean);
+            assert.equal(ids.length, 1, "Expected one native menu owner window for " + title);
+            const focused = spawnSync("xdotool", ["windowfocus", "--sync", ids[0]], { timeout: 3000 });
+            assert.equal(focused.status, 0, focused.stderr?.toString() || String(focused.error));
+          }
+          const sent = spawnSync("xdotool", ["key", "--clearmodifiers", nativeKey], { timeout: 3000 });
+          assert.equal(sent.status, 0, sent.stderr?.toString() || String(sent.error));
+          await target.evaluate("globalThis.desktopProbeNativeKey = null");
         }
         const key = await target.evaluate("globalThis.desktopProbeKey");
         if (key) {
