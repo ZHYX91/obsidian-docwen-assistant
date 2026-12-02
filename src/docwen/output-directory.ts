@@ -1,7 +1,7 @@
 /** Publish the producer's complete logical directory through one rename. */
 import { createHash } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, open, realpath, rm } from "node:fs/promises";
+import { constants as fsConstants, lstatSync, readdirSync, realpathSync, type BigIntStats } from "node:fs";
+import { copyFile, lstat, mkdir, mkdtemp, open, realpath, rm, rmdir } from "node:fs/promises";
 import * as path from "node:path";
 import { LocalCliError } from "./errors";
 import { operationWarning, publishOnce, recordFailureWarning, type OperationWarning, type PublicationCommit, type PublicationGuard } from "./operation-outcome";
@@ -43,19 +43,24 @@ export async function preflightOutputDirectory(parent: OutputDirectorySnapshot, 
   assertDirectoryPublicationSupported();
   await parent.assertCurrent();
   let root: string | undefined;
-  let identity: Awaited<ReturnType<typeof directoryIdentity>> | undefined;
+  let owned: OwnedDirectory | undefined;
   let failure: Error | undefined;
   try {
     throwIfAborted(signal);
     root = await mkdtemp(path.join(parent.path, ".docwen-preflight-"));
-    identity = await directoryIdentity(root);
-    const source = path.join(root, "source");
+    owned = rememberDirectory(root);
     const target = path.join(root, "target");
-    await mkdir(source);
-    await publishDirectoryNoReplace(source, target);
-    await mkdir(source);
+    const publishProbe = async (probe: OwnedDirectory) => publishDirectoryNoReplace(probe.path, target, () => {
+      assertDirectoryChain(probe);
+      assertExactContents(probe);
+    });
+    const source = await createOwnedChild(owned, "source");
+    await publishProbe(source);
+    recordMoveToProbeTarget(owned, source, target);
+    const collisionProbe = await createOwnedChild(owned, "source");
     try {
-      await publishDirectoryNoReplace(source, target);
+      await publishProbe(collisionProbe);
+      recordMoveToProbeTarget(owned, collisionProbe, target);
       throw new LocalCliError("cli_output_filesystem_unsupported", "The filesystem did not prevent replacement. Choose another output folder.");
     } catch (error) {
       if (!(error instanceof LocalCliError && error.code === "cli_commit_failed" && error.details.systemCode === "EEXIST")) throw error;
@@ -70,14 +75,11 @@ export async function preflightOutputDirectory(parent: OutputDirectorySnapshot, 
   }
   if (root) {
     try {
-      const current = await directoryIdentity(root);
-      if (!identity || current.dev !== identity.dev || current.ino !== identity.ino) {
-        throw new LocalCliError("cli_integrity_error", "Output probe identity changed; the directory was preserved.");
-      }
-      await rm(root, { recursive: true, force: true });
+      if (!owned) throw stagingChanged();
+      await cleanupOwnedDirectory(owned);
     } catch (error) {
-      if (failure) recordFailureWarning(failure, operationWarning("output_cleanup_failed", error));
-      else failure = new LocalCliError("cli_output_preflight_failed", "Output probe cleanup failed. Check the selected output folder.");
+      failure ??= new LocalCliError("cli_output_preflight_failed", "Output probe cleanup failed. Check the selected output folder.");
+      recordFailureWarning(failure, operationWarning("output_cleanup_failed", error));
     }
   }
   if (failure) throw failure;
@@ -89,6 +91,116 @@ async function directoryIdentity(directory: string) {
     throw new LocalCliError("cli_commit_failed", "The output parent must be an existing directory, not a link.");
   }
   return { dev: value.dev, ino: value.ino };
+}
+
+interface OwnedDirectory {
+  path: string;
+  parent?: OwnedDirectory;
+  identity: BigIntStats;
+  directories: Map<string, OwnedDirectory>;
+  files: Map<string, BigIntStats>;
+}
+
+function stagingChanged(): LocalCliError {
+  return new LocalCliError("cli_integrity_error", "Prepared output changed. Check the selected output folder for preserved entries.");
+}
+
+function rememberDirectory(directory: string, parent?: OwnedDirectory): OwnedDirectory {
+  const identity = lstatSync(directory, { bigint: true });
+  if (!identity.isDirectory() || identity.isSymbolicLink()) throw stagingChanged();
+  return { path: directory, parent, identity, directories: new Map(), files: new Map() };
+}
+
+function assertOwnedDirectory(directory: OwnedDirectory): BigIntStats {
+  const current = lstatSync(directory.path, { bigint: true });
+  const expected = directory.identity;
+  if (!current.isDirectory() || current.isSymbolicLink()
+    || current.dev !== expected.dev || current.ino !== expected.ino || current.birthtimeNs !== expected.birthtimeNs
+    || current.mode !== expected.mode || current.uid !== expected.uid || current.gid !== expected.gid
+    || (!directory.parent && !samePath(realpathSync(directory.path), directory.path))) throw stagingChanged();
+  return current;
+}
+
+function assertDirectoryChain(directory: OwnedDirectory): void {
+  if (directory.parent) assertDirectoryChain(directory.parent);
+  assertOwnedDirectory(directory);
+}
+
+async function createOwnedChild(parent: OwnedDirectory, name: string): Promise<OwnedDirectory> {
+  assertDirectoryChain(parent);
+  const directory = path.join(parent.path, name);
+  await mkdir(directory);
+  assertDirectoryChain(parent);
+  const owned = rememberDirectory(directory, parent);
+  parent.directories.set(name, owned);
+  return owned;
+}
+
+function recordMoveToProbeTarget(root: OwnedDirectory, source: OwnedDirectory, target: string): void {
+  root.directories.delete("source");
+  root.directories.set("target", { ...source, path: target });
+}
+
+function assertOwnedFile(file: string, expected: BigIntStats): void {
+  const current = lstatSync(file, { bigint: true });
+  if (!current.isFile() || current.isSymbolicLink()
+    || current.dev !== expected.dev || current.ino !== expected.ino || current.birthtimeNs !== expected.birthtimeNs
+    || current.size !== expected.size || current.mtimeNs !== expected.mtimeNs || current.ctimeNs !== expected.ctimeNs
+    || current.nlink !== expected.nlink || current.mode !== expected.mode) throw stagingChanged();
+}
+
+function assertExactContents(directory: OwnedDirectory): void {
+  const before = assertOwnedDirectory(directory);
+  const entries = readdirSync(directory.path);
+  if (entries.length !== directory.directories.size + directory.files.size) throw stagingChanged();
+  for (const name of entries) {
+    const file = directory.files.get(name);
+    const child = directory.directories.get(name);
+    if (file) assertOwnedFile(path.join(directory.path, name), file);
+    else if (child) assertExactContents(child);
+    else throw stagingChanged();
+  }
+  const after = assertOwnedDirectory(directory);
+  if (before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs) throw stagingChanged();
+}
+
+async function removeOwnedFile(file: string, expected: BigIntStats): Promise<void> {
+  try {
+    assertOwnedFile(file, expected);
+    await rm(file);
+  } catch (error) {
+    if (!isErrno(error, "ENOENT")) throw error;
+  }
+}
+
+/** Remove only recorded entries and only rmdir directories that are still empty. */
+async function cleanupOwnedDirectory(directory: OwnedDirectory): Promise<void> {
+  let failure: Error | undefined;
+  for (const [name, identity] of directory.files) {
+    try {
+      assertDirectoryChain(directory);
+      await removeOwnedFile(path.join(directory.path, name), identity);
+    } catch (error) {
+      if (!isErrno(error, "ENOENT")) failure ??= error instanceof Error ? error : stagingChanged();
+    }
+  }
+  for (const child of directory.directories.values()) {
+    try {
+      await cleanupOwnedDirectory(child);
+    } catch (error) {
+      failure ??= error instanceof Error ? error : stagingChanged();
+    }
+  }
+  try {
+    assertDirectoryChain(directory);
+    await rmdir(directory.path);
+  } catch (error) {
+    if (!isErrno(error, "ENOENT")) {
+      failure ??= error instanceof Error && !isErrno(error, "ENOTEMPTY") && !isErrno(error, "EEXIST")
+        ? error : stagingChanged();
+    }
+  }
+  if (failure) throw failure;
 }
 
 async function requireAbsent(target: string): Promise<void> {
@@ -166,52 +278,59 @@ export async function atomicCommitDirectory(
   const finalRoot = path.join(parent.path, rootName);
   await requireAbsent(finalRoot);
   const temporary = await mkdtemp(path.join(parent.path, ".docwen-output-"));
-  let temporaryIdentity: Awaited<ReturnType<typeof directoryIdentity>> | null = null;
+  let owned: OwnedDirectory | undefined;
   let committed = false;
   const warnings: OperationWarning[] = [];
   let primaryFailure: unknown;
   try {
-    temporaryIdentity = await directoryIdentity(temporary);
+    owned = rememberDirectory(temporary);
+    const staged = owned;
+    const prepared: { artifact: ValidatedBundleArtifact; directory: OwnedDirectory; file: string; identity: BigIntStats }[] = [];
     for (const { artifact, parts } of paths) {
       throwIfAborted(signal);
-      const destination = path.join(temporary, ...parts.slice(1));
-      await mkdir(path.dirname(destination), { recursive: true });
+      let directory = staged;
+      for (const segment of parts.slice(1, -1)) {
+        directory = directory.directories.get(segment) ?? await createOwnedChild(directory, segment);
+      }
+      const name = parts[parts.length - 1];
+      const file = path.join(directory.path, name);
       await verifyArtifactIdentity(artifact, artifact.absolutePath, true, signal);
-      await copyFile(artifact.absolutePath, destination, fsConstants.COPYFILE_EXCL);
-      await verifyArtifactIdentity(artifact, destination, false, signal);
+      assertDirectoryChain(directory);
+      await copyFile(artifact.absolutePath, file, fsConstants.COPYFILE_EXCL);
+      assertDirectoryChain(directory);
+      const identity = lstatSync(file, { bigint: true });
+      if (!identity.isFile() || identity.isSymbolicLink() || identity.nlink !== BigInt(1)) throw stagingChanged();
+      await verifyArtifactIdentity(artifact, file, false, signal);
+      assertDirectoryChain(directory);
+      assertOwnedFile(file, identity);
+      directory.files.set(name, identity);
       await verifyArtifactIdentity(artifact, artifact.absolutePath, true, signal);
+      prepared.push({ artifact, directory, file, identity });
     }
     // Finish all byte reads before the host validates the live source and editors.
-    const prepared = await Promise.all(paths.map(async ({ artifact, parts }) => {
-      const file = path.join(temporary, ...parts.slice(1));
+    await Promise.all(prepared.map(async ({ artifact, directory, file, identity }) => {
+      assertDirectoryChain(directory);
       await verifyArtifactIdentity(artifact, file, false, signal);
-      return { file, identity: await lstat(file, { bigint: true }) };
+      assertDirectoryChain(directory);
+      assertOwnedFile(file, identity);
     }));
     const commit = async (beforePublish?: PublicationGuard) => {
       if (committed) throw new LocalCliError("cli_commit_failed", "The conversion was already published.");
       await parent.assertCurrent();
-      const currentTemporary = await directoryIdentity(temporary);
-      if (!temporaryIdentity || currentTemporary.dev !== temporaryIdentity.dev || currentTemporary.ino !== temporaryIdentity.ino) {
-        throw new LocalCliError("cli_integrity_error", "The prepared result directory changed before publication.");
-      }
-      for (const { file, identity } of prepared) {
-        const current = await lstat(file, { bigint: true });
-        if (!current.isFile() || current.isSymbolicLink()
-          || current.dev !== identity.dev || current.ino !== identity.ino
-          || current.size !== identity.size || current.mtimeNs !== identity.mtimeNs || current.ctimeNs !== identity.ctimeNs) {
-          throw new LocalCliError("cli_integrity_error", "A prepared artifact changed during publication checks.");
-        }
-      }
       const digest = createHash("sha256").update(rootName.toLowerCase()).digest("hex").slice(0, 24);
       const lockPath = path.join(parent.path, `.docwen-output-${digest}.lock`);
       const lock = await open(lockPath, "wx");
-      let lockIdentity: { dev: bigint; ino: bigint } | null = null;
+      let lockIdentity: BigIntStats | null = null;
       try {
-        lockIdentity = await lock.stat({ bigint: true });
+        const createdLock = await lock.stat({ bigint: true });
+        if (createdLock.size !== BigInt(0) || createdLock.nlink !== BigInt(1)) throw stagingChanged();
+        lockIdentity = createdLock;
         await parent.assertCurrent();
         await requireAbsent(finalRoot);
         await publishDirectoryNoReplace(temporary, finalRoot, () => {
           throwIfAborted(signal);
+          // Validate the complete prepared tree at the native publication boundary.
+          assertExactContents(staged);
           beforePublish?.();
         });
         committed = true;
@@ -222,12 +341,8 @@ export async function atomicCommitDirectory(
           warnings.push(operationWarning("output_cleanup_failed", error));
         }
         try {
-          const currentLock = await lstat(lockPath, { bigint: true });
-          if (!lockIdentity || currentLock.dev !== lockIdentity.dev || currentLock.ino !== lockIdentity.ino) {
-            warnings.push(operationWarning("output_cleanup_failed", new LocalCliError("cli_integrity_error", "Output lock identity changed; the lock was preserved.")));
-          } else {
-            await rm(lockPath);
-          }
+          if (lockIdentity && samePath(realpathSync(parent.path), parent.path)) await removeOwnedFile(lockPath, lockIdentity);
+          else warnings.push(operationWarning("output_cleanup_failed", stagingChanged()));
         } catch (error) {
           if (!isErrno(error, "ENOENT")) warnings.push(operationWarning("output_cleanup_failed", error));
         }
@@ -248,14 +363,8 @@ export async function atomicCommitDirectory(
   } finally {
     if (!committed) {
       try {
-        const current = await directoryIdentity(temporary);
-        if (!temporaryIdentity || current.dev !== temporaryIdentity.dev || current.ino !== temporaryIdentity.ino) {
-          recordFailureWarning(primaryFailure, operationWarning("output_cleanup_failed", new LocalCliError(
-            "cli_integrity_error", "Prepared output identity changed; the directory was preserved.",
-          )));
-        } else {
-          await rm(temporary, { recursive: true, force: true });
-        }
+        if (owned) await cleanupOwnedDirectory(owned);
+        else recordFailureWarning(primaryFailure, operationWarning("output_cleanup_failed", stagingChanged()));
       } catch (error) {
         if (!isErrno(error, "ENOENT")) recordFailureWarning(primaryFailure, operationWarning("output_cleanup_failed", error));
       }

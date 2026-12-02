@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readdir, readFile, realpath, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -8,6 +8,7 @@ import type { ValidatedArtifactBundle } from "../src/docwen/machine-client";
 import { atomicCommitDirectory, captureOutputDirectory, preflightOutputDirectory } from "../src/docwen/output-directory";
 import { LocalCliError } from "../src/docwen/errors";
 import { DocWenClient } from "../src/docwen/client";
+import { getFailureWarnings } from "../src/docwen/operation-outcome";
 import * as publication from "../src/docwen/publish-path";
 import { VaultReadSnapshot } from "../src/host/vault-read-snapshot";
 
@@ -56,6 +57,24 @@ describe("output filesystem preflight", () => {
     await expect(preflightOutputDirectory(await captureOutputDirectory(f.output)))
       .rejects.toMatchObject({ code: "cli_output_preflight_failed", details: { systemCode: "EACCES" } });
     expect(await readdir(f.output)).toEqual([]);
+  });
+
+  it("preserves foreign data in a probe and reports that cleanup is incomplete", async () => {
+    const f = await fixture();
+    const publish = publication.publishDirectoryNoReplace;
+    let foreignFile = "";
+    vi.spyOn(publication, "publishDirectoryNoReplace").mockImplementation(async (source, target) => {
+      await publish(source, target);
+      foreignFile = path.join(target, "notes.txt");
+      await writeFile(foreignFile, "probe neighbor");
+    });
+
+    const check = preflightOutputDirectory(f.parent);
+    await expect(check).rejects.toMatchObject({ code: "cli_output_preflight_failed" });
+    expect(getFailureWarnings(await check.catch(error => error))).toContainEqual(
+      { code: "output_cleanup_failed", phase: "cleanup", detailCode: "cli_integrity_error" },
+    );
+    expect(await readFile(foreignFile, "utf8")).toBe("probe neighbor");
   });
 });
 afterEach(async () => {
@@ -203,14 +222,110 @@ describe("conversion directory publication", () => {
     expect(await readdir(f.output)).toEqual([]);
   });
 
-  it("rejects prepared file changes during the host guard", async () => {
+  it("rejects and preserves a prepared file overwritten in place while the host checks the source", async () => {
     const f = await fixture();
-    await expect(atomicCommitDirectory(f.bundle, f.parent, undefined, async (_target, commit) => {
+    let changedFile = "";
+    let inode: bigint | undefined;
+    const changedBytes = "x".repeat(f.bundle.artifacts.find(artifact => artifact.artifact_id === "main")!.size_bytes);
+    const conversion = atomicCommitDirectory(f.bundle, f.parent, undefined, async (_target, commit) => {
       const temporary = (await readdir(f.output)).find((name) => name.startsWith(".docwen-output-"))!;
-      await writeFile(path.join(f.output, temporary, `${f.node}.md`), "changed");
+      changedFile = path.join(f.output, temporary, `${f.node}.md`);
+      inode = (await lstat(changedFile, { bigint: true })).ino;
+      await writeFile(changedFile, changedBytes);
       return commit();
-    })).rejects.toMatchObject({ code: "cli_integrity_error" });
-    expect(await readdir(f.output)).toEqual([]);
+    });
+    await expect(conversion).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(getFailureWarnings(await conversion.catch(error => error))).toContainEqual(
+      { code: "output_cleanup_failed", phase: "cleanup", detailCode: "cli_integrity_error" },
+    );
+    expect((await lstat(changedFile, { bigint: true })).ino).toBe(inode);
+    expect(await readFile(changedFile, "utf8")).toBe(changedBytes);
+    expect(await readdir(path.dirname(changedFile))).toEqual([`${f.node}.md`]);
+    expect(await readFile(path.join(f.source, "main"), "utf8")).toBe(`[附件](${f.child}/${f.child}.md)`);
+    await expect(lstat(path.join(f.output, f.node))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("preserves a copied file whose contents cannot be verified before entering the host guard", async () => {
+    const f = await fixture();
+    const originalVerify = integrity.verifyArtifactIdentity;
+    let changedFile = "";
+    vi.spyOn(integrity, "verifyArtifactIdentity").mockImplementation(async (...args) => {
+      if (!args[2]) {
+        changedFile = args[1];
+        await writeFile(changedFile, "unverified data");
+      }
+      return originalVerify(...args);
+    });
+
+    const conversion = atomicCommitDirectory(f.bundle, f.parent);
+    await expect(conversion).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(getFailureWarnings(await conversion.catch(error => error))).toContainEqual(
+      { code: "output_cleanup_failed", phase: "cleanup", detailCode: "cli_integrity_error" },
+    );
+    expect(await readFile(changedFile, "utf8")).toBe("unverified data");
+    await expect(lstat(path.join(f.output, f.node))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("refuses a foreign nested entry added just before the real filesystem rename", async () => {
+    const f = await fixture();
+    const publish = publication.publishDirectoryNoReplace;
+    let foreignFile = "";
+    vi.spyOn(publication, "publishDirectoryNoReplace").mockImplementation(async (source, target, guard) => {
+      foreignFile = path.join(source, f.child, "notes.txt");
+      await writeFile(foreignFile, "foreign data");
+      await publish(source, target, guard);
+    });
+
+    const conversion = atomicCommitDirectory(f.bundle, f.parent);
+    await expect(conversion).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(getFailureWarnings(await conversion.catch(error => error))).toContainEqual(
+      { code: "output_cleanup_failed", phase: "cleanup", detailCode: "cli_integrity_error" },
+    );
+    expect(await readdir(path.dirname(foreignFile))).toEqual(["notes.txt"]);
+    expect(await readFile(foreignFile, "utf8")).toBe("foreign data");
+    await expect(lstat(path.join(f.output, f.node))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("preserves a substituted nested link and the directory it points to", async () => {
+    const f = await fixture();
+    const outside = path.join(f.root, "outside");
+    await mkdir(outside);
+    await writeFile(path.join(outside, `${f.child}.md`), "foreign data");
+    let link = "";
+    const conversion = atomicCommitDirectory(f.bundle, f.parent, undefined, async (_target, commit) => {
+      const temporary = (await readdir(f.output)).find((name) => name.startsWith(".docwen-output-"))!;
+      link = path.join(f.output, temporary, f.child);
+      await rename(link, path.join(f.root, "moved"));
+      await symlink(outside, link, process.platform === "win32" ? "junction" : "dir");
+      return commit();
+    });
+
+    await expect(conversion).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(getFailureWarnings(await conversion.catch(error => error))).toContainEqual(
+      { code: "output_cleanup_failed", phase: "cleanup", detailCode: "cli_integrity_error" },
+    );
+    expect((await lstat(link)).isSymbolicLink()).toBe(true);
+    expect(await readFile(path.join(outside, `${f.child}.md`), "utf8")).toBe("foreign data");
+    await expect(lstat(path.join(f.output, f.node))).rejects.toMatchObject({ code: "ENOENT" });
+  });
+
+  it("keeps a changed lock and returns a warning after a successful publication", async () => {
+    const f = await fixture();
+    const publish = publication.publishDirectoryNoReplace;
+    let lock = "";
+    vi.spyOn(publication, "publishDirectoryNoReplace").mockImplementation(async (source, target, guard) => {
+      await publish(source, target, guard);
+      const name = (await readdir(f.output)).find(entry => entry.endsWith(".lock"))!;
+      lock = path.join(f.output, name);
+      await writeFile(lock, "foreign data");
+    });
+
+    const result = await atomicCommitDirectory(f.bundle, f.parent);
+    expect(result.warnings).toContainEqual(
+      { code: "output_cleanup_failed", phase: "cleanup", detailCode: "cli_integrity_error" },
+    );
+    expect(await readFile(lock, "utf8")).toBe("foreign data");
+    expect(await readFile(result.output, "utf8")).toBe(`[附件](${f.child}/${f.child}.md)`);
   });
 
   it("checks the live source after all prepared-byte validation finishes", async () => {
