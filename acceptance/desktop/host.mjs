@@ -41,10 +41,11 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   const checks = [];
   const failures = [];
   const settingsCoverage = [];
+  const toggleGeometryFailures = [];
   const limitations = [];
   const peerResults = {};
   const contrast = [];
-  const result = { checks, failures, settingsCoverage, limitations, peerResults, contrast };
+  const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast };
   window.desktopProbeResult = result;
   const paint = async (doc = document) => {
     const win = doc.defaultView;
@@ -161,6 +162,9 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
         };
         const readableToggleRows = () => {
           const observations = [];
+          const record = (condition, reason, observation) => {
+            if (!condition) toggleGeometryFailures.push({ plugin: id, reason, ...observation });
+          };
           for (const row of tab.containerEl.querySelectorAll(".setting-item")) {
             const control = row.querySelector(":scope > .setting-item-control");
             const toggle = control?.querySelector(".checkbox-container");
@@ -171,10 +175,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
             const observation = { label: row.querySelector(".setting-item-name")?.textContent.trim() ?? "",
               rowWidth: bounds.width, controlWidth: controls.width, toggleWidth: checkbox.width,
               textFragments: 0, minimumTextGap: null };
-            check(controls.width + 1 >= checkbox.width,
-              id + " settings control collapsed around its toggle: " + JSON.stringify(observation));
-            check(checkbox.left >= bounds.left - 1 && checkbox.right <= bounds.right + 1,
-              id + " settings toggle escaped its row: " + JSON.stringify(observation));
+            const controlFits = controls.width + 1 >= checkbox.width;
+            const toggleFits = checkbox.left >= bounds.left - 1 && checkbox.right <= bounds.right + 1;
             for (const text of row.querySelectorAll(":scope > .setting-item-info .setting-item-name, :scope > .setting-item-info .setting-item-description")) {
               const walker = doc.createTreeWalker(text, doc.defaultView.NodeFilter.SHOW_TEXT);
               let node;
@@ -190,17 +192,19 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
                   const textGap = Math.max(fragment.left - checkbox.right, checkbox.left - fragment.right);
                   observation.minimumTextGap = observation.minimumTextGap === null ? textGap
                     : Math.min(observation.minimumTextGap, textGap);
-                  check(textGap >= -0.5,
-                    id + " settings toggle overlaps rendered text: " + JSON.stringify(observation));
+                  record(textGap >= -0.5, "toggle overlaps rendered text",
+                    { ...observation, text: node.textContent.trim(), textGap, verticalOverlap });
                 }
               }
             }
+            record(controlFits, "control collapsed around its toggle", observation);
+            record(toggleFits, "toggle escaped its row", observation);
             observations.push(observation);
           }
           if (id === "folder-nodes") {
             for (const label of ["Apply hidden markers", "Enable homepage"]) {
-              check(observations.some(observation => observation.label === label && observation.textFragments > 0),
-                "Folder Nodes narrow toggle regression row was not exercised: " + label);
+              record(observations.some(observation => observation.label === label && observation.textFragments > 0),
+                "Folder Nodes narrow regression row was not exercised", { label });
             }
           }
           return observations;
@@ -380,6 +384,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
         }
       }
     }
+    check(toggleGeometryFailures.length === 0,
+      "native toggle geometry failures across the completed settings matrix: " + JSON.stringify(toggleGeometryFailures));
     await chooseTheme("Light");
     await closeSettings();
   };
