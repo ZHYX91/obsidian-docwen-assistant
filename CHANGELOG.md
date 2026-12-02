@@ -4,14 +4,14 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
-- Discard a pending connection result for an older DocWen version after an operation verifies a different version.
-
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.
 - Follow the current note in the sidebar and restore matching results from a bounded, Vault-local memory cache. Preserve unsaved-text checks, reject stale results and prevent late tasks from replacing another note's display.
 - Keep cached reports across sidebar closure within one plugin session, clear them on reload, and update all twelve interface languages and user guides without adding persisted settings.
 - Keep a finished report when the first connection check finds the same DocWen version. Mark reports stale when their source, rules or DocWen version changes.
+- Discard a pending connection result for an older DocWen version after an operation verifies a different version.
+- Preserve existing results and files written by another app if a folder export fails. Show a separate warning when temporary data could not be cleaned up.
 - Use the Obsidian menu labels in all twelve installation guides and document the restart and enable steps for manual installation.
 
 ## [3.6.6] - 2026-11-30
