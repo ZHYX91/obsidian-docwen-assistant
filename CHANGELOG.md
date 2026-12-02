@@ -4,6 +4,8 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Discard a pending connection result for an older DocWen version after an operation verifies a different version.
+
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.

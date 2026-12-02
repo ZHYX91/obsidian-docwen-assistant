@@ -3,6 +3,7 @@ import { DocWenCapabilityService as RealCapabilityService } from "../src/docwen/
 import { createSettingsSnapshot, normalizeSettings } from "../src/settings-model";
 import type { ProofreadEnvironment } from "../src/runtime/proofread-report-cache";
 import type { HealthReport } from "../src/docwen/client";
+import type { DocWenConnectionMonitor } from "../src/docwen/connection-monitor";
 
 const state = vi.hoisted(() => ({
   activeFile: null as null | { path: string },
@@ -506,20 +507,44 @@ describe("DocWenPlugin lifecycle", () => {
     plugin.onunload();
   });
 
-  it("keeps a newer report version when an older shared health request completes after a new waiter joins", async () => {
+  it.each([true, false])("discards a superseded shared health report (allOk=%s)", async allOk => {
     const { plugin, view } = await versionFixture();
+    const { connectionMonitor } = plugin as unknown as { connectionMonitor: DocWenConnectionMonitor };
+    const check = vi.spyOn(connectionMonitor, "check");
     let finish!: (value: HealthReport) => void;
     state.doctor = vi.fn(() => new Promise<HealthReport>(resolve => { finish = resolve; }));
     const firstWaiter = plugin.checkDocWenConnectionSilently();
     await vi.waitFor(() => expect(state.doctor).toHaveBeenCalledOnce());
     view.observeProducer(view.getReportEnvironment(), "0.24.2");
     const observed = view.getReportEnvironment();
-    const laterWaiter = plugin.checkDocWenConnectionSilently();
+    const manualCheck = plugin.runDoctorCheck().catch((error: unknown) => error);
+    await vi.waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+    finish({ allOk, productVersion: "0.24.1", checks: [] });
+    const [, obsoleteError] = await Promise.all([firstWaiter, manualCheck]);
     expect(state.doctor).toHaveBeenCalledOnce();
-    finish({ allOk: true, productVersion: "0.24.1", checks: [] });
-    await Promise.all([firstWaiter, laterWaiter]);
     expect(view.getReportEnvironment()).toEqual(observed);
     expect(observed.coreVersion).toBe("0.24.2");
+    expect(plugin.getDocWenConnectionStatus()).toEqual({ state: "unchecked" });
+    expect(obsoleteError).toMatchObject({ code: "cli_cancelled" });
+    expect(state.notices).not.toContain("noticeDoctorSuccess");
+
+    state.doctor = vi.fn(async () => ({ allOk: true, productVersion: "0.24.2", checks: [] }));
+    await plugin.checkDocWenConnectionSilently();
+    expect(state.doctor).toHaveBeenCalledOnce();
+    expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "connected", productVersion: "0.24.2" });
+    plugin.onunload();
+  });
+
+  it("publishes an in-flight health report for the same newly observed Core version", async () => {
+    const { plugin, view } = await versionFixture();
+    const report = Promise.withResolvers<HealthReport>();
+    state.doctor = vi.fn(() => report.promise);
+    const checking = plugin.checkDocWenConnectionSilently();
+    await vi.waitFor(() => expect(state.doctor).toHaveBeenCalledOnce());
+    view.observeProducer(view.getReportEnvironment(), "0.24.2");
+    report.resolve({ allOk: true, productVersion: "0.24.2", checks: [] });
+    await checking;
+    expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "connected", productVersion: "0.24.2" });
     plugin.onunload();
   });
 
