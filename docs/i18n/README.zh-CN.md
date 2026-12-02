@@ -17,8 +17,8 @@ Windows 商店版通过 `docwen.exe` 别名自动检测。手动连接时，可�
 ### 安装 DocWen 与插件
 
 1. Windows 可从 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安装兼容的 DocWen 0.23.0 或更高版本，也可从 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 下载并完整解压 Windows 便携包。Linux x64 请从同一页面下载并解压 Linux 包。
-2. 从 Obsidian 第三方插件市场安装 DocWen Assistant。手动安装时，从[插件发布页](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)下载 `docwen-assistant-x.y.z.zip`，将 `main.js`、`manifest.json`、`styles.css` 复制到 `<Vault>/.obsidian/plugins/docwen-assistant/`。
-3. 重新加载第三方插件并启用 DocWen Assistant。
+2. 在 Obsidian 设置中打开**第三方插件 → 浏览**，搜索 DocWen Assistant 并点击**安装**。手动安装时，从[插件发布页](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)下载 `docwen-assistant-x.y.z.zip`，将 `main.js`、`manifest.json`、`styles.css` 复制到 `<Vault>/.obsidian/plugins/docwen-assistant/`。
+3. 手动安装后重启 Obsidian，然后在**第三方插件**中启用 DocWen Assistant。
 4. Windows 商店版可自动检测。Windows 便携版和 Linux 用户请打开 **设置 → DocWen Assistant → 常规**，将连接方式设为**手动选择安装位置**，再选择解压后的文件夹或可执行文件。
 
 **试着导出一份 Word** 打开一篇 Markdown 笔记，再打开助手侧栏。点击**导出为 Word**，选好保存文件夹，确认导出。到该文件夹打开 DOCX 即可，原笔记会保留。

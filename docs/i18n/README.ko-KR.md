@@ -17,8 +17,8 @@ Windows Store 버전은 `docwen.exe` 별칭으로 자동 감지합니다. 수동
 ### DocWen과 플러그인 설치
 
 1. Windows에서는 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97)에서 호환되는 DocWen 0.23.0 이상을 설치하거나 [DocWen Releases](https://github.com/ZHYX91/docwen/releases)의 Windows 패키지를 완전히 압축 해제하세요. Linux x64에서는 같은 페이지의 Linux 패키지를 압축 해제합니다.
-2. Community Plugins에서 DocWen Assistant를 설치합니다. 수동 설치는 [플러그인 릴리스](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)에서 `docwen-assistant-x.y.z.zip`을 받은 뒤 `main.js`, `manifest.json`, `styles.css`를 `<Vault>/.obsidian/plugins/docwen-assistant/`에 복사합니다.
-3. Community Plugins를 다시 불러오고 DocWen Assistant를 활성화합니다.
+2. Obsidian 설정에서 **커뮤니티 플러그인 → 탐색**을 열고 DocWen Assistant를 검색한 다음 **설치**를 선택하세요. 수동 설치는 [플러그인 릴리스](https://github.com/ZHYX91/obsidian-docwen-assistant/releases)에서 `docwen-assistant-x.y.z.zip`을 받은 뒤 `main.js`, `manifest.json`, `styles.css`를 `<Vault>/.obsidian/plugins/docwen-assistant/`에 복사합니다.
+3. 수동 설치 후에는 Obsidian을 다시 시작하세요. **커뮤니티 플러그인**에서 DocWen Assistant를 활성화하세요.
 4. Windows Store 버전은 자동 감지를 사용할 수 있습니다. Windows 휴대용 버전과 Linux에서는 **설정 → DocWen Assistant → 일반**에서 **설치 위치 직접 선택**을 선택하고 압축을 푼 폴더나 실행 파일을 지정하세요.
 
 **첫 노트를 Word로 내보내기** Markdown 노트와 도우미 사이드바를 엽니다. **Word로 내보내기**를 선택하고 저장 폴더를 지정한 뒤 내보내기를 확인하세요. 해당 폴더에서 DOCX를 열 수 있으며 원본 노트는 그대로 남습니다.
