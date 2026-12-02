@@ -1,3 +1,6 @@
+import { mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import * as path from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { initI18n } from "../src/i18n";
 
@@ -170,6 +173,47 @@ describe("ActionRunner", () => {
     expect(state.notices[0]).not.toContain("result is available");
     state.noticeActions[0]();
     expect(allText(state.modals[0].contentEl)).toContain('"status": "cancelled"');
+  });
+
+  it.each([
+    ["en", "Export failed", "Temporary data cleanup did not finish"],
+    ["zh-cn", "导出失败", "临时数据清理未完成"],
+  ] as const)("shows the %s cleanup warning when an export fails and preserves a probe entry", async (locale, failure, warning) => {
+    const { DocWenClient } = await import("../src/docwen");
+    const publication = await import("../src/docwen/publish-path");
+    const { ActionRunner } = await import("../src/actions/action-runner");
+    const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
+    initI18n(locale);
+    const output = await realpath(await mkdtemp(path.join(tmpdir(), "docwen-private-output-")));
+    const publish = publication.publishDirectoryNoReplace;
+    const machineTask = vi.fn();
+    let retained = "";
+    const hook = vi.spyOn(publication, "publishDirectoryNoReplace").mockImplementation(async (source, target, guard) => {
+      await publish(source, target, guard);
+      retained = path.join(target, "private-probe-entry.txt");
+      await writeFile(retained, "preserved bytes");
+    });
+    try {
+      const client = new DocWenClient({ runTask: machineTask } as never);
+      const runner = new ActionRunner({} as never, new OperationCoordinator());
+      await runner.run({ key: "export", kind: "export" }, "noticeExportFailed",
+        () => client.convert({ inputs: [], target: "docx", outputDirectory: output }));
+
+      expect(machineTask).not.toHaveBeenCalled();
+      expect(state.notices).toHaveLength(1);
+      expect(state.notices[0]).toContain(failure);
+      expect(state.notices[0]).toContain(warning);
+      expect(state.notices[0]).not.toContain(output);
+      expect(await readFile(retained, "utf8")).toBe("preserved bytes");
+      state.noticeActions[0]();
+      const details = allText(state.modals[0].contentEl);
+      expect(details).toContain("output_cleanup_failed");
+      expect(details).not.toContain("private-probe-entry.txt");
+      expect(details).not.toContain("preserved bytes");
+    } finally {
+      hook.mockRestore();
+      await rm(output, { recursive: true, force: true });
+    }
   });
 
   it("localizes incompatible-version failures while preserving their technical identity", async () => {

@@ -68,7 +68,10 @@ export class ActionRunner {
   presentFailure(failureNotice: FailureNoticeKey, error: unknown, presentation: "automatic" | "details" = "automatic"): void {
     const code = getLocalErrorCode(error) ?? "";
     const summary = getErrorMessage(error, true);
-    const notice = t(failureNotice, { error: summary });
+    const warnings = getFailureWarnings(error);
+    const failureMessage = t(failureNotice, { error: summary });
+    const notice = warnings.some((warning) => warning.phase === "cleanup")
+      ? `${failureMessage}\n${t("noticeCleanupWarning")}` : failureMessage;
     const detailsText = JSON.stringify(getErrorDiagnostics(error), null, 2);
     if (presentation === "details") {
       new OperationDetailsModal(this.app, notice, detailsText).open();
@@ -80,7 +83,7 @@ export class ActionRunner {
     }
 
     const showTechnicalDetails = code === "" || TECHNICAL_DETAIL_CODES.has(code);
-    if (getFailureWarnings(error).length > 0 || !showTechnicalDetails) {
+    if (warnings.length > 0 || !showTechnicalDetails) {
       showNoticeWithAction(notice, t("dialogDetails"), () => {
         new OperationDetailsModal(this.app, notice, detailsText).open();
       });
