@@ -178,6 +178,8 @@ export interface ValidateReport {
   file: string;
   issues: ProofreadIssue[];
   warnings: OperationWarning[];
+  /** Authenticated task producer, separate from the public proofreading JSON schema. */
+  producerVersion: string;
 }
 
 export interface RuntimeRoute {
@@ -376,7 +378,7 @@ export class DocWenClient {
         });
       }
       const report = parseReport(reportValue, request.inputs[0].sha256);
-      return report;
+      return { ...report, producerVersion: result.bundle.producer.product_version };
     });
   }
 
@@ -727,7 +729,7 @@ function hasExactKeys(value: JsonObject, expected: readonly string[]): boolean {
   return keys.length === expected.length && keys.every((key) => expected.includes(key));
 }
 
-function parseReport(value: unknown, expectedSourceSha256: string): ValidateReport {
+function parseReport(value: unknown, expectedSourceSha256: string): Omit<ValidateReport, "producerVersion"> {
   if (!isJsonObject(value)) throw invalidResponse("proofread report");
   const expectedRootKeys = new Set([
     "schema",

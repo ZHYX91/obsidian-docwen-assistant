@@ -86,7 +86,7 @@ function fixture() {
       matched_text: content, error_text: content, suggestion: "corrected", error_type: "typo", source: "fixture", rule_key: "typo",
       fix: { kind: "replace_text", replacement: "corrected", applicable: true },
     };
-    return { file: "source.md", issues: [issue], warnings: [] };
+    return { file: "source.md", issues: [issue], warnings: [], producerVersion: "0.24.1" };
   });
   const actions = new ProofreadActions(app as unknown as App, { validate } as never,
     { requireAction: async () => ({ admittedFormat: { binding: "original" } }) } as never,
@@ -119,7 +119,7 @@ function fixture() {
       setViewState: vi.fn(async () => {
         const view = new AssistantView(target as unknown as WorkspaceLeaf, operations,
           { ...createAssistantViewActions(), proofreadCurrentFile: (source, owner) => actions.run(source, owner) },
-          reports, () => "environment:1", notes);
+          reports, () => ({ key: "environment:1", coreVersion: null, coreVersionRevision: 0 }), notes);
         target.view = view;
         views.push(view);
         await view.onOpen();

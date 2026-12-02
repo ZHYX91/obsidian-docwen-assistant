@@ -89,7 +89,7 @@ describe("AssistantView", () => {
       fix: { kind: "replace_text", replacement: "good", applicable: true },
       error_type: "spacing",
       source: "fixture",
-      }], view.getCurrentFile()!, digest("bad"));
+      }], view.getCurrentFile()!, digest("bad"), "0.24.1");
 
     const content = (view.containerEl.children[1] as HTMLElement);
     const issue = findByClass(content, "docwen-proofread-item");
@@ -105,7 +105,7 @@ describe("AssistantView", () => {
     const operations = new OperationCoordinator();
     const view = new AssistantView(assistantLeaf() as never, operations, createAssistantViewActions());
     await view.onOpen();
-    view.updateResults([], view.getCurrentFile()!, digest(""));
+    view.updateResults([], view.getCurrentFile()!, digest(""), "0.24.1");
     const lease = operations.begin({ key: "proofread", kind: "proofread" });
     view.ownOperation(lease, view.getCurrentFile()!);
     operations.cancelGeneration(lease.generation);
@@ -119,7 +119,7 @@ describe("AssistantView", () => {
       .toContain("Proofreading cancelled.");
     const retry = operations.begin({ key: "proofread", kind: "proofread" });
     view.ownOperation(retry, view.getCurrentFile()!);
-    view.updateResults([], view.getCurrentFile()!, digest(""));
+    view.updateResults([], view.getCurrentFile()!, digest(""), "0.24.1");
     retry.finish();
     expect(findByClass(content, "docwen-proofread-status")?.textContent).toBe("No issues found");
   });
@@ -136,7 +136,7 @@ describe("AssistantView", () => {
         range: { start: { offset: 0, line: 0, column: 0 }, end: { offset: 1, line: 0, column: 1 } },
         matched_text: "（", error_text: "（", rule_key: "symbol_pair",
         suggestion: "Unmatched Symbol", error_type: "symbol", source: "pairing",
-      }], view.getCurrentFile()!, digest("（"));
+      }], view.getCurrentFile()!, digest("（"), "0.24.1");
       const content = view.containerEl.children[1] as HTMLElement;
       expect(findByClass(content, "docwen-proofread-rule")?.textContent).toBe("符号缺少配对");
       expect(findByClass(content, "docwen-proofread-item")?.getAttribute("aria-label"))
@@ -170,7 +170,7 @@ describe("AssistantView", () => {
       range: { start: { offset: column, line: 0, column }, end: { offset: column + 1, line: 0, column: column + 1 } },
       matched_text: column === 0 ? "A" : "😀", error_text: "issue", rule_key: "typo", suggestion: "", error_type: "typo", source: "fixture",
     }));
-    f.view.updateResults(reports, f.currentFile.value, digest(f.content.value));
+    f.view.updateResults(reports, f.currentFile.value, digest(f.content.value), "0.24.1");
     const [first, second] = f.root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item");
     let finish!: () => void;
     f.revealLeaf.mockImplementationOnce(() => new Promise<void>((resolve, reject) => {
@@ -192,7 +192,7 @@ describe("AssistantView", () => {
       range: { start: { line: 0, column, offset: column }, end: { line: 0, column: column + 1, offset: column + 1 } },
       matched_text: "（", error_text: "（", rule_key: "symbol_pair", suggestion: "", error_type: "symbol", source: "pairing",
     }));
-    f.view.updateResults(issues, f.currentFile.value, digest(f.content.value));
+    f.view.updateResults(issues, f.currentFile.value, digest(f.content.value), "0.24.1");
     const second = f.root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item")[1];
     expect(second.getAttribute("aria-label")).toContain("Line 1 · Column 5");
     second.focus();
@@ -212,7 +212,7 @@ describe("AssistantView", () => {
     f.view.updateResults([{
       range: { start: { line: 0, column: 2, offset: 2 }, end: { line: endLine, column: endColumn, offset: 500 } },
       matched_text: matched, error_text: matched, rule_key: "typo", suggestion: "", error_type: "typo", source: "typo",
-    }], f.currentFile.value, digest(f.content.value));
+    }], f.currentFile.value, digest(f.content.value), "0.24.1");
     f.clickIssue();
     await vi.waitFor(() => expect(f.root.querySelector(".docwen-proofread-status")?.textContent).toContain("Run proofreading again"));
     expect(f.editor.focus).not.toHaveBeenCalled();
@@ -239,7 +239,7 @@ describe("AssistantView", () => {
       matched_text: column ? "😀" : "A", error_text: column ? "😀" : "A", rule_key: "typo",
       suggestion: "", error_type: "typo", source: "typo",
     }));
-    f.view.updateResults(issues, f.currentFile.value, digest(f.content.value));
+    f.view.updateResults(issues, f.currentFile.value, digest(f.content.value), "0.24.1");
     let finish!: () => void;
     f.leaf.setViewState.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
     const [first, second] = f.root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item");
@@ -278,7 +278,7 @@ describe("AssistantView", () => {
     f.view.updateResults([{
       range: { start: { line: 0, column: 1, offset: 1 }, end: { line: 1, column: 1, offset: 5 } },
       matched_text: "甲\r\n乙", error_text: "甲\r\n乙", rule_key: "typo", suggestion: "", error_type: "typo", source: "typo",
-    }], f.currentFile.value, digest(f.content.value));
+    }], f.currentFile.value, digest(f.content.value), "0.24.1");
     f.clickIssue();
     await vi.waitFor(() => expect(f.editor.setSelection).toHaveBeenCalledOnce());
     expect(f.field.value.slice(f.field.selectionStart, f.field.selectionEnd)).toBe("甲\n乙");
@@ -372,7 +372,7 @@ describe("AssistantView", () => {
       range: { start: { offset: 10, line: 1, column: 2 }, end: { offset: 13, line: 1, column: 5 } },
       matched_text: "bad", error_text: "bad", rule_key: "typo", suggestion: "good",
       error_type: "typo", source: "fixture",
-    }], f.currentFile.value, digest("heading\nA😀bad"));
+    }], f.currentFile.value, digest("heading\nA😀bad"), "0.24.1");
     f.clickIssue();
     await vi.waitFor(() => expect(f.editor.setSelection).toHaveBeenCalledWith({ line: 1, ch: 3 }, { line: 1, ch: 6 }));
   });
@@ -434,7 +434,7 @@ async function navigationFixture(path = "Proofread.md") {
     matched_text: "bad", error_text: "bad", rule_key: "typo", suggestion: "good",
     error_type: "typo", source: "fixture",
   };
-  const publishCurrent = () => view.updateResults([reportIssue], currentFile.value, digest(content.value));
+  const publishCurrent = () => view.updateResults([reportIssue], currentFile.value, digest(content.value), "0.24.1");
   publishCurrent();
   const root = view.containerEl.children[1] as HTMLElement;
   const clickIssue = () => {

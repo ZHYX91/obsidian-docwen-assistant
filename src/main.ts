@@ -51,7 +51,7 @@ import { RuntimeDisposer } from "./runtime/disposer";
 import { SettingsSaveCoordinator, settingsStorageScheduler, type SettingsSaveState } from "./runtime/settings-save";
 import { DocWenConnectionMonitor } from "./docwen/connection-monitor";
 import { DocWenProcessCoordinator } from "./docwen/process-coordinator";
-import { ProofreadReportCache } from "./runtime/proofread-report-cache";
+import { ProofreadReportCache, type ProofreadEnvironment } from "./runtime/proofread-report-cache";
 import { AssistantNoteContext } from "./host/assistant-note-context";
 
 /**
@@ -74,6 +74,7 @@ export default class DocWenPlugin extends Plugin {
   private runtimeEpoch = 0;
   private connectionGeneration = 0;
   private knownCoreVersion: string | null = null;
+  private coreVersionRevision = 0;
   private readonly proofreadReports = new ProofreadReportCache();
   private noteContext!: AssistantNoteContext;
   private unloaded = false;
@@ -126,8 +127,11 @@ export default class DocWenPlugin extends Plugin {
    */
   public async runDoctorCheck(): Promise<void> {
     await this.actionRunner.run({ key: "doctor", kind: "doctor" }, "noticeDoctorFailed", async ({ signal }) => {
+      const generation = this.connectionGeneration;
       await this.checkGuiConnectionSilently(signal);
+      if (this.unloaded || generation !== this.connectionGeneration) return;
       const report = await this.connectionMonitor.check(signal);
+      if (this.unloaded || generation !== this.connectionGeneration) return;
       this.refreshSidebarFiles();
       showNotice(t("noticeDoctorSuccess", { version: report.productVersion }), 8000);
     });
@@ -155,6 +159,7 @@ export default class DocWenPlugin extends Plugin {
   public resetDocWenRuntime(): void {
     ++this.connectionGeneration;
     this.knownCoreVersion = null;
+    ++this.coreVersionRevision;
     this.operations?.cancelAll();
     this.connectionMonitor.reset();
     this.guiConnectionMonitor?.reset();
@@ -172,7 +177,9 @@ export default class DocWenPlugin extends Plugin {
     if (machineState !== "unchecked" && machineState !== "checking") return;
     try {
       await this.connectionMonitor.check();
-      if (!this.unloaded && generation === this.connectionGeneration) this.refreshSidebarFiles();
+      if (!this.unloaded && generation === this.connectionGeneration) {
+        this.refreshSidebarFiles();
+      }
     } catch {
       // The settings status row presents the typed failure without a popup.
     }
@@ -221,7 +228,20 @@ export default class DocWenPlugin extends Plugin {
     );
     this.connectionMonitor = new DocWenConnectionMonitor(
       () => this.connectionMode,
-      (signal) => this.docwen.doctor(signal),
+      async (signal) => {
+        // Capture at the actual health request, not at each caller awaiting a
+        // coalesced check. A late older health reply cannot undo a newer task.
+        const epoch = this.runtimeEpoch;
+        const generation = this.connectionGeneration;
+        const revision = this.coreVersionRevision;
+        const report = await this.docwen.doctor(signal);
+        if (report.allOk && !signal?.aborted && !this.unloaded
+          && epoch === this.runtimeEpoch && generation === this.connectionGeneration
+          && (revision === this.coreVersionRevision || this.knownCoreVersion === report.productVersion)) {
+          this.observeCoreVersion(report.productVersion);
+        }
+        return report;
+      },
     );
     this.runtimeDisposer.add(() => this.docwen.dispose());
     this.capabilities = new DocWenCapabilityService(this.docwen);
@@ -385,6 +405,7 @@ export default class DocWenPlugin extends Plugin {
         this.proofreadReports,
         () => this.proofreadEnvironment(),
         this.noteContext,
+        (environment, producerVersion) => this.acceptProofreadVersion(environment, producerVersion),
       ),
     );
 
@@ -510,15 +531,36 @@ export default class DocWenPlugin extends Plugin {
     }
   }
 
-  private proofreadEnvironment(): string {
-    const status = this.connectionMonitor.getStatus();
-    if (status.state === "connected") this.knownCoreVersion = status.productVersion;
+  private proofreadEnvironment(): ProofreadEnvironment {
     const settings = this.settings;
-    return JSON.stringify([
-      this.connectionGeneration, this.connectionMode, settings.docwenCliPath,
-      this.knownCoreVersion,
-      settings.proofreadTypo, settings.proofreadSymbol, settings.proofreadPunct, settings.proofreadSensitive,
-    ]);
+    return {
+      key: JSON.stringify([
+        this.connectionGeneration, this.connectionMode, settings.docwenCliPath,
+        settings.proofreadTypo, settings.proofreadSymbol, settings.proofreadPunct, settings.proofreadSensitive,
+      ]),
+      coreVersion: this.knownCoreVersion,
+      coreVersionRevision: this.coreVersionRevision,
+    };
+  }
+
+  private observeCoreVersion(version: string): boolean {
+    if (this.knownCoreVersion === version) return false;
+    this.knownCoreVersion = version;
+    ++this.coreVersionRevision;
+    return true;
+  }
+
+  private acceptProofreadVersion(environment: ProofreadEnvironment, producerVersion: string): void {
+    if (this.unloaded || environment.key !== this.proofreadEnvironment().key) return;
+    // A later authenticated health/report observation must not be rolled back by
+    // an older task, even when the executable path and selected rules match.
+    if (environment.coreVersionRevision !== this.coreVersionRevision && this.knownCoreVersion !== producerVersion) return;
+    if (!this.observeCoreVersion(producerVersion)) return;
+    const epoch = this.runtimeEpoch;
+    const generation = this.connectionGeneration;
+    queueMicrotask(() => {
+      if (!this.unloaded && epoch === this.runtimeEpoch && generation === this.connectionGeneration) this.refreshSidebarFiles();
+    });
   }
 
   private async showAssistantSidebar(): Promise<void> {

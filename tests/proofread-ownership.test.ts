@@ -36,7 +36,7 @@ function deferred<T>() {
 async function pendingRefresh() {
   const operations = new OperationCoordinator();
   const file = Object.assign(new TFile(), { name: "B.md", path: "Notes/B.md" });
-  const report = { issues: [], warnings: [] };
+  const report = { issues: [], warnings: [], producerVersion: "0.24.1" };
   const started = deferred<AbortSignal>();
   const validation = deferred<typeof report>();
   const reveal = deferred<void>();
@@ -77,8 +77,8 @@ async function pendingRefresh() {
   leaves.push(observer.leaf, owner.leaf);
   await observer.onOpen();
   await owner.onOpen();
-  observer.updateResults([], file, "b".repeat(64));
-  owner.updateResults([], file, "c".repeat(64));
+  observer.updateResults([], file, "b".repeat(64), "0.24.1");
+  owner.updateResults([], file, "c".repeat(64), "0.24.1");
   const updates = vi.spyOn(owner, "updateResults");
   const observerUpdates = vi.spyOn(observer, "updateResults");
   owner.containerEl.querySelector<HTMLElement>('[data-docwen-view-key="proofread-current-file"]')!.click();
@@ -104,7 +104,8 @@ async function pendingRefresh() {
       expect(updates).not.toHaveBeenCalled();
       expect(completion).not.toHaveBeenCalled();
     } else {
-      expect(updates).toHaveBeenCalledWith([], file, "a".repeat(64), "");
+      expect(updates).toHaveBeenCalledWith([], file, "a".repeat(64), "0.24.1",
+        { key: "", coreVersion: null, coreVersionRevision: 0 });
       expect(completion).toHaveBeenCalledOnce();
     }
     expect(operations.getSnapshot().operations).toEqual([]);

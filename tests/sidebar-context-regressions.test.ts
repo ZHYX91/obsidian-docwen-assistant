@@ -47,9 +47,9 @@ async function fixture() {
   const markdownLeaves: WorkspaceLeaf[] = [];
   const views: AssistantView[] = [];
   const tasks: Promise<void>[] = [];
-  const environment = { value: "core-instance:1;checks:all" };
+  const environment = { value: "core-instance:1;checks:all", coreVersion: null as string | null, coreVersionRevision: 0 };
   let globalFile: TFile | null = null;
-  const steps: Array<{ issues: ProofreadIssue[]; started: ReturnType<typeof deferred<void>>; gate?: ReturnType<typeof deferred<void>> }> = [];
+  const steps: Array<{ issues: ProofreadIssue[]; producerVersion: string; started: ReturnType<typeof deferred<void>>; gate?: ReturnType<typeof deferred<void>> }> = [];
   const inspectedInputs: string[] = [];
   const app = {
     workspace: {
@@ -75,7 +75,7 @@ async function fixture() {
     if (!step) throw new Error("Unexpected Core validation: note changes must not start proofreading.");
     step.started.resolve();
     await step.gate?.promise;
-    return { file: "source.md", issues: step.issues, warnings: [] };
+    return { file: "source.md", issues: step.issues, warnings: [], producerVersion: step.producerVersion };
   });
   let currentView!: AssistantView;
   const proofread = new ProofreadActions(
@@ -121,14 +121,16 @@ async function fixture() {
   }
   async function open(container = root) {
     const leaf = { app, getContainer: () => container } as unknown as WorkspaceLeaf;
-    const view = new AssistantView(leaf, operations, actions, reports, () => environment.value);
+    const view = new AssistantView(leaf, operations, actions, reports, () => ({
+      key: environment.value, coreVersion: environment.coreVersion, coreVersionRevision: environment.coreVersionRevision,
+    }));
     currentView = view;
     views.push(view);
     await view.onOpen();
     return view;
   }
-  function next(issues: ProofreadIssue[], held = false) {
-    const step = { issues, started: deferred<void>(), ...(held ? { gate: deferred<void>() } : {}) };
+  function next(issues: ProofreadIssue[], held = false, producerVersion = "0.24.1") {
+    const step = { issues, producerVersion, started: deferred<void>(), ...(held ? { gate: deferred<void>() } : {}) };
     steps.push(step);
     return step;
   }
@@ -451,6 +453,67 @@ describe("sidebar note context through the public proofreading action", () => {
     await f.run(view, []);
     expect(view.containerEl.textContent).toContain(t("proofreadNoIssues"));
     expect(f.validate).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([0, 1])("retains a completed %s-issue report when first health discovers its authenticated producer", async count => {
+    const f = await fixture();
+    const a = f.note("A.md");
+    f.focus(a);
+    const view = await f.open();
+    await f.run(view, count ? [issue()] : []);
+    const report = f.reports.get(a.file);
+    expect(report?.producerVersion).toBe("0.24.1");
+    expect(f.environment.coreVersion).toBeNull();
+    f.environment.coreVersion = "0.24.1";
+    f.environment.coreVersionRevision += 1;
+    view.refreshActiveFile();
+    await vi.waitFor(() => expect(view.containerEl.querySelector(".docwen-proofread-root")?.getAttribute("data-docwen-report-state")).toBe("ready"));
+    expect(issues(view)).toHaveLength(count);
+    if (!count) expect(view.containerEl.textContent).toContain(t("proofreadNoIssues"));
+    expect(f.reports.get(a.file)).toBe(report);
+    expect(f.validate).toHaveBeenCalledOnce();
+  });
+
+  it("invalidates a different authenticated Core version and accepts a fresh run from the upgraded Core", async () => {
+    const f = await fixture();
+    f.environment.coreVersion = "0.24.1";
+    const a = f.note("A.md");
+    f.focus(a);
+    const view = await f.open();
+    await f.run(view, [issue()]);
+    f.environment.coreVersion = "0.24.2";
+    f.environment.coreVersionRevision += 1;
+    view.refreshActiveFile();
+    await vi.waitFor(() => expect(view.containerEl.textContent).toContain(t("sidebarProofreadEnvironmentChanged")));
+    expect(issues(view)).toHaveLength(0);
+    expect(f.validate).toHaveBeenCalledOnce();
+    f.next([issue()], false, "0.24.2");
+    await f.clickProofread(view);
+    expect(issues(view)).toHaveLength(1);
+    expect(f.reports.get(a.file)?.producerVersion).toBe("0.24.2");
+    expect(view.containerEl.querySelector(".docwen-proofread-root")?.getAttribute("data-docwen-report-state")).toBe("ready");
+    expect(f.validate).toHaveBeenCalledTimes(2);
+  });
+
+  it.each(["rules", "target", "Core version"])("keeps a late report stale when its %s changed while validation was running", async change => {
+    const f = await fixture();
+    const a = f.note("A.md");
+    f.focus(a);
+    const view = await f.open();
+    const step = f.next([issue()], true);
+    const running = f.clickProofread(view);
+    await step.started.promise;
+    if (change === "Core version") {
+      f.environment.coreVersion = "0.24.2";
+      f.environment.coreVersionRevision += 1;
+    } else f.environment.value = change === "rules" ? "core-instance:1;checks:symbol" : "core-instance:2;checks:all";
+    step.gate!.resolve();
+    await running;
+    expect(view.containerEl.textContent).toContain(t("sidebarProofreadEnvironmentChanged"));
+    expect(issues(view)).toHaveLength(0);
+    expect(f.reports.get(a.file)?.producerVersion).toBe("0.24.1");
+    expect(f.reports.get(a.file)?.environment).toBe("core-instance:1;checks:all");
+    expect(f.validate).toHaveBeenCalledOnce();
   });
 
   it("explains a changed proofreading environment even after a content-stale note is undone", async () => {

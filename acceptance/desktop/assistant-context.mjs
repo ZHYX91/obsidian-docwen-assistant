@@ -370,9 +370,12 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(reloadedPlugin !== plugin, "Plugin reload reused the previous runtime");
     reloadedValidate = reloadedPlugin.docwen.validate;
     let reloadValidateCalls = 0;
+    const reloadProducerVersions = [];
     reloadedPlugin.docwen.validate = async function (...args) {
       reloadValidateCalls += 1;
-      return reloadedValidate.apply(this, args);
+      const report = await reloadedValidate.apply(this, args);
+      reloadProducerVersions.push(report.producerVersion);
+      return report;
     };
     app.workspace.setActiveLeaf(leafA, { focus: true });
     check(app.commands.executeCommandById("docwen-assistant:open-assistant-sidebar"), "Sidebar command unavailable after plugin reload");
@@ -380,6 +383,35 @@ export async function runAssistantContextHostProbes(app, hooks) {
     check(issues().length === 0 && reloadValidateCalls === 0, "Reload restored a persisted report or started automatic proofreading");
     observations.reloadValidateCalls = reloadValidateCalls;
     checks.push("Assistant: disabling and enabling the real plugin created a fresh runtime with no restored report and no automatic validation");
+
+    // The settings matrix warmed the old instance. Exercise the public cold
+    // ordering on this new instance so that it cannot hide first-discovery bugs.
+    check(reloadedPlugin.getDocWenConnectionStatus().state === "unchecked", "Reload unexpectedly performed a Machine health check");
+    await click(button("proofread-current-file"));
+    await until(() => reloadValidateCalls === 1, "one fresh-instance validation");
+    await until(() => !reloadedPlugin.operations.getSnapshot().operations.some(item => item.kind === "proofread")
+      && state(root()) === "ready" && issues().length === countA, "fresh-instance completed report");
+    const beforeHealth = { ...reloadedPlugin.getDocWenConnectionStatus() };
+    check(beforeHealth.state === "unchecked", "A validation incorrectly marked connection health as checked");
+    app.setting.open();
+    const firstSettings = app.setting.openTabById("docwen-assistant");
+    firstSettings.containerEl.querySelector('[role="tab"]')?.click();
+    await until(() => reloadedPlugin.getDocWenConnectionStatus().state === "connected", "first settings health discovery");
+    const afterHealth = { ...reloadedPlugin.getDocWenConnectionStatus() };
+    check(reloadProducerVersions.length === 1 && afterHealth.productVersion === reloadProducerVersions[0],
+      "The first health discovery did not match the actual validation producer");
+    await hooks.screenshot("assistant-first-settings-discovery", firstSettings.containerEl.ownerDocument);
+    await hooks.closeSettings();
+    app.workspace.setActiveLeaf(leafA, { focus: true });
+    await until(() => sidebarLeaf()?.view.getCurrentFile() === fileA && state(root()) === "ready"
+      && issues().length === countA, "report retained after first settings discovery");
+    check(reloadValidateCalls === 1, "First settings discovery triggered an extra validation");
+    check(leafA.view.editor.getValue() === sourceA && await app.vault.read(fileA) === sourceA,
+      "First settings discovery changed the source note");
+    observations.firstSettingsDiscovery = { beforeHealth, afterHealth, producerVersion: reloadProducerVersions[0],
+      validateCalls: reloadValidateCalls, issues: issues().length, reportPreserved: true, sourcePreserved: true };
+    await hooks.screenshot("assistant-after-first-settings-discovery", doc);
+    checks.push("Assistant: a fresh plugin completed real proofreading before its first Settings health check; same-version discovery retained that exact report without another validation or source change");
     return { checks, limitations, observations, failures };
   } catch (error) {
     observations.failure = String(error);
@@ -391,6 +423,8 @@ export async function runAssistantContextHostProbes(app, hooks) {
   } finally {
     plugin.docwen.validate = validate;
     if (reloadedPlugin && reloadedValidate) reloadedPlugin.docwen.validate = reloadedValidate;
+    const settings = app.setting.activeTab?.containerEl;
+    if (settings?.isConnected && settings.getBoundingClientRect().width > 0) await hooks.closeSettings();
     for (const split of shortPanes) split.detach();
     if (popout && !popout.closed) {
       popoutSidebar?.detach();

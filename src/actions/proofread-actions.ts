@@ -54,7 +54,7 @@ export class ProofreadActions {
           if (!canPublish()) return null;
           return snapshot.publish(async () => {
             if (!canPublish()) return null;
-            view.updateResults(report.issues, file, snapshot.proofreadSourceDigest(), environment);
+            view.updateResults(report.issues, file, snapshot.proofreadSourceDigest(), report.producerVersion, environment);
             return report;
           });
         });

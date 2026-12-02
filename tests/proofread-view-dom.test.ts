@@ -68,7 +68,7 @@ describe("proofreading view DOM integration", () => {
   it("releases a closed report's DOM and opening reference while preserving reopen generations", async () => {
     const { view, root } = await createFixture();
     Object.assign(view.leaf, { view });
-    view.updateResults(Array.from({ length: 401 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults(Array.from({ length: 401 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     const loadMore = root.querySelector<HTMLButtonElement>(".docwen-proofread-more")!;
     const currentOpening = AssistantView.captureLeafOpening(view.leaf);
     const openings = Reflect.get(AssistantView, "leafOpenings") as WeakMap<object, { count: number; view?: AssistantView }>;
@@ -108,7 +108,7 @@ describe("proofreading view DOM integration", () => {
     const otherWindow = new Window();
     try {
       vi.stubGlobal("document", otherWindow.document);
-      view.updateResults(Array.from({ length: 201 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""));
+      view.updateResults(Array.from({ length: 201 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
       const more = root.querySelector<HTMLButtonElement>(".docwen-proofread-more")!;
       more.focus();
       more.click();
@@ -122,7 +122,7 @@ describe("proofreading view DOM integration", () => {
 
   it("bounds the initial DOM for ten thousand issues and reports the full total", async () => {
     const { view, root } = await createFixture();
-    view.updateResults(Array.from({ length: 10_000 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults(Array.from({ length: 10_000 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     expect(root.querySelectorAll(".docwen-proofread-item")).toHaveLength(200);
     expect(root.querySelector(".docwen-proofread-count")?.textContent).toBe(t("proofreadIssueCount", { shown: "200", total: "10000" }));
     expect(root.querySelector(".docwen-proofread-more")?.textContent).toBe(t("proofreadLoadMore", { count: "200" }));
@@ -130,7 +130,7 @@ describe("proofreading view DOM integration", () => {
 
   it("makes every issue reachable, keeps scroll, and moves keyboard focus into each new batch", async () => {
     const { view, root } = await createFixture();
-    view.updateResults(Array.from({ length: 401 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults(Array.from({ length: 401 }, (_, index) => issue(`issue-${index}`, index)), view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     const first = root.querySelector(".docwen-proofread-item");
     const sort = root.querySelectorAll(".docwen-proofread-btn")[1];
     for (const [count, firstNew] of [[400, 200], [401, 400]]) {
@@ -151,7 +151,7 @@ describe("proofreading view DOM integration", () => {
   it("retains loaded results across sorting and RTL locale changes, and resets for a new report", async () => {
     const { plugin, view, root } = await createFixture();
     const issues = Array.from({ length: 450 }, (_, index) => issue(`issue-${index}`, index, index === 449 ? "sensitive" : "typo"));
-    view.updateResults(issues, view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults(issues, view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     root.querySelector<HTMLButtonElement>(".docwen-proofread-more")!.click();
     root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-btn")[1].click();
     expect(root.querySelectorAll(".docwen-proofread-item")).toHaveLength(400);
@@ -164,7 +164,7 @@ describe("proofreading view DOM integration", () => {
     expect(document.activeElement?.textContent).toBe(t("proofreadLoadMore", { count: "50" }));
     expect(root.querySelectorAll(".docwen-proofread-item")).toHaveLength(400);
     const obsolete = root.querySelector<HTMLButtonElement>(".docwen-proofread-more")!;
-    view.updateResults(issues, view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults(issues, view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     obsolete.click();
     expect(root.querySelectorAll(".docwen-proofread-item")).toHaveLength(200);
     const closed = root.querySelector<HTMLButtonElement>(".docwen-proofread-more")!;
@@ -181,7 +181,7 @@ describe("proofreading view DOM integration", () => {
 
   it("updates an open report through saveSettings, including direction and accessible labels", async () => {
     const { plugin, view, root, saved } = await createFixture();
-    view.updateResults([], view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults([], view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     plugin.settings.language = "zh-CN";
     await plugin.saveSettings();
     expect(getCurrentLocale()).toBe("zh-cn");
@@ -200,7 +200,7 @@ describe("proofreading view DOM integration", () => {
 
   it("does not replace controls or lose focus for another operation or an unchanged locale", async () => {
     const { plugin, view, operations, root } = await createFixture();
-    view.updateResults([], view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults([], view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     const refresh = root.querySelector<HTMLButtonElement>("button")!;
     refresh.focus();
     const unrelated = operations.begin({ key: "export:Other.md", kind: "export" });
@@ -233,7 +233,7 @@ describe("proofreading view DOM integration", () => {
   it("keeps cancellation in its main button and retains the last successful report", async () => {
     const { view, root, operations, lookup } = await createFixture();
     const file = view.getCurrentFile()!;
-    view.updateResults([issue("original", 0)], file, proofreadSourceDigest(""));
+    view.updateResults([issue("original", 0)], file, proofreadSourceDigest(""), "0.24.1");
     const first = operations.begin({ key: "proofread", kind: "proofread" });
     const canPublishFirst = view.ownOperation(first, file);
     const latest = operations.begin({ key: "proofread", kind: "proofread" });
@@ -263,7 +263,7 @@ describe("proofreading view DOM integration", () => {
 
   it("preserves the focused issue and list scroll across a language change", async () => {
     const { plugin, view, root } = await createFixture();
-    view.updateResults([issue("first", 1), issue("second", 2)], view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults([issue("first", 1), issue("second", 2)], view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-item")[1].focus();
     const list = root.querySelector<HTMLElement>(".docwen-proofread-list")!;
     list.scrollTop = 120;
@@ -276,7 +276,7 @@ describe("proofreading view DOM integration", () => {
 
   it("retains the sort control's keyboard focus after activation", async () => {
     const { view, root } = await createFixture();
-    view.updateResults([issue("later", 2, "symbol_pair"), issue("earlier", 1)], view.getCurrentFile()!, proofreadSourceDigest(""));
+    view.updateResults([issue("later", 2, "symbol_pair"), issue("earlier", 1)], view.getCurrentFile()!, proofreadSourceDigest(""), "0.24.1");
     const sort = root.querySelectorAll<HTMLButtonElement>(".docwen-proofread-btn")[1];
     sort.focus();
     sort.click();

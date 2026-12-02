@@ -125,7 +125,7 @@ describe("Assistant sidebar opening", () => {
     const view = await first;
     fixture.current.file = file("Report.md");
     view.refreshActiveFile();
-    view.updateResults([], fixture.current.file, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855");
+    view.updateResults([], fixture.current.file, "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "0.24.1");
     const report = root(view).querySelector(".docwen-proofread-status");
     root(view).scrollTop = 82;
     button(view, "sort").focus();

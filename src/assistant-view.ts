@@ -13,7 +13,7 @@ import type { Translations } from "./i18n/types";
 import type { ProofreadIssue } from "./docwen";
 import { showNotice } from "./host/notices";
 import { AssistantNoteContext, currentProofreadDigest } from "./host/assistant-note-context";
-import { ProofreadReportCache, type CachedProofreadReport, type ProofreadSortMode } from "./runtime/proofread-report-cache";
+import { ProofreadReportCache, type CachedProofreadReport, type ProofreadSortMode, type ProofreadEnvironment } from "./runtime/proofread-report-cache";
 import {
   type OperationCoordinator,
   type OperationItem,
@@ -94,8 +94,9 @@ export class AssistantView extends ItemView {
     private readonly operations: OperationCoordinator,
     private readonly actions: AssistantViewActions,
     private readonly reports = new ProofreadReportCache(),
-    private readonly getEnvironment: () => string = () => "",
+    private readonly getEnvironment: () => ProofreadEnvironment = () => ({ key: "", coreVersion: null, coreVersionRevision: 0 }),
     notes?: AssistantNoteContext,
+    private readonly observeProducer: (environment: ProofreadEnvironment, producerVersion: string) => void = () => {},
   ) {
     super(leaf);
     this.notes = notes ?? new AssistantNoteContext(this.app);
@@ -247,8 +248,14 @@ export class AssistantView extends ItemView {
     return this.currentLocalFile();
   }
 
-  getReportEnvironment(): string {
+  getReportEnvironment(): ProofreadEnvironment {
     return this.getEnvironment();
+  }
+
+  private reportEnvironmentChanged(report: CachedProofreadReport): boolean {
+    const current = this.getEnvironment();
+    return report.environment !== current.key
+      || (current.coreVersion !== null && report.producerVersion !== current.coreVersion);
   }
 
   private visibleOperation(): OperationItem | null {
@@ -272,16 +279,17 @@ export class AssistantView extends ItemView {
     this.presentationInterrupted = false;
   }
 
-  updateResults(issues: ProofreadIssue[], file: TFile, sourceSha256: string, environment = this.getEnvironment()): void {
+  updateResults(issues: ProofreadIssue[], file: TFile, sourceSha256: string, producerVersion: string, environment = this.getEnvironment()): void {
     if (!this.sidebarOpen || this.app.vault.getFileByPath(file.path) !== file) return;
-    const report = this.reports.remember(file, issues, sourceSha256, environment);
+    this.observeProducer(environment, producerVersion);
+    const report = this.reports.remember(file, issues, sourceSha256, environment.key, producerVersion);
     // Switching notes while a validated source finishes must not replace the selected note's report.
     if (this.currentLocalFile() !== this.currentFile) this.refreshActiveFile();
     if (file !== this.currentFile) return;
     this.cancelled = false;
     this.sourceCheck?.abort();
     this.loadCurrentReport(report);
-    this.environmentChanged = environment !== this.getEnvironment();
+    this.environmentChanged = this.reportEnvironmentChanged(report);
     this.reportState = this.environmentChanged ? "stale" : "ready";
     this.stale = this.environmentChanged;
     this.render();
@@ -300,7 +308,7 @@ export class AssistantView extends ItemView {
       && this.report === report && this.currentFile === file;
     const update = (digest: string | null): void => {
       if (!isCurrent()) return;
-      const environmentChanged = report.environment !== this.getEnvironment();
+      const environmentChanged = this.reportEnvironmentChanged(report);
       const state = digest === report.sourceSha256 && !environmentChanged ? "ready" : "stale";
       if (state === this.reportState && environmentChanged === this.environmentChanged) return;
       this.environmentChanged = environmentChanged;

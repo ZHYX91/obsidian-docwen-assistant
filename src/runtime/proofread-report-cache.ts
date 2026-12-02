@@ -3,6 +3,12 @@ import type { ProofreadIssue } from "../docwen";
 
 export type ProofreadSortMode = "line" | "rule";
 
+export interface ProofreadEnvironment {
+  readonly key: string;
+  readonly coreVersion: string | null;
+  readonly coreVersionRevision: number;
+}
+
 export interface ProofreadPresentation {
   sortMode: ProofreadSortMode;
   visibleIssueCount: number;
@@ -15,6 +21,7 @@ export interface CachedProofreadReport {
   readonly issues: ProofreadIssue[];
   readonly sourceSha256: string;
   readonly environment: string;
+  readonly producerVersion: string;
   readonly revision: number;
   readonly presentation: ProofreadPresentation;
 }
@@ -41,13 +48,13 @@ export class ProofreadReportCache {
     return entry.report;
   }
 
-  remember(file: TFile, issues: ProofreadIssue[], sourceSha256: string, environment: string): CachedProofreadReport {
+  remember(file: TFile, issues: ProofreadIssue[], sourceSha256: string, environment: string, producerVersion: string): CachedProofreadReport {
     const report: CachedProofreadReport = {
-      file, issues, sourceSha256, environment, revision: ++this.revision,
+      file, issues, sourceSha256, environment, producerVersion, revision: ++this.revision,
       presentation: { sortMode: "line", visibleIssueCount: 200, scrollTop: 0, panelTop: 0 },
     };
     this.delete(file);
-    const bytes = Buffer.byteLength(JSON.stringify({ issues, sourceSha256, environment }), "utf8");
+    const bytes = Buffer.byteLength(JSON.stringify({ issues, sourceSha256, environment, producerVersion }), "utf8");
     // An oversized successful report remains usable in its current view, without evicting useful history.
     if (this.maxEntries <= 0 || bytes > this.maxBytes) return report;
     while (this.reports.size >= this.maxEntries || this.bytes + bytes > this.maxBytes) {

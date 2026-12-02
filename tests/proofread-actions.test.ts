@@ -89,6 +89,7 @@ describe("ProofreadActions", () => {
     const docwen = {
       validate: vi.fn().mockResolvedValue({
         file: "source.md",
+        producerVersion: "0.24.1",
         issues, warnings: [],
       }),
     };
@@ -108,7 +109,8 @@ describe("ProofreadActions", () => {
     const file = { name: "Proofread example.md", path: "Examples/Proofread example.md" };
 
     const ownOperation = vi.fn(() => () => true);
-    await actions.run(file as never, { captureLifetime: () => () => true, ownOperation, getReportEnvironment: () => "rules-and-core", updateResults: state.updateResults } as never);
+    const environment = { key: "rules-and-target", coreVersion: null, coreVersionRevision: 0 };
+    await actions.run(file as never, { captureLifetime: () => () => true, ownOperation, getReportEnvironment: () => environment, updateResults: state.updateResults } as never);
     expect(ownOperation).toHaveBeenCalledWith(expect.objectContaining({ signal }), file);
 
     expect(capabilities.requireAction).toHaveBeenCalledWith(
@@ -125,7 +127,8 @@ describe("ProofreadActions", () => {
       issues,
       file,
       "a".repeat(64),
-      "rules-and-core",
+      "0.24.1",
+      environment,
     );
     expect(state.notices).toEqual(["noticeProofreadSuccess:1"]);
   });

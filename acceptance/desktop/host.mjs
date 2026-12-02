@@ -200,7 +200,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
             const button = doc.getElementById("number-suite-settings-tab-" + item.tab);
             check(button, "Number Suite native menu tab missing: " + item.tab);
             button.click();
-            await until(() => button.getAttribute("aria-selected") === "true", "Number Suite menu tab " + item.tab);
+            await until(() => doc.getElementById("number-suite-settings-tab-" + item.tab)?.getAttribute("aria-selected") === "true",
+              "Number Suite menu tab " + item.tab);
             const panel = doc.getElementById("number-suite-settings-panel-" + item.tab);
             const controls = [...panel.querySelectorAll("select:not(.is-measuring)")].filter(control => {
               const values = [...control.options].map(option => option.value);
@@ -244,6 +245,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           await until(() => language()?.selectedOptions[0]?.text === label, id + " language " + label);
           return true;
         };
+        try {
         await selectLanguage("English");
         const labels = tabs().map(control => control.textContent.trim());
         for (let index = 0; index < Math.max(1, labels.length); index++) {
@@ -319,6 +321,15 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
           await selectLanguage("English");
         }
         settingsCoverage.push({ id, theme, tabs: labels, locales, separateWindow: doc !== document, renderedPages, narrowViewport, nativeSelectReview });
+        } catch (error) {
+          await screenshot(`${id}-${theme.toLowerCase()}-settings-failure`, doc);
+          throw error;
+        } finally {
+          // A failed probe must not leave a translated tab selected for the
+          // independent product workflows that continue after this matrix.
+          await selectLanguage("English");
+          tabs()[0]?.click();
+        }
       }
     }
     await chooseTheme("Light");
@@ -366,6 +377,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss }) {
   } catch (error) {
     failures.push("settings matrix: " + String(error));
     await screenshot("settings-matrix-failure", app.setting.activeTab?.containerEl.ownerDocument ?? document);
+  } finally {
+    await chooseTheme("Light");
     await closeSettings();
   }
   check(app.commands.executeCommandById("chrono-notes:open-daily-note"), "Daily note command unavailable");
