@@ -537,12 +537,12 @@ describe("DocWenPlugin lifecycle", () => {
 
   it("publishes an in-flight health report for the same newly observed Core version", async () => {
     const { plugin, view } = await versionFixture();
-    const report = Promise.withResolvers<HealthReport>();
-    state.doctor = vi.fn(() => report.promise);
+    let finish!: (value: HealthReport) => void;
+    state.doctor = vi.fn(() => new Promise<HealthReport>(resolve => { finish = resolve; }));
     const checking = plugin.checkDocWenConnectionSilently();
     await vi.waitFor(() => expect(state.doctor).toHaveBeenCalledOnce());
     view.observeProducer(view.getReportEnvironment(), "0.24.2");
-    report.resolve({ allOk: true, productVersion: "0.24.2", checks: [] });
+    finish({ allOk: true, productVersion: "0.24.2", checks: [] });
     await checking;
     expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "connected", productVersion: "0.24.2" });
     plugin.onunload();
