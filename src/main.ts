@@ -50,6 +50,7 @@ import { OperationStatus } from "./operation-status";
 import { RuntimeDisposer } from "./runtime/disposer";
 import { SettingsSaveCoordinator, settingsStorageScheduler, type SettingsSaveState } from "./runtime/settings-save";
 import { DocWenConnectionMonitor } from "./docwen/connection-monitor";
+import { LocalCliError } from "./docwen/errors";
 import { DocWenProcessCoordinator } from "./docwen/process-coordinator";
 import { ProofreadReportCache, type ProofreadEnvironment } from "./runtime/proofread-report-cache";
 import { AssistantNoteContext } from "./host/assistant-note-context";
@@ -228,19 +229,19 @@ export default class DocWenPlugin extends Plugin {
     );
     this.connectionMonitor = new DocWenConnectionMonitor(
       () => this.connectionMode,
-      async (signal) => {
-        // Capture at the actual health request, not at each caller awaiting a
-        // coalesced check. A late older health reply cannot undo a newer task.
+      (signal) => this.docwen.doctor(signal),
+      () => {
+        // Capture once for the shared request and check again when it would publish.
         const epoch = this.runtimeEpoch;
         const generation = this.connectionGeneration;
         const revision = this.coreVersionRevision;
-        const report = await this.docwen.doctor(signal);
-        if (report.allOk && !signal?.aborted && !this.unloaded
-          && epoch === this.runtimeEpoch && generation === this.connectionGeneration
-          && (revision === this.coreVersionRevision || this.knownCoreVersion === report.productVersion)) {
-          this.observeCoreVersion(report.productVersion);
-        }
-        return report;
+        return (report) => {
+          if (this.unloaded || epoch !== this.runtimeEpoch || generation !== this.connectionGeneration
+            || (revision !== this.coreVersionRevision && this.knownCoreVersion !== report.productVersion)) {
+            throw new LocalCliError("cli_cancelled", "DocWen connection check is no longer current.");
+          }
+          if (report.allOk) this.observeCoreVersion(report.productVersion);
+        };
       },
     );
     this.runtimeDisposer.add(() => this.docwen.dispose());

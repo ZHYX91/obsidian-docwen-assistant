@@ -18,6 +18,7 @@ export class DocWenConnectionMonitor {
   constructor(
     private readonly resolveMode: () => DocWenConnectionMode,
     private readonly checkHealth: (signal?: AbortSignal) => Promise<HealthReport>,
+    private readonly prepareReportHandler?: () => (report: HealthReport) => void,
   ) {}
 
   getStatus(): DocWenConnectionStatus {
@@ -72,10 +73,12 @@ export class DocWenConnectionMonitor {
     controller: AbortController,
   ): Promise<HealthReport> {
     try {
+      const handleReport = this.prepareReportHandler?.();
       const report = await this.checkHealth(controller.signal);
       if (generation !== this.generation || controller.signal.aborted) {
         throw new LocalCliError("cli_cancelled", "DocWen connection check was cancelled.");
       }
+      handleReport?.(report);
       if (!report.allOk) {
         throw new LocalCliError("cli_health_failed", "DocWen reported a failed health check.", {
           checks: report.checks,
@@ -87,7 +90,8 @@ export class DocWenConnectionMonitor {
       return report;
     } catch (error) {
       if (generation === this.generation) {
-        this.status = controller.signal.aborted
+        const cancelled = controller.signal.aborted || (error instanceof LocalCliError && error.code === "cli_cancelled");
+        this.status = cancelled
           ? { state: "unchecked" }
           : {
               state: "error",
