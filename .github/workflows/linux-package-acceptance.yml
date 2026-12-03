@@ -9,6 +9,7 @@ on:
       - tests/docwen-machine-integration.test.ts
       - tests/export-detected-package-integration.test.ts
       - acceptance/fixtures/Formats/**
+      - acceptance/desktop/projects.json
 
 permissions:
   contents: read
