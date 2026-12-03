@@ -473,6 +473,18 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     check(accessibleLabel?.startsWith("2026-10-02,") && accessibleLabel.includes("Mainland China"), "Incorrect accessible National Day cell: " + accessibleLabel);
     const labels = [...day.querySelectorAll(".chrono-notes-regional-marker, .chrono-notes-holiday-footer")];
     check(labels.length === 2 && day.textContent.includes("National Day"), "Real holiday labels are missing");
+    const weekMode = [...calendar.view.contentEl.querySelectorAll("button")]
+      .find(control => control.textContent.trim() === "Week");
+    check(weekMode, "Week calendar mode unavailable");
+    weekMode.click();
+    const weekDay = await until(() => [...calendar.view.contentEl.querySelectorAll(
+      '.chrono-notes-week-day[data-has-ics="true"]',
+    )].find(element => element.getAttribute("aria-labelledby")?.endsWith("-2026-10-02-label")),
+    "local ICS event on its exact calendar date");
+    const weekLabel = document.getElementById(weekDay.getAttribute("aria-labelledby"));
+    check(weekLabel?.textContent.includes("Chrono Host ICS 317592"),
+      "Local ICS event was not exposed through the accessible calendar day label");
+    checks.push("Chrono: a configured Vault ICS source appears on its exact date in the real Week calendar");
     const ratios = () => labels.map(element => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;

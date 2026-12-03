@@ -98,10 +98,18 @@ ids = [build["id"] for build in builds]
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
 (vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
 (vault / "Daily").mkdir()
+(vault / "Calendars").mkdir()
+(vault / "Calendars" / "team.ics").write_text(
+    "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//ZHYX91//Chrono Host Acceptance//EN\n"
+    "BEGIN:VEVENT\nUID:chrono-host-ics-317592@example.invalid\n"
+    "DTSTAMP:20261203T000000Z\nDTSTART;VALUE=DATE:20261002\nDTEND;VALUE=DATE:20261003\n"
+    "SUMMARY:Chrono Host ICS 317592\nEND:VEVENT\nEND:VCALENDAR\n"
+)
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
     "holidayRegions": ["cn"],
+  "ics": {"enabled": True, "sources": ["Calendars/team.ics"]},
 }))
 (plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
     "docwenConnectionMode": "manual",
