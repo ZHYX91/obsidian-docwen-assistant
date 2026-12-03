@@ -19,7 +19,7 @@ export async function runNumberPropertyHostProbes(app) {
   const untilAsync = async (read, label, timeout = 30000) => {
     const end = Date.now() + timeout;
     while (Date.now() < end) { const value = await read(); if (value) return value; await delay(100); }
-    throw new Error(\`Timed out: \${label}\`);
+    throw new Error("Timed out: " + label);
   };
   const create = async (path, text) => {
     check(app.vault.getAbstractFileByPath(path) === null, `Refusing to overwrite ${path}`);
