@@ -461,6 +461,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const chronoPlugin = app.plugins.plugins["chrono-notes"];
   app.setting.open();
   const chronoSettings = app.setting.openTabById("chrono-notes");
+  const extensionTab = await until(() => chronoSettings.containerEl.querySelector(
+    '[data-tab-id="extensions-and-integrations"]',
+  ), "Chrono Extensions and integrations tab");
+  extensionTab.click();
   const holidayRegion = await until(() => chronoSettings.containerEl.querySelector(
     '[data-chrono-settings-control="holiday-region-0"]',
   ), "Chrono first holiday-region selector");
