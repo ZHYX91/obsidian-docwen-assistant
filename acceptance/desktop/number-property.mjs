@@ -47,6 +47,46 @@ export async function runNumberPropertyHostProbes(app) {
   check(await app.vault.read(numberFile) === numbered, 'Numbering did not persist exact preview result');
   checks.push('Number: real command → read-only preview → confirmation → exact saved headings and original bodies');
 
+  const batchFolder = "Number batch acceptance";
+  await app.vault.createFolder(batchFolder);
+  const batchOriginalA = "---\\nnumber-suite:\\n  - heading.scheme=hierarchical\\n---\\n# Batch Alpha\\nAlpha body.\\n";
+  const batchOriginalB = "---\\nnumber-suite:\\n  - heading.scheme=hierarchical\\n---\\n# Batch Beta\\nBeta body.\\n";
+  const batchFileA = await create(batchFolder + "/Alpha.md", batchOriginalA);
+  const batchFileB = await create(batchFolder + "/Beta.md", batchOriginalB);
+  await open(batchFileA);
+  command("number-suite:process-folder-or-vault");
+  const batchModal = await until(() => doc.querySelector(".number-suite-batch-modal"), "batch setup dialog");
+  batchModal.querySelector(".number-suite-batch-choices button:first-child").click();
+  const folderChoice = await until(() => [...doc.querySelectorAll(".suggestion-item")].find(item =>
+    item.textContent.includes(batchFolder)), "dedicated batch folder choice");
+  folderChoice.click();
+  const operation = batchModal.querySelector("select.dropdown");
+  operation.value = "write";
+  operation.dispatchEvent(new Event("change", { bubbles: true }));
+  check(batchModal.querySelector(".number-suite-batch-actions button.mod-cta")?.disabled === false,
+    "batch preview did not enable after choosing a folder and operation");
+  batchModal.querySelector(".number-suite-batch-actions button.mod-cta").click();
+  const batchPreview = await until(() => doc.querySelector(".number-suite-preview"), "batch read-only preview");
+  check(batchPreview.querySelector(".number-suite-preview-summary")?.textContent.includes("2"),
+    "batch preview did not include both selected files");
+  check(await app.vault.read(batchFileA) === batchOriginalA && await app.vault.read(batchFileB) === batchOriginalB,
+    "batch preview wrote before explicit confirmation");
+  const batchApply = batchPreview.querySelector(".number-suite-preview-actions button:last-child");
+  check(batchApply && !batchApply.disabled, "batch confirmation was unavailable");
+  batchApply.click();
+  await until(async () => !batchPreview.isConnected &&
+    (await app.vault.read(batchFileA)) !== batchOriginalA &&
+    (await app.vault.read(batchFileB)) !== batchOriginalB, "confirmed batch writeback");
+  const batchWrittenA = await app.vault.read(batchFileA);
+  const batchWrittenB = await app.vault.read(batchFileB);
+  check(batchWrittenA.includes("# 1. Batch Alpha") && batchWrittenB.includes("# 1. Batch Beta"),
+    "batch writeback did not apply the expected numbering");
+  command("number-suite:undo-last-batch");
+  await until(async () => await app.vault.read(batchFileA) === batchOriginalA &&
+    await app.vault.read(batchFileB) === batchOriginalB, "batch recovery Undo");
+  checks.push("Number: folder-scoped batch preview is read-only until confirmation; exact writes and recovery Undo restore both originals");
+
+
   app.workspace.setActiveLeaf(numberLeaf, { focus: true });
   command('number-suite:open-heading-mind-map');
   const map = await until(() => doc.querySelector('.number-suite-heading-map-view'), 'Number heading map');
