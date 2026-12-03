@@ -49,8 +49,8 @@ export async function runNumberPropertyHostProbes(app) {
 
   const batchFolder = "Number batch acceptance";
   await app.vault.createFolder(batchFolder);
-  const batchOriginalA = "---\\nnumber-suite:\\n  - heading.scheme=hierarchical\\n---\\n# Batch Alpha\\nAlpha body.\\n";
-  const batchOriginalB = "---\\nnumber-suite:\\n  - heading.scheme=hierarchical\\n---\\n# Batch Beta\\nBeta body.\\n";
+  const batchOriginalA = "---\nnumber-suite:\n  - heading.scheme=hierarchical\n---\n# Batch Alpha\nAlpha body.\n";
+  const batchOriginalB = "---\nnumber-suite:\n  - heading.scheme=hierarchical\n---\n# Batch Beta\nBeta body.\n";
   const batchFileA = await create(batchFolder + "/Alpha.md", batchOriginalA);
   const batchFileB = await create(batchFolder + "/Beta.md", batchOriginalB);
   await open(batchFileA);
