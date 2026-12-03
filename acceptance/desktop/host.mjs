@@ -458,6 +458,17 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   await editing.view.save();
   check((await app.vault.read(source)) === changed, "Renderer editor changes did not persist to Vault");
   checks.push("Markdown editor transaction persisted to the vault");
+  const chronoPlugin = app.plugins.plugins["chrono-notes"];
+  app.setting.open();
+  const chronoSettings = app.setting.openTabById("chrono-notes");
+  const holidayRegion = await until(() => chronoSettings.containerEl.querySelector(
+    '[data-chrono-settings-control="holiday-region-0"]',
+  ), "Chrono first holiday-region selector");
+  holidayRegion.value = "cn";
+  holidayRegion.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => chronoPlugin.settings.holidayRegions.includes("cn"), "saved Mainland China holiday selection");
+  await hooks.closeSettings();
+  checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");

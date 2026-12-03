@@ -108,7 +108,7 @@ ids = [build["id"] for build in builds]
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
-    "holidayRegions": ["cn"],
+
   "ics": {"enabled": True, "sources": ["Calendars/team.ics"]},
 }))
 (plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
