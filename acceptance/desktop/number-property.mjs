@@ -16,6 +16,11 @@ export async function runNumberPropertyHostProbes(app) {
     while (Date.now() < end) { const value = read(); if (value) return value; await delay(100); }
     throw new Error(`Timed out: ${label}`);
   };
+  const untilAsync = async (read, label, timeout = 30000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) { const value = await read(); if (value) return value; await delay(100); }
+    throw new Error(\`Timed out: \${label}\`);
+  };
   const create = async (path, text) => {
     check(app.vault.getAbstractFileByPath(path) === null, `Refusing to overwrite ${path}`);
     return app.vault.create(path, text);
@@ -74,7 +79,7 @@ export async function runNumberPropertyHostProbes(app) {
   const batchApply = batchPreview.querySelector(".number-suite-preview-actions button:last-child");
   check(batchApply && !batchApply.disabled, "batch confirmation was unavailable");
   batchApply.click();
-  await until(async () => !batchPreview.isConnected &&
+  await untilAsync(async () => !batchPreview.isConnected &&
     (await app.vault.read(batchFileA)) !== batchOriginalA &&
     (await app.vault.read(batchFileB)) !== batchOriginalB, "confirmed batch writeback");
   const batchWrittenA = await app.vault.read(batchFileA);
@@ -82,7 +87,7 @@ export async function runNumberPropertyHostProbes(app) {
   check(batchWrittenA.includes("# 1. Batch Alpha") && batchWrittenB.includes("# 1. Batch Beta"),
     "batch writeback did not apply the expected numbering");
   command("number-suite:undo-last-batch");
-  await until(async () => await app.vault.read(batchFileA) === batchOriginalA &&
+  await untilAsync(async () => await app.vault.read(batchFileA) === batchOriginalA &&
     await app.vault.read(batchFileB) === batchOriginalB, "batch recovery Undo");
   checks.push("Number: folder-scoped batch preview is read-only until confirmation; exact writes and recovery Undo restore both originals");
 
