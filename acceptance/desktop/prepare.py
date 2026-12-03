@@ -3,6 +3,7 @@
 import concurrent.futures
 import hashlib
 import json
+import base64
 import os
 from pathlib import Path
 import re
@@ -106,7 +107,19 @@ ids = [build["id"] for build in builds]
     "docwenConnectionMode": "manual",
     "docwenCliPath": os.environ["DOCWEN_TEST_BINARY"],
 }))
-(vault / "Desktop check.md").write_text("# 1. Desktop check\n\nRenderer conversion witness 317592.\n")
+assets = vault / "assets"
+assets.mkdir()
+(assets / "witness.png").write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAG0lEQVR42mMQCdjyYZUGJsmAVVQkYAvDoNQBAKzVW0H1sA6kAAAAAElFTkSuQmCC"
+))
+(vault / "Desktop check.md").write_text(
+    "# 1. Desktop check\n\n"
+    "Renderer conversion witness 317592.\n\n"
+    "| Table witness | Value |\n| --- | --- |\n| Ordered row | first |\n\n"
+    "Before image witness.\n\n"
+    "![[assets/witness.png]]\n\n"
+    "After image witness.\n"
+)
 (vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")
 (profile / "obsidian.json").write_text(json.dumps({
     "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},

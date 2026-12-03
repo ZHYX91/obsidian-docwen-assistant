@@ -632,7 +632,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   summary.closest(".modal").querySelector("button.mod-cta").click();
   await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
     "Word export completion notice", 60000);
-  checks.push("exported the saved note from the Assistant sidebar through the template, native folder and final review dialogs");
+  check(await app.vault.read(source) === changed, "Word export modified the original source note");
+  checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
   } catch (error) {
     failures.push("Assistant export: " + String(error));
     await screenshot("assistant-export-failure");
@@ -912,9 +913,18 @@ try {
   const output = path.join(args.outputDirectory, files[0].name);
   const inspect = spawnSync("python3", ["-c", [
     "import sys, zipfile, xml.etree.ElementTree as ET",
-    "with zipfile.ZipFile(sys.argv[1]) as document: root = ET.fromstring(document.read('word/document.xml'))",
+    "with zipfile.ZipFile(sys.argv[1]) as document:",
+    "  names = document.namelist()",
+    "  root = ET.fromstring(document.read('word/document.xml'))",
+    "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
+    "  media = [name for name in names if name.startswith('word/media/')]",
+    "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
+    "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
     "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
+    "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
+    "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
+    "assert image_rels and pngs and any(data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) for data in pngs)",
   ].join("\n"), output], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const delivered = await readFile(output);
@@ -922,7 +932,7 @@ try {
   await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
     path: files[0].name, bytes: delivered.length,
     sha256: createHash("sha256").update(delivered).digest("hex"),
-    checks: ["ZIP opens independently", "Word document XML contains both the original and saved-editor witness"],
+    checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image"],
   }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,
