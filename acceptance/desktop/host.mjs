@@ -471,7 +471,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   holidayRegion.value = "cn";
   holidayRegion.dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => chronoPlugin.settings.holidayRegions.includes("cn"), "saved Mainland China holiday selection");
-  await hooks.closeSettings();
+  await closeSettings();
   checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
