@@ -85,7 +85,8 @@ export async function runGraphTableHostProbes() {
     window.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "right" };
     await until(() => window.desktopProbePointer === null, "trusted album context-menu right click");
     const action = await until(() => [...document.querySelectorAll(".menu-item")].find(item =>
-      item.querySelector(".menu-item-title")?.textContent.trim() === "Set as visual"), "Set as visual menu item");
+      item.querySelector(".menu-item-title")?.textContent.trim() === "Use as current node icon"),
+    "Use as current node icon menu item");
     action.click();
     const icon = await until(() => {
       const value = app.metadataCache.getFileCache(rootNote)?.frontmatter?.icon;
