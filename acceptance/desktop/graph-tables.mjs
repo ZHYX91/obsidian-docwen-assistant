@@ -71,6 +71,32 @@ export async function runGraphTableHostProbes() {
     fit.click();
     check(graph.view.contentEl.getBoundingClientRect().width > 0, "graph view is not rendered");
   });
+  await run("Folder Nodes: set an image as the node visual through the real Contents album menu", async () => {
+    const image = await app.vault.create(root + "/menu-cover.svg",
+      '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#3669ad"/></svg>');
+    await open(rootNote);
+    check(app.commands.executeCommandById("folder-nodes:open-contents"), "contents command unavailable");
+    const contents = await until(() => app.workspace.getLeavesOfType("folder-nodes-contents")[0], "Contents view for image assignment");
+    const card = await until(() => [...contents.view.contentEl.querySelectorAll(".folder-nodes-album-card")]
+      .find(item => item.dataset.folderNodesFocusKey === "media:" + image.path), "cover image album card");
+    card.scrollIntoView({ block: "nearest" });
+    const rect = card.getBoundingClientRect();
+    check(rect.width > 0 && rect.height > 0, "cover image album card is not visible");
+    window.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "right" };
+    await until(() => window.desktopProbePointer === null, "trusted album context-menu right click");
+    const action = await until(() => [...document.querySelectorAll(".menu-item")].find(item =>
+      item.querySelector(".menu-item-title")?.textContent.trim() === "Use as current node icon"),
+    "Use as current node icon menu item");
+    action.click();
+    const icon = await until(() => {
+      const value = app.metadataCache.getFileCache(rootNote)?.frontmatter?.icon;
+      return typeof value === "string" && value.includes("menu-cover.svg") ? value : null;
+    }, "saved node image link");
+    check(app.metadataCache.getFirstLinkpathDest("menu-cover.svg", rootNote.path) === image,
+      "saved visual does not resolve to the selected image");
+    check((await app.vault.read(rootNote)).includes(icon), "node note did not persist the selected image link");
+    check(app.vault.getAbstractFileByPath(image.path) === image, "setting the visual changed the source image");
+  });
   await run("Folder Nodes: album copy uses the real separate window clipboard", async () => {
     await app.vault.create(root + "/witness.svg", '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32"><rect width="32" height="32" fill="#3669ad"/></svg>');
     await open(rootNote);

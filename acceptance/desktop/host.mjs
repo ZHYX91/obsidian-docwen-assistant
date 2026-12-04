@@ -458,6 +458,21 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   await editing.view.save();
   check((await app.vault.read(source)) === changed, "Renderer editor changes did not persist to Vault");
   checks.push("Markdown editor transaction persisted to the vault");
+  const chronoPlugin = app.plugins.plugins["chrono-notes"];
+  app.setting.open();
+  const chronoSettings = app.setting.openTabById("chrono-notes");
+  const extensionTab = await until(() => chronoSettings.containerEl.querySelector(
+    '[data-tab-id="extensions-and-integrations"]',
+  ), "Chrono Extensions and integrations tab");
+  extensionTab.click();
+  const holidayRegion = await until(() => chronoSettings.containerEl.querySelector(
+    '[data-chrono-settings-control="holiday-region-0"]',
+  ), "Chrono first holiday-region selector");
+  holidayRegion.value = "cn";
+  holidayRegion.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => chronoPlugin.settings.holidayRegions.includes("cn"), "saved Mainland China holiday selection");
+  await closeSettings();
+  checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
@@ -468,12 +483,41 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     input.value = "2026-10-01";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.closest(".modal").querySelector("button.mod-cta").click();
-    const day = await until(() => calendar.view.contentEl.querySelector('[role="gridcell"][aria-labelledby$="-2026-10-02-label"]'), "National Day calendar cell");
+    const holidayCell = () => calendar.view.contentEl.querySelector(
+      '.chrono-notes-day[role="gridcell"][aria-labelledby$="-2026-10-02-label"]',
+    );
+    const day = await until(holidayCell, "National Day calendar cell");
     const accessibleLabel = document.getElementById(day.getAttribute("aria-labelledby"))?.textContent;
     check(accessibleLabel?.startsWith("2026-10-02,") && accessibleLabel.includes("Mainland China"), "Incorrect accessible National Day cell: " + accessibleLabel);
     const labels = [...day.querySelectorAll(".chrono-notes-regional-marker, .chrono-notes-holiday-footer")];
     check(labels.length === 2 && day.textContent.includes("National Day"), "Real holiday labels are missing");
-    const ratios = () => labels.map(element => {
+    const weekMode = [...calendar.view.contentEl.querySelectorAll("button")]
+      .find(control => control.textContent.trim() === "Week");
+    check(weekMode, "Week calendar mode unavailable");
+    weekMode.click();
+    const weekDay = await until(() => [...calendar.view.contentEl.querySelectorAll(
+      '.chrono-notes-week-day[data-has-ics="true"]',
+    )].find(element => element.getAttribute("aria-labelledby")?.endsWith("-2026-10-02-label")),
+    "local ICS event on its exact calendar date");
+    const weekLabel = document.getElementById(weekDay.getAttribute("aria-labelledby"));
+    check(weekLabel?.textContent.includes("Chrono Host ICS 317592"),
+      "Local ICS event was not exposed through the accessible calendar day label");
+    checks.push("Chrono: a configured Vault ICS source appears on its exact date in the real Week calendar");
+    const monthMode = [...calendar.view.contentEl.querySelectorAll("button")]
+      .find(control => control.textContent.trim() === "Month");
+    check(monthMode, "Month calendar mode unavailable");
+    monthMode.click();
+    await until(holidayCell, "restored National Day month cell");
+    const ratios = () => {
+      const visibleLabels = [...(holidayCell()?.querySelectorAll(
+        ".chrono-notes-regional-marker, .chrono-notes-holiday-footer",
+      ) ?? [])];
+      check(visibleLabels.length === 2 && visibleLabels.every(label =>
+        label.isConnected && label.getClientRects().length > 0 && getComputedStyle(label).visibility === "visible"),
+      "National Day month labels are not visible in the active calendar");
+      return visibleLabels.map(measureContrast);
+    };
+    const measureContrast = (element) => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
       const context = canvas.getContext("2d");
@@ -497,7 +541,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
       context.fillRect(0, 0, 1, 1);
       const foreground = luminance(context.getImageData(0, 0, 1, 1).data);
       return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
-    });
+    };
     for (const theme of ["Light", "Dark"]) {
       await chooseTheme(theme);
       await closeSettings();
@@ -632,7 +676,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   summary.closest(".modal").querySelector("button.mod-cta").click();
   await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
     "Word export completion notice", 60000);
-  checks.push("exported the saved note from the Assistant sidebar through the template, native folder and final review dialogs");
+  check(await app.vault.read(source) === changed, "Word export modified the original source note");
+  checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
   } catch (error) {
     failures.push("Assistant export: " + String(error));
     await screenshot("assistant-export-failure");
@@ -912,9 +957,18 @@ try {
   const output = path.join(args.outputDirectory, files[0].name);
   const inspect = spawnSync("python3", ["-c", [
     "import sys, zipfile, xml.etree.ElementTree as ET",
-    "with zipfile.ZipFile(sys.argv[1]) as document: root = ET.fromstring(document.read('word/document.xml'))",
+    "with zipfile.ZipFile(sys.argv[1]) as document:",
+    "  names = document.namelist()",
+    "  root = ET.fromstring(document.read('word/document.xml'))",
+    "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
+    "  media = [name for name in names if name.startswith('word/media/')]",
+    "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
+    "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
     "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
+    "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
+    "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
+    "assert image_rels and pngs and any(data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) for data in pngs)",
   ].join("\n"), output], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const delivered = await readFile(output);
@@ -922,7 +976,7 @@ try {
   await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
     path: files[0].name, bytes: delivered.length,
     sha256: createHash("sha256").update(delivered).digest("hex"),
-    checks: ["ZIP opens independently", "Word document XML contains both the original and saved-editor witness"],
+    checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image"],
   }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,

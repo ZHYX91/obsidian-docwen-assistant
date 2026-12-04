@@ -3,6 +3,7 @@
 import concurrent.futures
 import hashlib
 import json
+import base64
 import os
 from pathlib import Path
 import re
@@ -97,16 +98,36 @@ ids = [build["id"] for build in builds]
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
 (vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
 (vault / "Daily").mkdir()
+(vault / "Calendars").mkdir()
+(vault / "Calendars" / "team.ics").write_text(
+    "BEGIN:VCALENDAR\nVERSION:2.0\nPRODID:-//ZHYX91//Chrono Host Acceptance//EN\n"
+    "BEGIN:VEVENT\nUID:chrono-host-ics-317592@example.invalid\n"
+    "DTSTAMP:20261203T000000Z\nDTSTART;VALUE=DATE:20261002\nDTEND;VALUE=DATE:20261003\n"
+    "SUMMARY:Chrono Host ICS 317592\nEND:VEVENT\nEND:VCALENDAR\n"
+)
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
-    "holidayRegions": ["cn"],
+
+  "ics": {"enabled": True, "sources": ["Calendars/team.ics"]},
 }))
 (plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
     "docwenConnectionMode": "manual",
     "docwenCliPath": os.environ["DOCWEN_TEST_BINARY"],
 }))
-(vault / "Desktop check.md").write_text("# 1. Desktop check\n\nRenderer conversion witness 317592.\n")
+assets = vault / "assets"
+assets.mkdir()
+(assets / "witness.png").write_bytes(base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAG0lEQVR42mMQCdjyYZUGJsmAVVQkYAvDoNQBAKzVW0H1sA6kAAAAAElFTkSuQmCC"
+))
+(vault / "Desktop check.md").write_text(
+    "# 1. Desktop check\n\n"
+    "Renderer conversion witness 317592.\n\n"
+    "| Table witness | Value |\n| --- | --- |\n| Ordered row | first |\n\n"
+    "Before image witness.\n\n"
+    "![[assets/witness.png]]\n\n"
+    "After image witness.\n"
+)
 (vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")
 (profile / "obsidian.json").write_text(json.dumps({
     "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},

@@ -16,6 +16,11 @@ export async function runNumberPropertyHostProbes(app) {
     while (Date.now() < end) { const value = read(); if (value) return value; await delay(100); }
     throw new Error(`Timed out: ${label}`);
   };
+  const untilAsync = async (read, label, timeout = 30000) => {
+    const end = Date.now() + timeout;
+    while (Date.now() < end) { const value = await read(); if (value) return value; await delay(100); }
+    throw new Error("Timed out: " + label);
+  };
   const create = async (path, text) => {
     check(app.vault.getAbstractFileByPath(path) === null, `Refusing to overwrite ${path}`);
     return app.vault.create(path, text);
@@ -46,6 +51,49 @@ export async function runNumberPropertyHostProbes(app) {
   await numberLeaf.view.save();
   check(await app.vault.read(numberFile) === numbered, 'Numbering did not persist exact preview result');
   checks.push('Number: real command → read-only preview → confirmation → exact saved headings and original bodies');
+
+  const batchFolder = "Number batch acceptance";
+  await app.vault.createFolder(batchFolder);
+  const batchOriginalA = "---\nnumber-suite:\n  - heading.scheme=hierarchical\n---\n# Batch Alpha\nAlpha body.\n";
+  const batchOriginalB = "---\nnumber-suite:\n  - heading.scheme=hierarchical\n---\n# Batch Beta\nBeta body.\n";
+  const batchFileA = await create(batchFolder + "/Alpha.md", batchOriginalA);
+  const batchFileB = await create(batchFolder + "/Beta.md", batchOriginalB);
+  await open(batchFileA);
+  command("number-suite:process-folder-or-vault");
+  const batchModal = await until(() => doc.querySelector(".number-suite-batch-modal"), "batch setup dialog");
+  batchModal.querySelector(".number-suite-batch-choices button:first-child").click();
+  const folderChoice = await until(() => [...doc.querySelectorAll(".suggestion-item")].find(item =>
+    item.textContent.includes(batchFolder)), "dedicated batch folder choice");
+  folderChoice.click();
+  const operation = batchModal.querySelector("select.dropdown");
+  operation.value = "write";
+  operation.dispatchEvent(new Event("change", { bubbles: true }));
+  check(batchModal.querySelector(".number-suite-batch-actions button.mod-cta")?.disabled === false,
+    "batch preview did not enable after choosing a folder and operation");
+  batchModal.querySelector(".number-suite-batch-actions button.mod-cta").click();
+  const batchPreview = await until(() => doc.querySelector(".number-suite-preview"), "batch read-only preview");
+  check(batchPreview.querySelector(".number-suite-preview-summary")?.textContent.includes("2"),
+    "batch preview did not include both selected files");
+  check(await app.vault.read(batchFileA) === batchOriginalA && await app.vault.read(batchFileB) === batchOriginalB,
+    "batch preview wrote before explicit confirmation");
+  const batchApply = batchPreview.querySelector(".number-suite-preview-actions button:last-child");
+  check(batchApply && !batchApply.disabled, "batch confirmation was unavailable");
+  batchApply.click();
+  await untilAsync(async () => !batchPreview.isConnected &&
+    (await app.vault.read(batchFileA)) !== batchOriginalA &&
+    (await app.vault.read(batchFileB)) !== batchOriginalB, "confirmed batch writeback");
+  const batchWrittenA = await app.vault.read(batchFileA);
+  const batchWrittenB = await app.vault.read(batchFileB);
+  const batchExpectedA = batchOriginalA.replace("# Batch Alpha", "# 1 Batch Alpha");
+  const batchExpectedB = batchOriginalB.replace("# Batch Beta", "# 1 Batch Beta");
+  check(batchWrittenA === batchExpectedA && batchWrittenB === batchExpectedB,
+    "batch writeback did not preserve both notes with exactly one hierarchical heading number: " +
+    JSON.stringify([batchWrittenA, batchWrittenB]));
+  command("number-suite:undo-last-batch");
+  await untilAsync(async () => await app.vault.read(batchFileA) === batchOriginalA &&
+    await app.vault.read(batchFileB) === batchOriginalB, "batch recovery Undo");
+  checks.push("Number: folder-scoped batch preview is read-only until confirmation; exact writes and recovery Undo restore both originals");
+
 
   app.workspace.setActiveLeaf(numberLeaf, { focus: true });
   command('number-suite:open-heading-mind-map');
