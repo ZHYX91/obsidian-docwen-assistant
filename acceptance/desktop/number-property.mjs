@@ -84,8 +84,11 @@ export async function runNumberPropertyHostProbes(app) {
     (await app.vault.read(batchFileB)) !== batchOriginalB, "confirmed batch writeback");
   const batchWrittenA = await app.vault.read(batchFileA);
   const batchWrittenB = await app.vault.read(batchFileB);
-  check(batchWrittenA.includes("# 1. Batch Alpha") && batchWrittenB.includes("# 1. Batch Beta"),
-    "batch writeback did not apply the expected numbering");
+  const batchExpectedA = batchOriginalA.replace("# Batch Alpha", "# 1 Batch Alpha");
+  const batchExpectedB = batchOriginalB.replace("# Batch Beta", "# 1 Batch Beta");
+  check(batchWrittenA === batchExpectedA && batchWrittenB === batchExpectedB,
+    "batch writeback did not preserve both notes with exactly one hierarchical heading number: " +
+    JSON.stringify([batchWrittenA, batchWrittenB]));
   command("number-suite:undo-last-batch");
   await untilAsync(async () => await app.vault.read(batchFileA) === batchOriginalA &&
     await app.vault.read(batchFileB) === batchOriginalB, "batch recovery Undo");

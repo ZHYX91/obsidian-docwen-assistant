@@ -78,7 +78,7 @@ export async function runGraphTableHostProbes() {
     check(app.commands.executeCommandById("folder-nodes:open-contents"), "contents command unavailable");
     const contents = await until(() => app.workspace.getLeavesOfType("folder-nodes-contents")[0], "Contents view for image assignment");
     const card = await until(() => [...contents.view.contentEl.querySelectorAll(".folder-nodes-album-card")]
-      .find(item => item.textContent.includes("menu-cover.svg")), "cover image album card");
+      .find(item => item.dataset.folderNodesFocusKey === "media:" + image.path), "cover image album card");
     card.scrollIntoView({ block: "nearest" });
     const rect = card.getBoundingClientRect();
     check(rect.width > 0 && rect.height > 0, "cover image album card is not visible");

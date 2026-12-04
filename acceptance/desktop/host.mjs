@@ -483,7 +483,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     input.value = "2026-10-01";
     input.dispatchEvent(new Event("input", { bubbles: true }));
     input.closest(".modal").querySelector("button.mod-cta").click();
-    const day = await until(() => calendar.view.contentEl.querySelector('[role="gridcell"][aria-labelledby$="-2026-10-02-label"]'), "National Day calendar cell");
+    const holidayCell = () => calendar.view.contentEl.querySelector(
+      '.chrono-notes-day[role="gridcell"][aria-labelledby$="-2026-10-02-label"]',
+    );
+    const day = await until(holidayCell, "National Day calendar cell");
     const accessibleLabel = document.getElementById(day.getAttribute("aria-labelledby"))?.textContent;
     check(accessibleLabel?.startsWith("2026-10-02,") && accessibleLabel.includes("Mainland China"), "Incorrect accessible National Day cell: " + accessibleLabel);
     const labels = [...day.querySelectorAll(".chrono-notes-regional-marker, .chrono-notes-holiday-footer")];
@@ -500,7 +503,21 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     check(weekLabel?.textContent.includes("Chrono Host ICS 317592"),
       "Local ICS event was not exposed through the accessible calendar day label");
     checks.push("Chrono: a configured Vault ICS source appears on its exact date in the real Week calendar");
-    const ratios = () => labels.map(element => {
+    const monthMode = [...calendar.view.contentEl.querySelectorAll("button")]
+      .find(control => control.textContent.trim() === "Month");
+    check(monthMode, "Month calendar mode unavailable");
+    monthMode.click();
+    await until(holidayCell, "restored National Day month cell");
+    const ratios = () => {
+      const visibleLabels = [...(holidayCell()?.querySelectorAll(
+        ".chrono-notes-regional-marker, .chrono-notes-holiday-footer",
+      ) ?? [])];
+      check(visibleLabels.length === 2 && visibleLabels.every(label =>
+        label.isConnected && label.getClientRects().length > 0 && getComputedStyle(label).visibility === "visible"),
+      "National Day month labels are not visible in the active calendar");
+      return visibleLabels.map(measureContrast);
+    };
+    const measureContrast = (element) => {
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1;
       const context = canvas.getContext("2d");
@@ -524,7 +541,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
       context.fillRect(0, 0, 1, 1);
       const foreground = luminance(context.getImageData(0, 0, 1, 1).data);
       return (Math.max(foreground, background) + 0.05) / (Math.min(foreground, background) + 0.05);
-    });
+    };
     for (const theme of ["Light", "Dark"]) {
       await chooseTheme(theme);
       await closeSettings();
