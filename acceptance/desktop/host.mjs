@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
 import { runAssistantContextHostProbes } from "./assistant-context.mjs";
+import { runChronoTaskWriteHostProbes } from "./chrono-task-writes.mjs";
 import { shouldCaptureSettingsPage, visitSettingsPages } from "./settings-evidence.mjs";
 
 const settingsScreenshotMode = process.env.OBSIDIAN_SETTINGS_SCREENSHOTS ?? "representative";
@@ -684,6 +685,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     await key("Escape", 27);
   }
   for (const [name, probe] of [
+    ["chrono-task-writes", app => globalThis.runChronoTaskWriteHostProbes(app, { screenshot, paint })],
     ["assistant-context", app => globalThis.runAssistantContextHostProbes(app, {
       screenshot, chooseTheme, closeSettings, resizeWindow, paint,
     })],
@@ -940,6 +942,7 @@ try {
   await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
   await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
   await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
+  await session.evaluate("globalThis.runChronoTaskWriteHostProbes = " + runChronoTaskWriteHostProbes.toString());
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
