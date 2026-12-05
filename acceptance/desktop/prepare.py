@@ -91,8 +91,8 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
 ids = [build["id"] for build in builds]
 (evidence / "builds.json").write_text(json.dumps({
     "host": os.environ.get("OBSIDIAN_TEST_VERSION"),
-    "core": "0.24.1",
-    "coreArchiveSha256": "473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e",
+    "core": "0.24.2",
+    "coreArchiveSha256": "a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211",
     "builds": builds,
 }, indent=2) + "\n")
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))

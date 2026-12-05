@@ -64,10 +64,10 @@ jobs:
           echo '${{ matrix.host.sha256 }}  obsidian.deb' | sha256sum --check --strict
           dpkg-deb -x obsidian.deb obsidian-release
           curl --fail --location --retry 3 --output core.tar.gz \
-            https://github.com/ZHYX91/docwen/releases/download/0.24.1/DocWenCLI-0.24.1-linux-x64.tar.gz
-          echo '473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e  core.tar.gz' | sha256sum --check --strict
+            https://github.com/ZHYX91/docwen/releases/download/0.24.2/DocWenCLI-0.24.2-linux-x64.tar.gz
+          echo 'a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211  core.tar.gz' | sha256sum --check --strict
           tar -xzf core.tar.gz
-          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/DocWenCLI-0.24.1-linux-x64/DocWenCLI" >> "$GITHUB_ENV"
+          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/DocWenCLI-0.24.2-linux-x64/DocWenCLI" >> "$GITHUB_ENV"
       - name: Build the current Assistant and six pinned peers in an empty test profile
         run: python3 acceptance/desktop/prepare.py
       - name: Start the real desktop host and run the user-facing probes
