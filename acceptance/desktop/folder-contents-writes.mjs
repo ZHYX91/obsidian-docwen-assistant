@@ -2,8 +2,42 @@
 export async function runFolderContentsWriteHostProbes(app, hooks) {
   const checks = [];
   const observations = [];
+  const diagnostics = [];
   const doc = app.workspace.containerEl.ownerDocument;
   const win = doc.defaultView;
+  let currentCase;
+  let currentEditor;
+  let currentFile;
+  let currentContents;
+  let stage = "setup";
+  const elementIds = new WeakMap();
+  let elementSerial = 0;
+  const elementId = element => {
+    if (!element) return null;
+    if (!elementIds.has(element)) elementIds.set(element, ++elementSerial);
+    return elementIds.get(element);
+  };
+  const context = () => ({
+    case: currentCase, stage, activeLeafType: app.workspace.activeLeaf?.view.getViewType(),
+    activeFile: app.workspace.activeEditor?.file?.path,
+    activeEditorMatches: app.workspace.activeEditor?.editor === currentEditor,
+    activeFileMatches: app.workspace.activeEditor?.file === currentFile,
+    sourceMode: currentEditor && app.workspace.getLeavesOfType("markdown")
+      .find(candidate => candidate.view.editor === currentEditor)?.view.getMode(),
+    contentsEditorMatches: currentContents?.view.lastEditor?.editor === currentEditor,
+    contentsFile: currentContents?.view.lastEditor?.file?.path,
+    selectionPressed: currentContents?.view.contentEl.querySelector('[data-folder-nodes-focus-key="header:selection"]')
+      ?.getAttribute("aria-pressed"),
+  });
+  const observeInput = event => {
+    const target = event.target?.closest?.("[data-folder-nodes-focus-key]");
+    diagnostics.push({ ...context(), type: event.type, trusted: event.isTrusted,
+      key: target?.getAttribute("data-folder-nodes-focus-key"), targetId: elementId(target),
+      connected: target?.isConnected, x: event.clientX, y: event.clientY });
+  };
+  const inputEvents = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+  for (const type of inputEvents) doc.addEventListener(type, observeInput, true);
+  let contentsObserver;
   const check = (value, message) => { if (!value) throw new Error(message); };
   const delay = ms => new Promise(resolve => win.setTimeout(resolve, ms));
   const until = async (read, label) => {
@@ -16,6 +50,7 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     throw new Error("Folder Contents: timed out waiting for " + label);
   };
   const click = async (read, label) => {
+    stage = label;
     const current = (requireHitTarget = false) => {
       const element = read();
       const rect = element?.getBoundingClientRect();
@@ -32,6 +67,7 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     // while the fixture mistakenly assumes that selection mode was entered.
     const element = await until(() => current(true), label + " unobstructed painted control");
     const rect = element.getBoundingClientRect();
+    diagnostics.push({ ...context(), type: "before-click", targetId: elementId(element) });
     win.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
     await until(() => win.desktopProbePointer === null, "trusted " + label + " click");
   };
@@ -50,11 +86,15 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
       for (const behavior of ["reject", "rewrite"]) {
         const original = "# Contents write witness\n\nBefore witness 😀.\n\nReplace this selection.\n\nAfter witness.\n";
         const file = await app.vault.create(root + "/" + action + "-" + behavior + ".md", original);
+        currentCase = action + "-" + behavior;
+        currentFile = file;
+        stage = "open source editor";
         await leaf.openFile(file, { active: true, state: { mode: "source" } });
         app.workspace.setActiveLeaf(leaf, { focus: true });
         const editor = await until(() => leaf.view.file === file && leaf.view.getMode() === "source" &&
           leaf.view.editor?.getValue() === original && leaf.view.editor, "source editor");
         const cm = editor.cm;
+        currentEditor = editor;
         check(cm?.state?.constructor?.transactionFilter, "The real CodeMirror transaction filter is unavailable");
         if (!registered) {
           // This is the documented Obsidian editor-extension entry point. The
@@ -69,17 +109,36 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
           plugin.registerEditorExtension(extensions);
           registered = true;
         }
+        await hooks.paint(doc);
+        editor.focus();
+        await until(() => app.workspace.activeLeaf === leaf && app.workspace.activeEditor?.editor === editor
+          && app.workspace.activeEditor.file === file, "focused source editor binding");
+        const start = original.indexOf("Replace this selection.");
+        editor.setSelection(editor.offsetToPos(start), editor.offsetToPos(start + "Replace this selection.".length));
+        diagnostics.push({ ...context(), type: "source-editor-ready" });
         check(app.commands.executeCommandById("folder-nodes:open-contents"), "Contents command is unavailable");
         const contents = await until(() => app.workspace.getLeavesOfType("folder-nodes-contents")
           .find(candidate => candidate.view.contentEl.ownerDocument === doc), "Contents pane");
+        currentContents = contents;
         const control = key => contents.view.contentEl.querySelector('[data-folder-nodes-focus-key="' + key + '"]');
+        await until(() => app.workspace.activeLeaf === contents && contents.view.currentFolderPath() === root
+          && control("media:" + image.path)?.getBoundingClientRect().width > 0, "completed Contents activation");
+        contentsObserver?.disconnect();
+        let previousHeader = control("header:selection");
+        contentsObserver = new win.MutationObserver(() => {
+          const nextHeader = control("header:selection");
+          if (nextHeader !== previousHeader) {
+            diagnostics.push({ ...context(), type: "selection-header-replaced", previousId: elementId(previousHeader),
+              currentId: elementId(nextHeader) });
+            previousHeader = nextHeader;
+          }
+        });
+        contentsObserver.observe(contents.view.contentEl, { childList: true, subtree: true });
         await click(() => control("header:selection"), "start selection");
         await until(() => control("header:selection")?.getAttribute("aria-pressed") === "true", "active selection mode");
         const card = () => control("media:" + image.path);
         await click(card, "select image");
         await until(() => card()?.getAttribute("aria-pressed") === "true", "selected image");
-        const start = original.indexOf("Replace this selection.");
-        editor.setSelection(editor.offsetToPos(start), editor.offsetToPos(start + "Replace this selection.".length));
         const rewritten = "# Concurrent editor content\n\nAnother extension retained this witness 😀.\n";
         const attempt = { cm, behavior, rewritten, attempts: 0 };
         const previousNotices = new Set(doc.querySelectorAll(".notice"));
@@ -122,10 +181,16 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
       }
     }
     check(await app.vault.read(image) === imageText, "Contents insertion changed the source image");
+  } catch (error) {
+    diagnostics.push({ ...context(), type: "failure", error: String(error) });
+    error.hostProbeResult = { checks, observations, diagnostics, fixtureRoot: root };
+    throw error;
   } finally {
     active = null;
     extensions.length = 0;
     if (registered) app.workspace.updateOptions();
+    contentsObserver?.disconnect();
+    for (const type of inputEvents) doc.removeEventListener(type, observeInput, true);
   }
-  return { checks, observations, fixtureRoot: root };
+  return { checks, observations, diagnostics, fixtureRoot: root };
 }

@@ -54,7 +54,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const contrast = [];
   const timingsMs = { settingsMatrix: 0, settingsScreenshots: 0 };
   const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast,
-    settingsScreenshotMode, timingsMs, settingsClosures: [] };
+    settingsScreenshotMode, timingsMs, settingsClosures: [], foregroundRequests: [] };
   window.desktopProbeResult = result;
   const focusedWindowContext = () => ({
     mainFocused: document.hasFocus(),
@@ -71,6 +71,15 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     // driver before waiting for paint, instead of waiting to request activation.
     win.desktopProbeForeground = true;
     await until(() => win.desktopProbeForeground === null, "target window to become foreground", 10000);
+    const observed = { ...win.desktopProbeForegroundResult, beforeOwnerCheck: focusedWindowContext() };
+    result.foregroundRequests.push(observed);
+    check(!observed.error, "Native foreground failed: " + observed.error);
+    // CDP can focus a WebContents while Obsidian still routes dialogs to a
+    // closed native Settings window. Require the actual owner selected by the
+    // OS focus event; never assign Obsidian's active-window globals ourselves.
+    await until(() => window.activeWindow === win && window.activeDocument === doc,
+      "host active window and document to match the native foreground owner", 10000);
+    observed.afterOwnerCheck = focusedWindowContext();
     let painted = false;
     let frame = win.requestAnimationFrame(() => {
       frame = win.requestAnimationFrame(() => { painted = true; });
@@ -740,6 +749,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
       failures.push(...(result.failures ?? []));
       limitations.push(...(result.limitations ?? []));
     } catch (error) {
+      if (error.hostProbeResult) {
+        peerResults[name] = error.hostProbeResult;
+        checks.push(...error.hostProbeResult.checks);
+      }
       failures.push(name + ": " + String(error));
       await screenshot(name + "-failure");
       await key("Escape", 27);
@@ -841,8 +854,26 @@ async function driveDesktop(stopped, outputDirectory) {
       try {
         target = await remote(page.webSocketDebuggerUrl);
         if (await target.evaluate("globalThis.desktopProbeForeground")) {
-          await target.call("Page.bringToFront");
-          await target.evaluate("globalThis.desktopProbeForeground = null");
+          let result;
+          try {
+            await target.call("Page.bringToFront");
+            const title = await target.evaluate("document.title");
+            const pattern = "^" + title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "$";
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", pattern], { encoding: "utf8", timeout: 3000 });
+            const ids = (found.stdout ?? "").trim().split("\n").filter(Boolean);
+            assert.equal(ids.length, 1, "Expected one visible foreground owner for " + title);
+            const raised = spawnSync("xdotool", ["windowraise", ids[0]], { encoding: "utf8", timeout: 3000 });
+            assert.equal(raised.status, 0, raised.stderr || String(raised.error));
+            const focused = spawnSync("xdotool", ["windowfocus", "--sync", ids[0]], { encoding: "utf8", timeout: 3000 });
+            assert.equal(focused.status, 0, focused.stderr || String(focused.error));
+            const current = spawnSync("xdotool", ["getwindowfocus"], { encoding: "utf8", timeout: 3000 });
+            assert.equal(current.status, 0, current.stderr || String(current.error));
+            const focusedWindowId = current.stdout.trim();
+            assert.equal(focusedWindowId, ids[0], "Native focus did not reach the requested owner");
+            result = { title, windowId: ids[0], focusedWindowId, focusStatus: focused.status };
+          } catch (error) { result = { error: error.message }; }
+          await target.evaluate("globalThis.desktopProbeForegroundResult = " + JSON.stringify(result)
+            + "; globalThis.desktopProbeForeground = null");
         }
         const resize = await target.evaluate("globalThis.desktopProbeResize");
         if (resize) {
