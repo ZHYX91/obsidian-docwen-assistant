@@ -946,11 +946,27 @@ async function driveDesktop(stopped, outputDirectory) {
         if (pointer) {
           await target.call("Page.bringToFront");
           const point = { x: pointer.x, y: pointer.y };
-          await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
-          if (pointer.button !== "hover") {
-            for (let clickCount = 1; clickCount <= (pointer.clickCount ?? 1); clickCount++) {
-              for (const type of ["mousePressed", "mouseReleased"]) {
-                await target.call("Input.dispatchMouseEvent", { type, ...point, button: pointer.button ?? "left", clickCount });
+          if (pointer.native) {
+            let result;
+            try {
+              assert.equal(pointer.button, "left", "Only a left native diagnostic click is supported");
+              const owner = await target.evaluate("globalThis.desktopProbeForegroundResult");
+              assert.ok(owner?.windowId && !owner.error, "Native pointer owner was not established");
+              const moved = spawnSync("xdotool", ["mousemove", "--sync", "--window", owner.windowId,
+                String(Math.round(point.x)), String(Math.round(point.y))], { encoding: "utf8", timeout: 3000 });
+              assert.equal(moved.status, 0, moved.stderr || String(moved.error));
+              const clicked = spawnSync("xdotool", ["click", "--clearmodifiers", "1"], { encoding: "utf8", timeout: 3000 });
+              assert.equal(clicked.status, 0, clicked.stderr || String(clicked.error));
+              result = { windowId: owner.windowId, point, moveStatus: moved.status, clickStatus: clicked.status };
+            } catch (error) { result = { error: error.message }; }
+            await target.evaluate("globalThis.desktopProbeNativePointerResult = " + JSON.stringify(result));
+          } else {
+            if (!pointer.skipMove) await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+            if (pointer.button !== "hover") {
+              for (let clickCount = 1; clickCount <= (pointer.clickCount ?? 1); clickCount++) {
+                for (const type of ["mousePressed", "mouseReleased"]) {
+                  await target.call("Input.dispatchMouseEvent", { type, ...point, button: pointer.button ?? "left", clickCount });
+                }
               }
             }
           }

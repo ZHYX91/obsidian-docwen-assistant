@@ -17,6 +17,10 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     if (!elementIds.has(element)) elementIds.set(element, ++elementSerial);
     return elementIds.get(element);
   };
+  const describe = element => ({ tag: element?.tagName ?? element?.constructor?.name,
+    class: typeof element?.className === "string" ? element.className : element?.className?.baseVal,
+    key: element?.getAttribute?.("data-folder-nodes-focus-key"), label: element?.getAttribute?.("aria-label") });
+  const atPoint = (x, y) => doc.elementsFromPoint(x, y).slice(0, 8).map(describe);
   const context = () => ({
     case: currentCase, stage, activeLeafType: app.workspace.activeLeaf?.view.getViewType(),
     activeFile: app.workspace.activeEditor?.file?.path,
@@ -31,11 +35,19 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
   });
   const observeInput = event => {
     const target = event.target?.closest?.("[data-folder-nodes-focus-key]");
-    diagnostics.push({ ...context(), type: event.type, trusted: event.isTrusted,
+    const headerRect = currentContents?.view.contentEl.querySelector('[data-folder-nodes-focus-key="header:selection"]')
+      ?.getBoundingClientRect();
+    diagnostics.push({ ...context(), type: event.type, trusted: event.isTrusted, time: win.performance.now(),
+      defaultPrevented: event.defaultPrevented, pointerId: event.pointerId, button: event.button, buttons: event.buttons,
+      targetHasPointerCapture: event.pointerId !== undefined && typeof event.target?.hasPointerCapture === "function"
+        ? event.target.hasPointerCapture(event.pointerId) : null,
+      headerRect: headerRect?.toJSON(), draggingElements: [...doc.querySelectorAll(".is-dragging")].slice(0, 8).map(describe),
       key: target?.getAttribute("data-folder-nodes-focus-key"), targetId: elementId(target),
-      connected: target?.isConnected, x: event.clientX, y: event.clientY });
+      connected: target?.isConnected, x: event.clientX, y: event.clientY,
+      target: describe(event.target), path: event.composedPath().slice(0, 8).map(describe),
+      hitStack: atPoint(event.clientX, event.clientY) });
   };
-  const inputEvents = ["pointerdown", "mousedown", "pointerup", "mouseup", "click"];
+  const inputEvents = ["pointerover", "mousemove", "pointerdown", "mousedown", "pointerup", "mouseup", "click"];
   for (const type of inputEvents) doc.addEventListener(type, observeInput, true);
   let contentsObserver;
   const check = (value, message) => { if (!value) throw new Error(message); };
@@ -65,10 +77,27 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     // Notices from an earlier user flow can cover the next toolbar. Wait for
     // the actual pointer target, so a trusted click cannot dismiss a toast
     // while the fixture mistakenly assumes that selection mode was entered.
-    const element = await until(() => current(true), label + " unobstructed painted control");
-    const rect = element.getBoundingClientRect();
-    diagnostics.push({ ...context(), type: "before-click", targetId: elementId(element) });
-    win.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
+    const point = await until(async () => {
+      const before = current(true);
+      if (!before) return null;
+      const rect = before.getBoundingClientRect();
+      const point = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+      win.desktopProbePointer = { ...point, button: "hover" };
+      await until(() => win.desktopProbePointer === null, "trusted " + label + " hover");
+      await hooks.paint(doc);
+      const element = current(true);
+      const after = element?.getBoundingClientRect();
+      diagnostics.push({ ...context(), type: "after-hover", targetId: elementId(element),
+        point, target: describe(element), hitStack: atPoint(point.x, point.y) });
+      if (!after || Math.abs(after.left + after.width / 2 - point.x) > 0.5
+        || Math.abs(after.top + after.height / 2 - point.y) > 0.5
+        || !element.contains(doc.elementFromPoint(point.x, point.y))) return null;
+      return point;
+    }, label + " stable unobstructed hover target");
+    diagnostics.push({ ...context(), type: "before-click", point, hitStack: atPoint(point.x, point.y) });
+    // Hover has already established the actual target. Send one press/release,
+    // without another mouseMoved that can trigger an intervening host overlay.
+    win.desktopProbePointer = { ...point, button: "left", skipMove: true };
     await until(() => win.desktopProbePointer === null, "trusted " + label + " click");
   };
   const root = "Contents writes " + Date.now();
@@ -183,6 +212,25 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     check(await app.vault.read(image) === imageText, "Contents insertion changed the source image");
   } catch (error) {
     diagnostics.push({ ...context(), type: "failure", error: String(error) });
+    // A failed synthetic input remains a failure. This independent native
+    // control records whether X11 reaches the same button; it cannot turn a
+    // failed case into a passing case or silently retry its transaction.
+    const header = currentContents?.view.contentEl.querySelector('[data-folder-nodes-focus-key="header:selection"]');
+    if (stage === "start selection" && header?.getAttribute("aria-pressed") === "false") {
+      try {
+        await hooks.screenshot("folder-contents-before-native-control");
+        const currentHeader = currentContents.view.contentEl.querySelector('[data-folder-nodes-focus-key="header:selection"]');
+        const rect = currentHeader?.getBoundingClientRect();
+        check(rect?.width > 0 && rect.height > 0, "Native control has no visible current header");
+        stage = "native selection control after failed case";
+        win.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2,
+          button: "left", native: true };
+        await until(() => win.desktopProbePointer === null, "single diagnostic native click");
+        await hooks.paint(doc);
+        diagnostics.push({ ...context(), type: "native-control-result", native: win.desktopProbeNativePointerResult });
+        await hooks.screenshot("folder-contents-native-control");
+      } catch (controlError) { diagnostics.push({ ...context(), type: "native-control-error", error: String(controlError) }); }
+    }
     error.hostProbeResult = { checks, observations, diagnostics, fixtureRoot: root };
     throw error;
   } finally {
