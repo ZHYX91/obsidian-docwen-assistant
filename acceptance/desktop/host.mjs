@@ -409,7 +409,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     check(app.plugins.enabledPlugins.has(id), "Plugin was not enabled: " + id);
   }
   checks.push("all seven plugin instances loaded together");
-  app.setting.close();
+  // The first Settings surface may be a separate native window. Finish its
+  // close before opening Appearance; otherwise that close can destroy the new
+  // window while its document is awaiting the driver's foreground handshake.
+  await closeSettings();
   const visibleModal = () => [...document.querySelectorAll(".modal-container")].reverse()
     .find(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== "hidden");
   const describeModal = modal => JSON.stringify({
@@ -478,7 +481,8 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
-  await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
+  await until(() => app.workspace.activeLeaf === calendar && calendar.view.contentEl.querySelector("button")
+    && calendar.view.contentEl.getBoundingClientRect().width > 0, "completed calendar activation");
   await screenshot("chrono-calendar");
   try {
     check(app.commands.executeCommandById("chrono-notes:jump-to-date"), "Jump to date command unavailable");

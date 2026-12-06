@@ -15,11 +15,18 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     }
     throw new Error("Folder Contents: timed out waiting for " + label);
   };
-  const click = async (element, label) => {
-    element.scrollIntoView({ block: "nearest" });
+  const click = async (read, label) => {
+    const current = () => {
+      const element = read();
+      const rect = element?.getBoundingClientRect();
+      return element?.isConnected && rect.width > 0 && rect.height > 0 && !element.disabled ? element : null;
+    };
+    (await until(current, label + " control")).scrollIntoView({ block: "nearest" });
     await hooks.paint(doc);
+    // Contents asynchronously refreshes on active-file/metadata changes. Resolve
+    // the current button after paint instead of clicking a detached old render.
+    const element = await until(current, label + " painted control");
     const rect = element.getBoundingClientRect();
-    check(rect.width > 0 && rect.height > 0 && !element.disabled, label + " is not operable");
     win.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
     await until(() => win.desktopProbePointer === null, "trusted " + label + " click");
   };
@@ -61,9 +68,9 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
         const contents = await until(() => app.workspace.getLeavesOfType("folder-nodes-contents")
           .find(candidate => candidate.view.contentEl.ownerDocument === doc), "Contents pane");
         const control = key => contents.view.contentEl.querySelector('[data-folder-nodes-focus-key="' + key + '"]');
-        await click(await until(() => control("header:selection"), "selection button"), "start selection");
+        await click(() => control("header:selection"), "start selection");
         const card = () => control("media:" + image.path);
-        await click(await until(card, "image card"), "select image");
+        await click(card, "select image");
         await until(() => card()?.getAttribute("aria-pressed") === "true", "selected image");
         const start = original.indexOf("Replace this selection.");
         editor.setSelection(editor.offsetToPos(start), editor.offsetToPos(start + "Replace this selection.".length));
@@ -72,7 +79,7 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
         const previousNotices = new Set(doc.querySelectorAll(".notice"));
         active = attempt;
         try {
-          await click(await until(() => control("selection:" + action), "insertion button"), action + " " + behavior);
+          await click(() => control("selection:" + action), action + " " + behavior);
           await until(() => attempt.attempts > 0, "actual transaction filter");
         } finally { active = null; }
         check(attempt.attempts === 1, "Unconfirmed insertion dispatched more than once");
@@ -91,7 +98,7 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
         const link = app.fileManager.generateMarkdownLink(image, file.path);
         const inserted = action === "insert" && !link.startsWith("!") ? "!" + link : link;
         const expected = retained + inserted;
-        await click(control("selection:" + action), action + " retry");
+        await click(() => control("selection:" + action), action + " retry");
         await until(() => editor.getValue() === expected && !control("selection:" + action), "confirmed retry");
         check(card()?.getAttribute("aria-pressed") !== "true", "Confirmed insertion retained a stale selection");
         await leaf.view.save();
