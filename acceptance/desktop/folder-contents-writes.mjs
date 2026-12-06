@@ -16,16 +16,21 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
     throw new Error("Folder Contents: timed out waiting for " + label);
   };
   const click = async (read, label) => {
-    const current = () => {
+    const current = (requireHitTarget = false) => {
       const element = read();
       const rect = element?.getBoundingClientRect();
-      return element?.isConnected && rect.width > 0 && rect.height > 0 && !element.disabled ? element : null;
+      if (!element?.isConnected || rect.width <= 0 || rect.height <= 0 || element.disabled) return null;
+      if (requireHitTarget && !element.contains(doc.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))) return null;
+      return element;
     };
     (await until(current, label + " control")).scrollIntoView({ block: "nearest" });
     await hooks.paint(doc);
     // Contents asynchronously refreshes on active-file/metadata changes. Resolve
     // the current button after paint instead of clicking a detached old render.
-    const element = await until(current, label + " painted control");
+    // Notices from an earlier user flow can cover the next toolbar. Wait for
+    // the actual pointer target, so a trusted click cannot dismiss a toast
+    // while the fixture mistakenly assumes that selection mode was entered.
+    const element = await until(() => current(true), label + " unobstructed painted control");
     const rect = element.getBoundingClientRect();
     win.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
     await until(() => win.desktopProbePointer === null, "trusted " + label + " click");
@@ -69,6 +74,7 @@ export async function runFolderContentsWriteHostProbes(app, hooks) {
           .find(candidate => candidate.view.contentEl.ownerDocument === doc), "Contents pane");
         const control = key => contents.view.contentEl.querySelector('[data-folder-nodes-focus-key="' + key + '"]');
         await click(() => control("header:selection"), "start selection");
+        await until(() => control("header:selection")?.getAttribute("aria-pressed") === "true", "active selection mode");
         const card = () => control("media:" + image.path);
         await click(card, "select image");
         await until(() => card()?.getAttribute("aria-pressed") === "true", "selected image");

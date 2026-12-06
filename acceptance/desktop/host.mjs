@@ -54,8 +54,17 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const contrast = [];
   const timingsMs = { settingsMatrix: 0, settingsScreenshots: 0 };
   const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast,
-    settingsScreenshotMode, timingsMs };
+    settingsScreenshotMode, timingsMs, settingsClosures: [] };
   window.desktopProbeResult = result;
+  const focusedWindowContext = () => ({
+    mainFocused: document.hasFocus(),
+    activeWindowIsMain: window.activeWindow === window,
+    activeWindowClosed: window.activeWindow?.closed ?? null,
+    activeWindowTitle: window.activeWindow?.document?.title ?? null,
+    activeDocumentIsMain: window.activeDocument === document,
+    activeDocumentTitle: window.activeDocument?.title ?? null,
+    activeDocumentOwnerClosed: window.activeDocument?.defaultView?.closed ?? null,
+  });
   const paint = async (doc = document) => {
     const win = doc.defaultView;
     // An occluded Electron window can pause rAF. Activate it through the desktop
@@ -99,10 +108,13 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const closeSettings = async () => {
     const container = app.setting.activeTab?.containerEl;
     const owner = container?.ownerDocument.defaultView;
+    const observed = { tab: app.setting.activeTab?.id, ownerTitle: container?.ownerDocument.title,
+      separateWindow: owner !== window, before: focusedWindowContext() };
     app.setting.close();
     await until(() => owner && owner !== window ? owner.closed
       : !container?.isConnected || container.getBoundingClientRect().width === 0, "settings window to close");
     window.focus();
+    result.settingsClosures.push({ ...observed, ownerClosed: owner?.closed ?? null, after: focusedWindowContext() });
   };
   const resizeWindow = async (doc, width, height) => {
     const win = doc.defaultView;
@@ -485,7 +497,28 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     && calendar.view.contentEl.getBoundingClientRect().width > 0, "completed calendar activation");
   await screenshot("chrono-calendar");
   try {
+    // A programmatic leaf activation does not establish the native window's
+    // pointer focus after a separate Settings window closes on every host.
+    // Use the visible current Month control before invoking the registered
+    // jump command, matching a user who returns to the calendar.
+    const month = [...calendar.view.contentEl.querySelectorAll("button")]
+      .find(control => control.textContent.trim() === "Month");
+    check(month, "Month calendar control unavailable before jump");
+    const rect = month.getBoundingClientRect();
+    check(rect.width > 0 && rect.height > 0, "Month calendar control is not visible before jump");
+    const focusBefore = focusedWindowContext();
+    window.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
+    await until(() => window.desktopProbePointer === null, "trusted return to the calendar");
+    await until(() => document.hasFocus(), "native calendar window focus");
+    result.calendarJumpContext = { before: focusBefore, after: focusedWindowContext(),
+      settingsClose: result.settingsClosures.at(-1), activeElement: document.activeElement?.textContent?.trim() };
     check(app.commands.executeCommandById("chrono-notes:jump-to-date"), "Jump to date command unavailable");
+    result.calendarJumpContext.afterCommand = focusedWindowContext();
+    result.calendarJumpContext.modalDocuments = [...new Set([document, window.activeDocument])].filter(Boolean)
+      .map(doc => ({ title: doc.title, ownerClosed: doc.defaultView?.closed ?? null,
+        modals: [...doc.querySelectorAll(".modal")].map(modal => ({ title: modal.querySelector(".modal-title")?.textContent,
+          width: modal.getBoundingClientRect().width, inputs: [...modal.querySelectorAll("input")]
+            .map(input => ({ label: input.getAttribute("aria-label"), type: input.type })) })) }));
     const input = await until(() => document.querySelector('.modal input[aria-label="Date"]'), "jump date input");
     input.value = "2026-10-01";
     input.dispatchEvent(new Event("input", { bubbles: true }));
