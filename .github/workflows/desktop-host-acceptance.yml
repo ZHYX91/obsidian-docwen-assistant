@@ -3,6 +3,11 @@ name: Obsidian desktop integration
 on:
   workflow_dispatch:
     inputs:
+      source_core_sha:
+        description: Optional exact ZHYX91/docwen source commit for integration only
+        type: string
+        required: false
+        default: ""
       settings_screenshots:
         description: Settings screenshot coverage
         type: choice
@@ -10,6 +15,16 @@ on:
         options:
           - representative
           - full
+  workflow_call:
+    inputs:
+      source_core_sha:
+        type: string
+        required: false
+        default: ""
+      settings_screenshots:
+        type: string
+        required: false
+        default: representative
   pull_request:
     paths:
       - .github/workflows/desktop-host-acceptance.yml
@@ -31,18 +46,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host:
-          - version: 1.12.7
-            sha256: 3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0
-          - version: 1.13.7
-            sha256: 17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0
-          - version: 1.15.1
-            sha256: f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec
+        host: ${{ fromJSON(inputs.source_core_sha && '[{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]' || '[{"version":"1.12.7","sha256":"3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0"},{"version":"1.13.7","sha256":"17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0"},{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
       OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
       OBSIDIAN_SETTINGS_SCREENSHOTS: ${{ inputs.settings_screenshots || 'representative' }}
+      DOCWEN_SOURCE_CORE_SHA: ${{ inputs.source_core_sha || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -53,6 +63,19 @@ jobs:
           cache: npm
       - name: Check settings evidence policy and traversal
         run: node --test acceptance/desktop/settings-evidence.test.mjs
+      - name: Validate the optional source identity
+        if: env.DOCWEN_SOURCE_CORE_SHA != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$DOCWEN_SOURCE_CORE_SHA" =~ ^[0-9a-f]{40}$ ]]
+      - name: Set up the pinned source Core toolchain
+        if: env.DOCWEN_SOURCE_CORE_SHA != ''
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "0.12.0"
+          python-version: "3.12.13"
+          enable-cache: false
       - name: Install pinned consumer tools and desktop executables
         shell: bash
         run: |
@@ -65,11 +88,35 @@ jobs:
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v${OBSIDIAN_TEST_VERSION}/obsidian_${OBSIDIAN_TEST_VERSION}_amd64.deb"
           echo '${{ matrix.host.sha256 }}  obsidian.deb' | sha256sum --check --strict
           dpkg-deb -x obsidian.deb obsidian-release
+      - name: Install the fixed published Core
+        if: env.DOCWEN_SOURCE_CORE_SHA == ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 --output core.tar.gz \
             https://github.com/ZHYX91/docwen/releases/download/0.24.2/DocWenCLI-0.24.2-linux-x64.tar.gz
           echo 'a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211  core.tar.gz' | sha256sum --check --strict
           tar -xzf core.tar.gz
           echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/DocWenCLI-0.24.2-linux-x64/DocWenCLI" >> "$GITHUB_ENV"
+      - name: Prepare the exact frozen source Core runtime
+        if: env.DOCWEN_SOURCE_CORE_SHA != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          core_checkout="$RUNNER_TEMP/desktop-source-core-checkout"
+          git init --quiet "$core_checkout"
+          git -C "$core_checkout" fetch --quiet --no-tags --depth=1 https://github.com/ZHYX91/docwen.git "$DOCWEN_SOURCE_CORE_SHA"
+          git -C "$core_checkout" checkout --quiet --detach "$DOCWEN_SOURCE_CORE_SHA"
+          test "$(git -C "$core_checkout" rev-parse HEAD)" = "$DOCWEN_SOURCE_CORE_SHA"
+          uv sync --frozen --project "$core_checkout"
+          "$core_checkout/.venv/bin/python" acceptance/desktop/prepare-source-core.py \
+            "$core_checkout" "$DOCWEN_SOURCE_CORE_SHA" "$RUNNER_TEMP/desktop-source-core-runtime"
+          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/desktop-source-core-runtime/DocWenCLI" >> "$GITHUB_ENV"
+          echo "DOCWEN_SOURCE_CORE_IDENTITY=$RUNNER_TEMP/desktop-source-core-runtime/SOURCE_CORE.json" >> "$GITHUB_ENV"
+          echo "DOCWEN_CONFIG_DIR=$RUNNER_TEMP/desktop-source-core-config" >> "$GITHUB_ENV"
+          echo "DOCWEN_DATA_DIR=$RUNNER_TEMP/desktop-source-core-data" >> "$GITHUB_ENV"
+          echo "DOCWEN_RUNTIME_ROOT=$RUNNER_TEMP/desktop-source-core-task-runtime" >> "$GITHUB_ENV"
       - name: Build the current Assistant and six pinned peers in an empty test profile
         run: python3 acceptance/desktop/prepare.py
       - name: Start the real desktop host and run the user-facing probes
@@ -78,7 +125,15 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: seven-plugin-host-${{ matrix.host.version }}-${{ github.sha }}
+          name: ${{ inputs.source_core_sha && 'source-core' || 'seven-plugin' }}-host-${{ matrix.host.version }}-${{ github.sha }}
           path: ${{ runner.temp }}/obsidian-desktop-check/evidence
+          if-no-files-found: warn
+          retention-days: 7
+      - name: Retain source identity even if host preparation fails
+        if: always() && env.DOCWEN_SOURCE_CORE_SHA != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: source-core-provenance-${{ github.sha }}
+          path: ${{ runner.temp }}/desktop-source-core-runtime/SOURCE_CORE.json
           if-no-files-found: warn
           retention-days: 7
