@@ -10,6 +10,7 @@ import { runAssistantContextHostProbes } from "./assistant-context.mjs";
 import { runChronoTaskWriteHostProbes } from "./chrono-task-writes.mjs";
 import { runFolderContentsWriteHostProbes } from "./folder-contents-writes.mjs";
 import { runStructuralCellWriteHostProbes } from "./structural-cell-writes.mjs";
+import { runStructuralOwnedHtmlHostProbes } from "./structural-owned-html.mjs";
 import { shouldCaptureSettingsPage, visitSettingsPages } from "./settings-evidence.mjs";
 
 const settingsScreenshotMode = process.env.OBSIDIAN_SETTINGS_SCREENSHOTS ?? "representative";
@@ -741,6 +742,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     ["folder-contents-writes", app => globalThis.runFolderContentsWriteHostProbes(app, { screenshot, paint })],
     ["structural-cell-writes", app => globalThis.runStructuralCellWriteHostProbes(app, { screenshot, paint })],
     ["graph-tables", globalThis.runGraphTableHostProbes],
+    ["structural-owned-html", app => globalThis.runStructuralOwnedHtmlHostProbes(app, { screenshot, paint })],
   ]) {
     try {
       const result = await probe(app);
@@ -1035,6 +1037,7 @@ try {
   await session.evaluate("globalThis.runChronoTaskWriteHostProbes = " + runChronoTaskWriteHostProbes.toString());
   await session.evaluate("globalThis.runFolderContentsWriteHostProbes = " + runFolderContentsWriteHostProbes.toString());
   await session.evaluate("globalThis.runStructuralCellWriteHostProbes = " + runStructuralCellWriteHostProbes.toString());
+  await session.evaluate("globalThis.runStructuralOwnedHtmlHostProbes = " + runStructuralOwnedHtmlHostProbes.toString());
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),

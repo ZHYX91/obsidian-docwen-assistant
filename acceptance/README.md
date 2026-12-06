@@ -63,7 +63,9 @@ Neither publication form overwrites an existing file or directory.
 Fault cases need a prepared, identity-recorded controlled endpoint or host fault arrangement:
 empty/failed/delayed discovery replies, held task completion, malformed/colliding output bundles,
 timeout, save failure or reconciliation failure. The scenario steps name the required behavior,
-but this repository does not ship a real-host fault-injection harness. If that setup is unavailable,
+but these Assistant endpoint/output fault cases do not yet have a shipped real-host harness.
+The separate peer-plugin probes use their own recorded CodeMirror arrangements and do not prove
+these Assistant cases. If the required setup is unavailable,
 record those cases as unverified. An endpoint simulation proves the Assistant boundary in the
 declared host; it does not prove the real DocWen package produced that response. For timing cases,
 observe the mutation before releasing completion; a task that already finished cannot prove the

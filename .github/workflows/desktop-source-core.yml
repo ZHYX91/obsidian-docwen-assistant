@@ -11,7 +11,8 @@ on:
   pull_request:
     paths:
       - .github/workflows/desktop-source-core.yml
-      - acceptance/desktop/prepare-source-core.py
+      - .github/workflows/desktop-host-acceptance.yml
+      - acceptance/desktop/**
 
 permissions:
   contents: read
