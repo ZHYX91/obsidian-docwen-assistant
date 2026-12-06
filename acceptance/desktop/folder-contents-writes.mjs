@@ -1,0 +1,118 @@
+/** Real Contents buttons against the host's actual CodeMirror transaction filters. */
+export async function runFolderContentsWriteHostProbes(app, hooks) {
+  const checks = [];
+  const observations = [];
+  const doc = app.workspace.containerEl.ownerDocument;
+  const win = doc.defaultView;
+  const check = (value, message) => { if (!value) throw new Error(message); };
+  const delay = ms => new Promise(resolve => win.setTimeout(resolve, ms));
+  const until = async (read, label) => {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      const value = await read();
+      if (value) return value;
+      await delay(50);
+    }
+    throw new Error("Folder Contents: timed out waiting for " + label);
+  };
+  const click = async (element, label) => {
+    element.scrollIntoView({ block: "nearest" });
+    await hooks.paint(doc);
+    const rect = element.getBoundingClientRect();
+    check(rect.width > 0 && rect.height > 0 && !element.disabled, label + " is not operable");
+    win.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
+    await until(() => win.desktopProbePointer === null, "trusted " + label + " click");
+  };
+  const root = "Contents writes " + Date.now();
+  await app.vault.createFolder(root);
+  const imageText = '<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"><rect width="24" height="24" fill="#2769ad"/></svg>';
+  const image = await app.vault.create(root + "/selected-image.svg", imageText);
+  const leaf = app.workspace.getLeaf(true);
+  const plugin = app.plugins.getPlugin("folder-nodes");
+  check(plugin, "Folder Nodes is not loaded");
+  const extensions = [];
+  let active = null;
+  let registered = false;
+  try {
+    for (const action of ["insert", "links"]) {
+      for (const behavior of ["reject", "rewrite"]) {
+        const original = "# Contents write witness\n\nBefore witness 😀.\n\nReplace this selection.\n\nAfter witness.\n";
+        const file = await app.vault.create(root + "/" + action + "-" + behavior + ".md", original);
+        await leaf.openFile(file, { active: true, state: { mode: "source" } });
+        app.workspace.setActiveLeaf(leaf, { focus: true });
+        const editor = await until(() => leaf.view.file === file && leaf.view.getMode() === "source" &&
+          leaf.view.editor?.getValue() === original && leaf.view.editor, "source editor");
+        const cm = editor.cm;
+        check(cm?.state?.constructor?.transactionFilter, "The real CodeMirror transaction filter is unavailable");
+        if (!registered) {
+          // This is the documented Obsidian editor-extension entry point. The
+          // filter belongs to this disposable fixture and never replaces a
+          // plugin method, editor method, Vault method, or persisted setting.
+          extensions.push(cm.state.constructor.transactionFilter.of(transaction => {
+            if (!active || transaction.startState !== active.cm.state || !transaction.docChanged) return transaction;
+            active.attempts++;
+            if (active.behavior === "reject") return [];
+            return { changes: { from: 0, to: transaction.startState.doc.length, insert: active.rewritten } };
+          }));
+          plugin.registerEditorExtension(extensions);
+          registered = true;
+        }
+        check(app.commands.executeCommandById("folder-nodes:open-contents"), "Contents command is unavailable");
+        const contents = await until(() => app.workspace.getLeavesOfType("folder-nodes-contents")
+          .find(candidate => candidate.view.contentEl.ownerDocument === doc), "Contents pane");
+        const control = key => contents.view.contentEl.querySelector('[data-folder-nodes-focus-key="' + key + '"]');
+        await click(await until(() => control("header:selection"), "selection button"), "start selection");
+        const card = () => control("media:" + image.path);
+        await click(await until(card, "image card"), "select image");
+        await until(() => card()?.getAttribute("aria-pressed") === "true", "selected image");
+        const start = original.indexOf("Replace this selection.");
+        editor.setSelection(editor.offsetToPos(start), editor.offsetToPos(start + "Replace this selection.".length));
+        const rewritten = "# Concurrent editor content\n\nAnother extension retained this witness 😀.\n";
+        const attempt = { cm, behavior, rewritten, attempts: 0 };
+        const previousNotices = new Set(doc.querySelectorAll(".notice"));
+        active = attempt;
+        try {
+          await click(await until(() => control("selection:" + action), "insertion button"), action + " " + behavior);
+          await until(() => attempt.attempts > 0, "actual transaction filter");
+        } finally { active = null; }
+        check(attempt.attempts === 1, "Unconfirmed insertion dispatched more than once");
+        const retained = behavior === "reject" ? original : rewritten;
+        check(editor.getValue() === retained, "Unconfirmed insertion overwrote the actual editor result");
+        check(card()?.getAttribute("aria-pressed") === "true" && control("selection:" + action),
+          "Unconfirmed insertion cleared the selected image or recovery toolbar");
+        await until(() => [...doc.querySelectorAll(".notice")].some(notice => !previousNotices.has(notice) &&
+          notice.textContent.includes("Could not confirm the insertion. Your selection is kept; check the note before retrying.")),
+        "new unconfirmed-insertion recovery notice");
+        await hooks.screenshot("folder-contents-" + action + "-" + behavior);
+
+        // Correct the obstruction, then retry the same selection using the same
+        // public button. The exact authored suffix and both result forms matter.
+        editor.setCursor(editor.offsetToPos(retained.length));
+        const link = app.fileManager.generateMarkdownLink(image, file.path);
+        const inserted = action === "insert" && !link.startsWith("!") ? "!" + link : link;
+        const expected = retained + inserted;
+        await click(control("selection:" + action), action + " retry");
+        await until(() => editor.getValue() === expected && !control("selection:" + action), "confirmed retry");
+        check(card()?.getAttribute("aria-pressed") !== "true", "Confirmed insertion retained a stale selection");
+        await leaf.view.save();
+        check(await app.vault.read(file) === expected, "Confirmed insertion did not save the exact editor result");
+        if (behavior === "reject") {
+          editor.undo();
+          await until(() => editor.getValue() === retained, "one-step retry undo");
+          await leaf.view.save();
+          check(await app.vault.read(file) === retained, "Undo did not preserve the original source");
+        }
+        observations.push({ action, behavior, filterAttempts: attempt.attempts, selectedImage: image.path,
+          refusedText: retained, confirmedText: expected });
+        checks.push("Folder Nodes: trusted Contents " + action + " preserves selection and real editor content after " +
+          behavior + ", then confirms an exact retry" + (behavior === "reject" ? " and one-step undo" : ""));
+      }
+    }
+    check(await app.vault.read(image) === imageText, "Contents insertion changed the source image");
+  } finally {
+    active = null;
+    extensions.length = 0;
+    if (registered) app.workspace.updateOptions();
+  }
+  return { checks, observations, fixtureRoot: root };
+}

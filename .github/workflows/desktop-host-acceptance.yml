@@ -34,6 +34,8 @@ jobs:
         host:
           - version: 1.12.7
             sha256: 3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0
+          - version: 1.13.7
+            sha256: 17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0
           - version: 1.15.1
             sha256: f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec
     runs-on: ubuntu-24.04

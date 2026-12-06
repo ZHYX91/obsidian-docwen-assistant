@@ -84,6 +84,6 @@ The following broader checks retain their source/package/host evidence boundarie
 - Vault safety: unsaved editor numbering, inactive-file numbering, simultaneous editor change, leaf/view replacement and reconciliation mismatch.
 - Operations: doctor, resources, gui, convert, validate and number success/failure; latest proofread wins; bounded input/output resources; timeout, cancellation, unload and zero residual child process tree.
 - Output commit: staged-source drift, a concurrently created target, related-output collisions, directories and supported symlinks all fail closed; only a confirmed output parent and absent target may receive the identity-checked single DOCX/XLSX or complete Markdown/grouped result directory. Source identity and cancellation guards apply to both forms. Foreign entries are preserved and cleanup failures remain visible.
-- Accessibility and locale: keyboard issue buttons, `:focus-visible`, 11 languages, `zh-Hant-HK`, `zh-Hans-SG`, ribbon and command text refresh.
+- Accessibility and locale: keyboard issue buttons, `:focus-visible`, 12 interface languages, `zh-Hant-HK`, `zh-Hans-SG`, ribbon and command text refresh.
 - Installation: only `main.js`, `manifest.json`, `styles.css` change; the fixture `data.json` hash is preserved.
 - DocWen location: the full-package folder, `DocWen.exe`, and `DocWenCLI.exe` all resolve to the same exact CLI; unrelated executables, missing siblings, and recursive child-folder guesses fail visibly; a successful selection runs doctor.
