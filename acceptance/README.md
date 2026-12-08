@@ -95,6 +95,14 @@ preserving their aliases and targets. Disabling the setting and unloading the pl
 badges without changing the Markdown. The source Core combination runs on the minimum and latest
 pinned hosts; the published Core runs on all three pinned hosts.
 
+Settings interactions wait for the actual connected, visible owner window and bring that window
+forward before using its controls. Number's Wiki probe retains before/after Settings transitions,
+Reading DOM, metadata and save status; any failure is captured before restoring its setting. It does
+not extend the label deadline or reopen the note to make a failed enhancement pass. Export evidence
+also retains the original Markdown before and after the operation, a direct final filesystem read,
+their SHA256 identities and the declared image, so independent artifact review can verify source
+integrity as well as the generated file.
+
 The following broader checks retain their source/package/host evidence boundaries:
 
 - Custom tabbed settings on Obsidian 1.12.7 (minimum), 1.13.x and the latest stable desktop release: all four pages and contextual help cards, index-time zero I/O, program/folder selection, canonical CLI-path save, failed-save pending state and Retry.

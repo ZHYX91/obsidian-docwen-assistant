@@ -2,6 +2,8 @@
 export async function runNumberWikiHostProbes(app, { screenshot, paint, closeSettings }) {
   const checks = [];
   const observations = [];
+  const transitions = [];
+  const started = performance.now();
   const check = (value, message) => { if (!value) throw new Error(message); };
   const until = async (read, label) => {
     const deadline = Date.now() + 15000;
@@ -13,22 +15,67 @@ export async function runNumberWikiHostProbes(app, { screenshot, paint, closeSet
     throw new Error("Timed out waiting for " + label);
   };
   const originalSetting = app.plugins.plugins["number-suite"].settings.enhanceNativeWikiHeadingLinks;
+  let settingsTab = null;
+  const snapshot = async stage => {
+    const container = leaf.view.containerEl;
+    const preview = container.querySelector(".markdown-preview-view");
+    const settings = settingsTab?.containerEl;
+    const doc = settings?.ownerDocument;
+    const bounds = element => {
+      if (!element) return null;
+      const box = element.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+    const observation = { stage, elapsedMs: Math.round(performance.now() - started), mode: leaf.view.getMode?.(), file: leaf.view.file?.path,
+      activeFile: app.workspace.getActiveFile()?.path,
+      metadata: app.metadataCache.getFileCache(file),
+      setting: app.plugins.plugins["number-suite"]?.settings.enhanceNativeWikiHeadingLinks,
+      saveStatus: app.plugins.plugins["number-suite"]?.settingsSaveStatus(),
+      preview: { connected: preview?.isConnected, bounds: bounds(preview),
+        sectionCount: preview?.querySelectorAll(".markdown-preview-section").length,
+        headingCount: preview?.querySelectorAll("h1").length,
+        headings: [...(preview?.querySelectorAll("h1") ?? [])].map(heading => heading.outerHTML),
+        links: [...container.querySelectorAll("a.internal-link")].map(link => ({ text: link.textContent,
+          href: link.getAttribute("href"), dataHref: link.getAttribute("data-href"), classes: link.className })),
+        sections: [...(preview?.querySelectorAll(".markdown-preview-section > div") ?? [])]
+          .map(section => ({ classes: section.className, data: { ...section.dataset } })),
+        html: preview?.innerHTML.slice(0, 32000) ?? null },
+      settings: { connected: settings?.isConnected, bounds: bounds(settings),
+        ownerClosed: doc?.defaultView.closed, ownerFocused: doc?.hasFocus(),
+        ownerTitle: doc?.title, ownerIsMain: doc === document,
+        activeWindowIsOwner: window.activeWindow === doc?.defaultView,
+        activeWindowClosed: window.activeWindow?.closed } };
+    observation.source = await app.vault.read(file);
+    transitions.push(observation);
+  };
   const setEnhancement = async enabled => {
     app.setting.open();
     const tab = app.setting.openTabById("number-suite");
+    settingsTab = tab;
+    await snapshot("settings-open-" + enabled);
+    await until(() => tab?.containerEl.isConnected && tab.containerEl.getBoundingClientRect().width > 0
+      && tab.containerEl.textContent.trim(), "visible Number settings in their owner window");
+    const settingsDocument = tab.containerEl.ownerDocument;
+    await paint(settingsDocument);
     const references = await until(() => tab.containerEl.querySelector("#number-suite-settings-tab-references"),
       "Number references settings tab");
     references.click();
     const row = await until(() => [...tab.containerEl.querySelectorAll(".setting-item")].find(item =>
       item.querySelector(".setting-item-name")?.textContent === "Enhance ordinary same-note Wiki heading links"),
     "Number ordinary Wiki enhancement control");
+    await until(() => row.isConnected && row.getBoundingClientRect().width > 0,
+      "visible Number ordinary Wiki enhancement control");
+    await paint(settingsDocument);
     const control = row.querySelector('input[type="checkbox"]') ?? row.querySelector(".checkbox-container");
     check(control, "Number Wiki enhancement toggle missing");
+    await snapshot("before-toggle-" + enabled);
     if (app.plugins.plugins["number-suite"].settings.enhanceNativeWikiHeadingLinks !== enabled) control.click();
     await until(() => app.plugins.plugins["number-suite"].settings.enhanceNativeWikiHeadingLinks === enabled,
-      "saved Number ordinary Wiki enhancement setting");
+      "selected Number ordinary Wiki enhancement setting");
+    await snapshot("after-toggle-" + enabled);
     await closeSettings();
     await paint(document);
+    await snapshot("after-close-" + enabled);
   };
   const path = "Number escaped Wiki acceptance.md";
   check(app.vault.getAbstractFileByPath(path) === null, "Refusing to overwrite " + path);
@@ -38,10 +85,16 @@ export async function runNumberWikiHostProbes(app, { screenshot, paint, closeSet
   const leaf = app.workspace.getLeaf(true);
   const links = () => [...leaf.view.containerEl.querySelectorAll('a.internal-link[data-href="#Heading"]')];
   const observe = async (stage, expected) => {
-    const anchors = await until(() => {
-      const found = links();
-      return found.length === 2 && found.every(link => link.textContent === expected) ? found : null;
-    }, "Number Wiki labels " + stage);
+    let anchors;
+    try {
+      anchors = await until(() => {
+        const found = links();
+        return found.length === 2 && found.every(link => link.textContent === expected) ? found : null;
+      }, "Number Wiki labels " + stage);
+    } catch (error) {
+      await snapshot("timeout-" + stage);
+      throw error;
+    }
     check(anchors.every(link => !link.closest(".internal-embed")), "Escaped punctuation became an embed");
     check(anchors.map(link => link.parentElement.textContent.trim()).join("|") === "!" + expected + "|@" + expected,
       "Number altered the authored punctuation or native alias");
@@ -80,11 +133,13 @@ export async function runNumberWikiHostProbes(app, { screenshot, paint, closeSet
     check(await app.vault.read(file) === source, "Number native Wiki enhancement changed the original file");
     checks.push("Number: unload and the public off setting remove Wiki badges, restore native aliases and preserve the exact original Markdown");
   } catch (error) {
-    error.hostProbeResult = { checks, observations };
+    await snapshot("failure-before-recovery");
+    await screenshot("number-wiki-before-recovery");
+    error.hostProbeResult = { checks, observations, transitions };
     throw error;
   } finally {
     if (!app.plugins.plugins["number-suite"]) await app.plugins.enablePlugin("number-suite");
     await setEnhancement(originalSetting);
   }
-  return { checks, observations };
+  return { checks, observations, transitions };
 }

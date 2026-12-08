@@ -488,6 +488,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   await editing.view.save();
   check((await app.vault.read(source)) === changed, "Renderer editor changes did not persist to Vault");
   checks.push("Markdown editor transaction persisted to the vault");
+  result.sourceSnapshots = { path: source.path, before: changed };
   const wikiToken = "[[Wiki navigation target]]";
   result.wikiNavigation = { token: wikiToken,
     expectedHref: `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=Wiki%20navigation%20target.md` };
@@ -779,6 +780,9 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     failures.push("Assistant export: " + String(error));
     await screenshot("assistant-export-failure");
     await key("Escape", 27);
+  } finally {
+    result.sourceSnapshots.after = await app.vault.read(source);
+    if (result.sourceSnapshots.after !== changed) failures.push("Assistant export changed its original source note");
   }
   for (const [name, probe] of [
     ["chrono-task-writes", app => globalThis.runChronoTaskWriteHostProbes(app, { screenshot, paint })],
@@ -1101,6 +1105,20 @@ try {
   await driver;
   await writeFile(path.join(evidence, "host-results.json"), JSON.stringify(result, null, 2) + "\n");
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
+  const beforeSource = Buffer.from(result.sourceSnapshots.before, "utf8");
+  const afterSource = await readFile(path.join(work, "vault", result.sourceSnapshots.path));
+  await writeFile(path.join(evidence, "assistant-source-before.md"), beforeSource);
+  await writeFile(path.join(evidence, "assistant-source-after.md"), afterSource);
+  await writeFile(path.join(evidence, "assistant-declared-image.png"), await readFile(path.join(work, "vault/assets/witness.png")));
+  await writeFile(path.join(evidence, "source-integrity.json"), JSON.stringify({
+    path: result.sourceSnapshots.path,
+    beforeSha256: createHash("sha256").update(beforeSource).digest("hex"),
+    afterSha256: createHash("sha256").update(afterSource).digest("hex"),
+    rendererAfterSha256: createHash("sha256").update(result.sourceSnapshots.after, "utf8").digest("hex"),
+    bytes: { before: beforeSource.length, after: afterSource.length },
+  }, null, 2) + "\n");
+  assert.ok(beforeSource.equals(afterSource), "Export or a later peer probe changed the original source file");
+  assert.ok(afterSource.equals(Buffer.from(result.sourceSnapshots.after, "utf8")), "Final source bytes differ from the renderer readback");
   const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
   assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");
   const output = path.join(args.outputDirectory, files[0].name);
