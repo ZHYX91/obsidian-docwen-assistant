@@ -5,6 +5,7 @@ import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
+import { runNumberWikiHostProbes } from "./number-wiki.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
 import { runAssistantContextHostProbes } from "./assistant-context.mjs";
 import { runChronoTaskWriteHostProbes } from "./chrono-task-writes.mjs";
@@ -751,9 +752,27 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
     && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
   await screenshot("assistant-export-review");
+  result.export = { notices: [], diagnostics: null };
   summary.closest(".modal").querySelector("button.mod-cta").click();
-  await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
-    "Word export completion notice", 60000);
+  const outcome = await until(() => {
+    const notices = [...document.querySelectorAll(".notice")];
+    for (const notice of notices) if (!result.export.notices.includes(notice.textContent)) result.export.notices.push(notice.textContent);
+    const failure = notices.find(notice => notice.textContent.includes("Export failed:"));
+    if (failure) return { failure };
+    const details = document.querySelector(".docwen-error-details");
+    if (details?.closest(".modal")?.textContent.includes("Export failed:")) return { details };
+    return notices.some(notice => notice.textContent.includes("Exported: ")) ? { success: true } : null;
+  }, "Word export completion or visible failure", 60000);
+  if (!outcome.success) {
+    const detailsButton = [...(outcome.failure?.querySelectorAll("button") ?? [])]
+      .find(button => button.textContent === "Technical details");
+    detailsButton?.click();
+    const details = outcome.details ?? await until(() => document.querySelector(".docwen-error-details"),
+      "Word export technical details");
+    result.export.diagnostics = details.querySelector("pre")?.textContent ?? details.textContent;
+    if (!details.open) details.querySelector("summary").click();
+    throw new Error("Visible Word export failure: " + result.export.diagnostics);
+  }
   check(await app.vault.read(source) === changed, "Word export modified the original source note");
   checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
   } catch (error) {
@@ -768,6 +787,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
       screenshot, chooseTheme, closeSettings, resizeWindow, paint,
     })],
     ["number-property", globalThis.runNumberPropertyHostProbes],
+    ["number-wiki", app => globalThis.runNumberWikiHostProbes(app, { screenshot, paint, closeSettings })],
     ["folder-contents-writes", app => globalThis.runFolderContentsWriteHostProbes(app, { screenshot, paint })],
     ["structural-cell-writes", app => globalThis.runStructuralCellWriteHostProbes(app, { screenshot, paint })],
     ["graph-tables", globalThis.runGraphTableHostProbes],
@@ -1061,6 +1081,7 @@ try {
   }
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
   await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
+  await session.evaluate("globalThis.runNumberWikiHostProbes = " + runNumberWikiHostProbes.toString());
   await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
   await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
   await session.evaluate("globalThis.runChronoTaskWriteHostProbes = " + runChronoTaskWriteHostProbes.toString());
@@ -1098,8 +1119,11 @@ try {
     "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
     "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
     "assert image_rels and pngs and any(data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) for data in pngs)",
-    "assert any(item.attrib.get('Target') == sys.argv[2] and item.attrib.get('TargetMode') == 'External' for item in hyperlink_rels)",
-    "assert 'Wiki navigation target' in text",
+    "matching_ids = {item.attrib['Id'] for item in hyperlink_rels if item.attrib.get('Target') == sys.argv[2] and item.attrib.get('TargetMode') == 'External'}",
+    "assert matching_ids, 'missing external Obsidian hyperlink relationship'",
+    "hyperlinks = root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink')",
+    "assert any(item.attrib.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id') in matching_ids and ''.join(node.text or '' for node in item.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')) == 'Wiki navigation target' for item in hyperlinks), 'missing visible Word hyperlink to the matching relationship'",
+    "assert 'Navigation-only fixture.' not in text, 'ordinary navigation incorrectly embedded the target note body'",
   ].join("\n"), output, result.wikiNavigation.expectedHref], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const delivered = await readFile(output);
@@ -1108,7 +1132,8 @@ try {
     path: files[0].name, bytes: delivered.length,
     sha256: createHash("sha256").update(delivered).digest("hex"),
     checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image",
-      "Word hyperlink relationship preserves the host-resolved WikiLink after escaped punctuation"],
+      "Visible Word hyperlink references the host-resolved external Obsidian target after escaped punctuation",
+      "Ordinary navigation does not embed the target note body"],
   }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,

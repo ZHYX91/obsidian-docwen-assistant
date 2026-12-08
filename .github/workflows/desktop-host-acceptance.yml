@@ -46,7 +46,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: ${{ fromJSON(inputs.source_core_sha && '[{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]' || '[{"version":"1.12.7","sha256":"3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0"},{"version":"1.13.7","sha256":"17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0"},{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]') }}
+        host: ${{ fromJSON(inputs.source_core_sha && '[{"version":"1.12.7","sha256":"3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0"},{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]' || '[{"version":"1.12.7","sha256":"3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0"},{"version":"1.13.7","sha256":"17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0"},{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -133,7 +133,7 @@ jobs:
         if: always() && env.DOCWEN_SOURCE_CORE_SHA != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: source-core-provenance-${{ github.sha }}
+          name: source-core-provenance-${{ matrix.host.version }}-${{ github.sha }}
           path: ${{ runner.temp }}/desktop-source-core-runtime/SOURCE_CORE.json
           if-no-files-found: warn
           retention-days: 7
