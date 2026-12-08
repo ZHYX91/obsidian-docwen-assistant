@@ -139,8 +139,10 @@ assets.mkdir()
     "| Table witness | Value |\n| --- | --- |\n| Ordered row | first |\n\n"
     "Before image witness.\n\n"
     "![[assets/witness.png]]\n\n"
-    "After image witness.\n"
+    "After image witness.\n\n"
+    "\\![[Wiki navigation target]]\n"
 )
+(vault / "Wiki navigation target.md").write_text("# Wiki navigation target\n\nNavigation-only fixture.\n")
 (vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")
 (profile / "obsidian.json").write_text(json.dumps({
     "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},

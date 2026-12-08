@@ -8,6 +8,7 @@ import { runNumberPropertyHostProbes } from "./number-property.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
 import { runAssistantContextHostProbes } from "./assistant-context.mjs";
 import { runChronoTaskWriteHostProbes } from "./chrono-task-writes.mjs";
+import { runChronoModalDirectionHostProbes } from "./chrono-modal-direction.mjs";
 import { runFolderContentsWriteHostProbes } from "./folder-contents-writes.mjs";
 import { runStructuralCellWriteHostProbes } from "./structural-cell-writes.mjs";
 import { runStructuralOwnedHtmlHostProbes } from "./structural-owned-html.mjs";
@@ -486,6 +487,33 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   await editing.view.save();
   check((await app.vault.read(source)) === changed, "Renderer editor changes did not persist to Vault");
   checks.push("Markdown editor transaction persisted to the vault");
+  const wikiToken = "[[Wiki navigation target]]";
+  result.wikiNavigation = { token: wikiToken,
+    expectedHref: `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=Wiki%20navigation%20target.md` };
+  try {
+  const wikiReference = await until(() => app.metadataCache.getFileCache(source)?.links
+    ?.find(link => link.original === wikiToken), "ordinary WikiLink metadata after escaped punctuation");
+  check(wikiReference.position.start.offset === changed.indexOf(wikiToken)
+    && wikiReference.position.end.offset === changed.indexOf(wikiToken) + wikiToken.length,
+  "The escaped-exclamation WikiLink does not have exact current host offsets");
+  check(!app.metadataCache.getFileCache(source)?.embeds?.some(embed => embed.original.includes(wikiToken)),
+    "The host treated escaped punctuation as an embed");
+  await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "preview" }, active: true });
+  const wikiAnchor = await until(() => [...editing.view.containerEl.querySelectorAll("a.internal-link")]
+    .find(link => link.getAttribute("data-href") === "Wiki navigation target"),
+  "rendered ordinary WikiLink after escaped punctuation");
+  check(wikiAnchor.textContent === "Wiki navigation target" && !wikiAnchor.closest(".internal-embed"),
+    "Escaped punctuation did not preserve the visible ordinary WikiLink");
+  Object.assign(result.wikiNavigation, { metadata: wikiReference, href: wikiAnchor.getAttribute("href") });
+  await screenshot("assistant-escaped-wiki-reading");
+  checks.push("Assistant: escaped exclamation punctuation precedes an ordinary rendered WikiLink with exact real host metadata");
+  } catch (error) {
+    failures.push("Assistant escaped WikiLink: " + String(error));
+    await screenshot("assistant-escaped-wiki-failure");
+  } finally {
+  await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "source" }, active: true });
+  check(editing.view.editor.getValue() === changed, "WikiLink Reading/source transition changed the original note");
+  }
   const chronoPlugin = app.plugins.plugins["chrono-notes"];
   app.setting.open();
   const chronoSettings = app.setting.openTabById("chrono-notes");
@@ -735,6 +763,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   }
   for (const [name, probe] of [
     ["chrono-task-writes", app => globalThis.runChronoTaskWriteHostProbes(app, { screenshot, paint })],
+    ["chrono-modal-direction", app => globalThis.runChronoModalDirectionHostProbes(app, { screenshot, paint, closeSettings })],
     ["assistant-context", app => globalThis.runAssistantContextHostProbes(app, {
       screenshot, chooseTheme, closeSettings, resizeWindow, paint,
     })],
@@ -1035,6 +1064,7 @@ try {
   await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
   await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
   await session.evaluate("globalThis.runChronoTaskWriteHostProbes = " + runChronoTaskWriteHostProbes.toString());
+  await session.evaluate("globalThis.runChronoModalDirectionHostProbes = " + runChronoModalDirectionHostProbes.toString());
   await session.evaluate("globalThis.runFolderContentsWriteHostProbes = " + runFolderContentsWriteHostProbes.toString());
   await session.evaluate("globalThis.runStructuralCellWriteHostProbes = " + runStructuralCellWriteHostProbes.toString());
   await session.evaluate("globalThis.runStructuralOwnedHtmlHostProbes = " + runStructuralOwnedHtmlHostProbes.toString());
@@ -1061,20 +1091,24 @@ try {
     "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
     "  media = [name for name in names if name.startswith('word/media/')]",
     "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
+    "  hyperlink_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/hyperlink')]",
     "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
     "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
     "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
     "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
     "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
     "assert image_rels and pngs and any(data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) for data in pngs)",
-  ].join("\n"), output], { encoding: "utf8" });
+    "assert any(item.attrib.get('Target') == sys.argv[2] and item.attrib.get('TargetMode') == 'External' for item in hyperlink_rels)",
+    "assert 'Wiki navigation target' in text",
+  ].join("\n"), output, result.wikiNavigation.expectedHref], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const delivered = await readFile(output);
   await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
   await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
     path: files[0].name, bytes: delivered.length,
     sha256: createHash("sha256").update(delivered).digest("hex"),
-    checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image"],
+    checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image",
+      "Word hyperlink relationship preserves the host-resolved WikiLink after escaped punctuation"],
   }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,

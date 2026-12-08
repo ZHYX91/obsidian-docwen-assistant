@@ -76,6 +76,16 @@ older contract remain scoped to their original cases and verdict; do not relabel
 or a subset of it as a pass for this matrix. Standalone selection does not itself qualify a pass for
 retry carry-forward.
 
+The current combined desktop probe also checks two source-boundary regressions through their public
+host entry points. An ordinary WikiLink after escaped `!` punctuation must render as navigation in
+Reading view, have exact Obsidian metadata offsets, and remain an external Obsidian hyperlink in the
+independently opened exported DOCX. The missing-metadata rejection is a separate source-level test;
+the successful host export does not prove an artificially delayed cache. Chrono's public language
+selector and registered date-jump command are exercised in Arabic and English without changing the
+host language: the modal root, native title and content follow the plugin language, and cancelling an
+entered ISO date preserves every Markdown note. These observations apply only to the exact peer
+commits in `desktop/projects.json` and the recorded Core and Obsidian builds.
+
 The following broader checks retain their source/package/host evidence boundaries:
 
 - Custom tabbed settings on Obsidian 1.12.7 (minimum), 1.13.x and the latest stable desktop release: all four pages and contextual help cards, index-time zero I/O, program/folder selection, canonical CLI-path save, failed-save pending state and Retry.
