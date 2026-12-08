@@ -4,6 +4,8 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Require current WikiLink metadata for links after an escaped exclamation mark before Word export, so an incomplete cache cannot silently omit their navigation bindings.
+
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.

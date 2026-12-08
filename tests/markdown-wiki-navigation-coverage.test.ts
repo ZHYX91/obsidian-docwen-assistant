@@ -1,5 +1,14 @@
 import { parseAuthoredMarkdown } from "../src/host/markdown-source-ownership";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createHash } from "node:crypto";
+
+vi.mock("obsidian", () => ({
+  TFile: class TFile {},
+  parseLinktext: (link: string) => ({ path: link }),
+}));
+
+import { TFile } from "obsidian";
+import { buildDeclaredMarkdownInputs } from "../src/host/declared-markdown-snapshot";
 
 import {
   findUncoveredWikiNavigations,
@@ -7,6 +16,38 @@ import {
 } from "../src/host/markdown-wiki-navigation-coverage";
 
 describe("Markdown WikiLink navigation cache coverage", () => {
+  it.each([String.raw`\![[Note]]`, String.raw`\\\![[Note]]`])(
+    "requires current navigation metadata after an escaped exclamation mark: %j",
+    async (source) => {
+      const token = "[[Note]]";
+      const start = source.indexOf(token);
+      const links: { original: string; link: string; position: { start: { offset: number }; end: { offset: number } } }[] = [];
+      const target = Object.assign(new TFile(), { path: "notes/Note.md" });
+      const resolve = vi.fn(() => target);
+      const readBinary = vi.fn();
+      const app = {
+        metadataCache: { getFileCache: () => ({ links }), getFirstLinkpathDest: resolve },
+        vault: { getName: () => "Fixture", readBinary },
+      };
+      const sourceInput = {
+        path: "source.md", logicalPath: "source.md", role: "source", kind: "document", mediaType: "text/markdown",
+      } as const;
+      const build = () => buildDeclaredMarkdownInputs(app as never, { path: "source.md" } as never,
+        source, "unused-workspace", new AbortController().signal, sourceInput,
+        createHash("sha256").update(source).digest("hex"));
+
+      await expect(build()).rejects.toMatchObject({ code: "vault_input_invalid" });
+      expect(resolve).not.toHaveBeenCalled();
+      links.push({ original: token, link: "Note", position: { start: { offset: start }, end: { offset: start + token.length } } });
+      const snapshot = await build();
+      expect(snapshot.inputs).toEqual([sourceInput]);
+      expect(snapshot.resourceBindings?.wiki_links).toEqual([
+        { authored_token: token, href: "obsidian://open?vault=Fixture&file=notes%2FNote.md" },
+      ]);
+      expect(readBinary).not.toHaveBeenCalled();
+    },
+  );
+
   it("ignores WikiLink-looking text in Markdown destinations and titles", () => {
     const source = '[label](https://example.test/[[Destination]] "[[Title]]") '
       + '![photo](media/[[ImagePath]].png) [[Real]]';
