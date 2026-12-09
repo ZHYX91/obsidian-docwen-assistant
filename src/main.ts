@@ -265,14 +265,24 @@ export default class DocWenPlugin extends Plugin {
     this.runtimeDisposer.add(() => this.operations.dispose());
     this.registerEvent(this.app.workspace.on("quit", (tasks) => {
       const inspectionSettling = this.docwen.shutdownInspections();
+      const checks = [
+        ["DocWen connection check", this.connectionMonitor.shutdown()],
+        ["DocWen application status check", this.guiConnectionMonitor.shutdown()],
+      ] as const;
       const pending = this.operations.hasPendingWork;
       const settling = this.operations.shutdown();
       const settingsPending = this.settingsSaves.hasPendingWork;
       const settingsSettling = this.settingsSaves.settle();
       try {
-        if (inspectionSettling) tasks.addPromise(inspectionSettling.then((settled) => {
-          if (!settled) console.warn("[DocWen Assistant] Inspection cleanup exceeded the host quit deadline.");
+        if (inspectionSettling) tasks.addPromise(inspectionSettling.then((status) => {
+          if (status === "deadline_exceeded") console.warn("[DocWen Assistant] Inspection cleanup exceeded the host quit deadline.");
+          if (status === "cleanup_failed") console.warn("[DocWen Assistant] Temporary inspection cleanup could not be confirmed before quit.");
         }));
+        for (const [label, checking] of checks) {
+          if (checking) tasks.addPromise(checking.then((confirmed) => {
+            if (!confirmed) console.warn(`[DocWen Assistant] ${label} cleanup could not be confirmed before quit.`);
+          }));
+        }
         if (pending) tasks.addPromise(settling.then((settled) => {
           if (!settled) console.warn("[DocWen Assistant] Host quit cleanup deadline exceeded.");
         }));

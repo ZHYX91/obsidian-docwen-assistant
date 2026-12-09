@@ -5,8 +5,9 @@ import { dirname, join } from "node:path";
 import { DocWenCapabilityService as RealCapabilityService } from "../src/docwen/capability-service";
 import { createSettingsSnapshot, normalizeSettings } from "../src/settings-model";
 import type { ProofreadEnvironment } from "../src/runtime/proofread-report-cache";
-import type { HealthReport } from "../src/docwen/client";
+import type { HealthReport, InspectionShutdownStatus } from "../src/docwen/client";
 import type { DocWenMachineClient } from "../src/docwen/machine-client";
+import { LocalCliError } from "../src/docwen/errors";
 import type { DocWenConnectionMonitor } from "../src/docwen/connection-monitor";
 import type { AssistantViewActions } from "../src/assistant-view";
 
@@ -43,6 +44,8 @@ const state = vi.hoisted(() => ({
   hasPendingWork: false,
   processCoordinators: [] as unknown[],
   doctor: async (_signal?: AbortSignal): Promise<HealthReport> => ({ allOk: true, productVersion: "0.24.1", checks: [] }),
+  guiStatus: async (_signal?: AbortSignal): Promise<{ productVersion: string }> => ({ productVersion: "0.24.1" }),
+  inspectionShutdown: (): Promise<InspectionShutdownStatus> | null => null,
 }));
 
 class FakeElement {
@@ -156,12 +159,12 @@ vi.mock("../src/docwen", () => ({
   },
   DocWenGuiControlClient: class DocWenGuiControlClient {
     constructor(_target: unknown, coordinator: unknown) { state.processCoordinators.push(coordinator); }
-    async status() { return { productVersion: "0.24.1" }; }
+    status(signal?: AbortSignal) { return state.guiStatus(signal); }
   },
   DocWenClient: class DocWenClient {
     constructor(private readonly client: { dispose: () => void }) {}
     doctor(signal?: AbortSignal): Promise<HealthReport> { return state.doctor(signal); }
-    shutdownInspections(): null { return null; }
+    shutdownInspections(): Promise<InspectionShutdownStatus> | null { return state.inspectionShutdown(); }
     dispose(): void {
       this.client.dispose();
     }
@@ -246,6 +249,8 @@ describe("DocWenPlugin lifecycle", () => {
     state.hasPendingWork = false;
     state.loadData = async () => createSettingsSnapshot(normalizeSettings(null));
     state.doctor = async () => ({ allOk: true, productVersion: "0.24.1", checks: [] });
+    state.guiStatus = async () => ({ productVersion: "0.24.1" });
+    state.inspectionShutdown = () => null;
   });
 
   it("shares the Windows process coordinator and awaits initial GUI discovery", async () => {
@@ -770,6 +775,69 @@ describe("DocWenPlugin lifecycle", () => {
     state.workspaceEvents.get("quit")?.({ addPromise });
     expect(addPromise).not.toHaveBeenCalled();
     expect(state.cleanup).toContain("client");
+  });
+
+  it.each([
+    ["cleanup_failed", "Temporary inspection cleanup could not be confirmed"],
+    ["deadline_exceeded", "Inspection cleanup exceeded the host quit deadline"],
+  ] as const)("reports %s distinctly on host quit", async (status, expected) => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+    state.inspectionShutdown = async () => status;
+    const waiting: Promise<void>[] = [];
+    state.workspaceEvents.get("quit")?.({ addPromise: (settling: Promise<void>) => waiting.push(settling) });
+    expect(waiting).toHaveLength(1);
+    await Promise.all(waiting);
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(expected));
+  });
+
+  it.each([
+    { kind: "application", cleanupFailure: false },
+    { kind: "connection", cleanupFailure: true },
+  ])("registers a quiet $kind check with host quit and reports unconfirmed cleanup", async ({ kind, cleanupFailure }) => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+    let reportStart!: (signal?: AbortSignal) => void;
+    const started = new Promise<AbortSignal | undefined>(resolve => { reportStart = resolve; });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const check = async (signal?: AbortSignal): Promise<never> => {
+      reportStart(signal);
+      await held;
+      if (cleanupFailure) throw new LocalCliError("cli_cleanup_failed", "Synthetic process cleanup failure.");
+      signal?.throwIfAborted();
+      throw new Error("Quit did not cancel the quiet check.");
+    };
+    if (kind === "application") state.guiStatus = check;
+    else state.doctor = check;
+    const checking = plugin.checkDocWenConnectionSilently();
+    try {
+      const signal = await started;
+      const waiting: Promise<void>[] = [];
+      state.workspaceEvents.get("quit")?.({ addPromise: (settling: Promise<void>) => {
+        expect(state.cleanup).not.toContain("client");
+        waiting.push(settling);
+      } });
+      expect(waiting).toHaveLength(1);
+      expect(signal?.aborted).toBe(true);
+      const finished = vi.fn();
+      const quit = waiting[0].then(finished);
+      await Promise.resolve();
+      expect(finished).not.toHaveBeenCalled();
+      release();
+      await Promise.all([quit, checking]);
+      if (cleanupFailure) {
+        expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining("DocWen connection check cleanup could not be confirmed"));
+      } else expect(warn).not.toHaveBeenCalled();
+    } finally {
+      release();
+      plugin.onunload();
+      await checking;
+    }
   });
 
   it.each(["preload", "sidebar"])("registers a staged %s inspection with host quit before disposal", async kind => {

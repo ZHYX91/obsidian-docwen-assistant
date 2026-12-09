@@ -7,13 +7,16 @@ import {
   samePath,
   sha256File,
   throwIfAborted,
+  isErrno,
 } from "./output-integrity";
+import { constants as fsConstants, lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import {
   copyFile,
   lstat,
   mkdtemp,
   realpath,
   rm,
+  rmdir,
 } from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
@@ -216,9 +219,21 @@ export interface HealthReport {
   checks: Array<{ id: string; status: string; message?: string }>;
 }
 
+export type InspectionShutdownStatus = "settled" | "cleanup_failed" | "deadline_exceeded";
+
+type InspectionDirectory = {
+  readonly directory: string;
+  readonly snapshot: string;
+  identity: BigIntStats | null;
+  snapshotIdentity: BigIntStats | null;
+};
+
 export class DocWenClient {
   private readonly inspectionShutdown = new AbortController();
   private readonly pendingInspections = new Set<Promise<FileInspection>>();
+  private readonly inspectionDirectories = new Set<InspectionDirectory>();
+  private inspectionProcessCleanupUnconfirmed = false;
+  private inspectionSettling: Promise<"settled" | "cleanup_failed"> | null = null;
 
   constructor(readonly machine: DocWenMachineClient) {}
 
@@ -228,15 +243,23 @@ export class DocWenClient {
   }
 
   /** Stop admitting temporary copies and allow host quit to wait for their cleanup. */
-  shutdownInspections(timeoutMs = 10_000): Promise<boolean> | null {
+  shutdownInspections(timeoutMs = 10_000): Promise<InspectionShutdownStatus> | null {
     this.inspectionShutdown.abort();
-    if (this.pendingInspections.size === 0) return null;
+    if (this.pendingInspections.size === 0 && this.inspectionDirectories.size === 0
+      && !this.inspectionProcessCleanupUnconfirmed) return null;
+    this.inspectionSettling ??= this.retryInspectionCleanup().finally(() => { this.inspectionSettling = null; });
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const deadline = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); });
-    return Promise.race([
-      Promise.allSettled(this.pendingInspections).then(() => true),
-      deadline,
-    ]).finally(() => clearTimeout(timer));
+    const deadline = new Promise<"deadline_exceeded">((resolve) => {
+      timer = setTimeout(() => resolve("deadline_exceeded"), timeoutMs);
+    });
+    return Promise.race([this.inspectionSettling, deadline]).finally(() => clearTimeout(timer));
+  }
+
+  private async retryInspectionCleanup(): Promise<"settled" | "cleanup_failed"> {
+    await Promise.allSettled(this.pendingInspections);
+    await Promise.allSettled([...this.inspectionDirectories].map(owner => this.removeInspectionDirectory(owner)));
+    return this.inspectionDirectories.size === 0 && !this.inspectionProcessCleanupUnconfirmed
+      ? "settled" : "cleanup_failed";
   }
 
   async doctor(signal?: AbortSignal): Promise<HealthReport> {
@@ -273,11 +296,18 @@ export class DocWenClient {
     const selected = await inspectInputFile(source);
     throwIfAborted(signal);
     const directory = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-inspect-"));
+    const owner: InspectionDirectory = {
+      directory, snapshot: path.join(directory, "input" + path.extname(input)), identity: null, snapshotIdentity: null,
+    };
+    this.inspectionDirectories.add(owner);
     let result: FileInspection;
     try {
-      const snapshot = { ...source, path: path.join(directory, "input" + path.extname(input)) };
+      owner.identity = lstatSync(directory, { bigint: true });
+      if (!owner.identity.isDirectory() || !samePath(realpathSync(directory), directory)) throw inspectionOwnershipChanged();
+      const snapshot = { ...source, path: owner.snapshot };
       throwIfAborted(signal);
-      await copyFile(selected.absolutePath, snapshot.path);
+      await copyFile(selected.absolutePath, snapshot.path, fsConstants.COPYFILE_EXCL);
+      owner.snapshotIdentity = lstatSync(snapshot.path, { bigint: true });
       throwIfAborted(signal);
       assertInputUnchanged(selected, await inspectInputFile(source));
       const captured = await inspectInputFile(snapshot);
@@ -286,18 +316,37 @@ export class DocWenClient {
       }
       result = await this.inspectSnapshot(snapshot, signal, captured);
     } catch (error) {
-      await rm(directory, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+      if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") {
+        this.inspectionProcessCleanupUnconfirmed = true;
+      }
+      await this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
         recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
       });
       throw error;
     }
     try {
-      await rm(directory, { recursive: true, force: true });
+      await this.removeInspectionDirectory(owner);
     } catch (cleanupError) {
       const error = new LocalCliError("cli_cleanup_failed", "The temporary inspection copy could not be removed.");
       throw recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
     }
     return result;
+  }
+
+  private async removeInspectionDirectory(owner: InspectionDirectory): Promise<void> {
+    if (ownedInspectionDirectoryExists(owner)) {
+      const file = lstatSync(owner.snapshot, { bigint: true, throwIfNoEntry: false });
+      if (file) {
+        if (!file.isFile() || !matchesInspectionIdentity(owner.snapshotIdentity, file)) throw inspectionOwnershipChanged();
+        await rm(owner.snapshot, { force: true });
+      }
+      if (ownedInspectionDirectoryExists(owner)) {
+        await rmdir(owner.directory).catch((error: unknown) => {
+          if (!isErrno(error, "ENOENT")) throw error;
+        });
+      }
+    }
+    this.inspectionDirectories.delete(owner);
   }
 
   private async inspectSnapshot(
@@ -515,6 +564,23 @@ export class DocWenClient {
     return result;
   }
 
+}
+
+function matchesInspectionIdentity(expected: BigIntStats | null, current: BigIntStats): boolean {
+  return expected !== null && expected.dev === current.dev && expected.ino === current.ino
+    && expected.birthtimeNs === current.birthtimeNs;
+}
+
+function ownedInspectionDirectoryExists(owner: InspectionDirectory): boolean {
+  const current = lstatSync(owner.directory, { bigint: true, throwIfNoEntry: false });
+  if (!current) return false;
+  if (!current.isDirectory() || !matchesInspectionIdentity(owner.identity, current)
+    || !samePath(realpathSync(owner.directory), owner.directory)) throw inspectionOwnershipChanged();
+  return true;
+}
+
+function inspectionOwnershipChanged(): LocalCliError {
+  return new LocalCliError("cli_cleanup_failed", "The temporary inspection directory or its contents changed.");
 }
 
 async function validateNumberingOutput(bundle: ValidatedArtifactBundle, signal?: AbortSignal): Promise<void> {

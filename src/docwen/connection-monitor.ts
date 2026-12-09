@@ -1,7 +1,11 @@
+import { clearTimeout as cancelTimeout, setTimeout as scheduleTimeout } from "node:timers";
+
 import type { DocWenConnectionMode } from "../settings-model";
 import type { HealthReport } from "./client";
 import type { DocWenConnectionStatus } from "./connection-status";
 import { LocalCliError, RemoteMachineError } from "./errors";
+
+const QUIT_CHECK_TIMEOUT_MS = 10_000;
 
 type ConnectionCheckRequest = {
   readonly abortCleanups: Set<() => void>;
@@ -14,6 +18,8 @@ export class DocWenConnectionMonitor {
   private status: DocWenConnectionStatus = { state: "unchecked" };
   private generation = 0;
   private request: ConnectionCheckRequest | null = null;
+  private readonly pending = new Set<Promise<HealthReport>>();
+  private closing = false;
 
   constructor(
     private readonly resolveMode: () => DocWenConnectionMode,
@@ -33,7 +39,7 @@ export class DocWenConnectionMonitor {
   }
 
   check(signal?: AbortSignal): Promise<HealthReport> {
-    if (signal?.aborted) {
+    if (this.closing || signal?.aborted) {
       return Promise.reject(new LocalCliError("cli_cancelled", "DocWen connection check was cancelled."));
     }
     const current = this.request;
@@ -53,18 +59,36 @@ export class DocWenConnectionMonitor {
     this.status = { state: "checking", mode };
     let request!: ConnectionCheckRequest;
     const promise = this.runCheck(mode, generation, controller).finally(() => {
+      this.pending.delete(promise);
       for (const cleanup of abortCleanups) cleanup();
       abortCleanups.clear();
       if (this.request === request) this.request = null;
     });
     request = { abortCleanups, controller, generation, promise };
     this.request = request;
+    this.pending.add(promise);
     this.linkAbortSignal(signal, request);
     return promise;
   }
 
   dispose(): void {
     this.reset();
+  }
+
+  shutdown(): Promise<boolean> | null {
+    this.closing = true;
+    this.reset();
+    if (this.pending.size === 0) return null;
+    const settled = Promise.allSettled(this.pending);
+    return new Promise((resolve) => {
+      const timer = scheduleTimeout(() => resolve(false), QUIT_CHECK_TIMEOUT_MS);
+      void settled.then((results) => {
+        cancelTimeout(timer);
+        resolve(results.every((result) =>
+          result.status === "fulfilled"
+          || !(result.reason instanceof LocalCliError && result.reason.code === "cli_cleanup_failed")));
+      });
+    });
   }
 
   private async runCheck(

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, realpathSync } from "node:fs";
-import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 
@@ -516,12 +516,13 @@ describe("DocWenClient Machine semantics", () => {
     await writeFile(input, "# note\n", "utf8");
     const incompatible = new LocalCliError("cli_incompatible_version", "Unsupported Machine version");
     const rejectedCleanup = Object.assign(new Error("Synthetic cleanup failure"), { code: "EPERM" });
+    let retainedCopy = "";
     const query = vi.fn(async (_method: string, params: { input: { locator: { path: string } } }) => {
-      const snapshotPath = params.input.locator.path;
-      roots.push(path.dirname(snapshotPath));
+      retainedCopy = params.input.locator.path;
+      roots.push(path.dirname(retainedCopy));
       vi.mocked(rm).mockRejectedValueOnce(rejectedCleanup);
       if (fails) throw incompatible;
-      return inspection(snapshotPath);
+      return inspection(retainedCopy);
     });
     const client = new DocWenClient(machine(query));
 
@@ -532,7 +533,89 @@ describe("DocWenClient Machine semantics", () => {
     expect(getFailureWarnings(result)).toEqual([
       { code: "input_cleanup_failed", phase: "cleanup", detailCode: "EPERM" },
     ]);
+    expect(await readFile(retainedCopy, "utf8")).toBe("# note\n");
+    await expect(client.shutdownInspections()).resolves.toBe("settled");
+    await expect(lstat(path.dirname(retainedCopy))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(client.shutdownInspections()).toBeNull();
     expect(await readFile(input, "utf8")).toBe("# note\n");
+  });
+
+  it("reports persistent failure for one retained directory and can recover on a later retry", async () => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "note.md");
+    await writeFile(input, "# note\n", "utf8");
+    const { rm: actualRemove } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    let snapshot = "";
+    let denyCleanup = true;
+    let attempts = 0;
+    vi.mocked(rm).mockImplementation(async (target, options) => {
+      if (snapshot && target === snapshot) {
+        attempts++;
+        if (denyCleanup) throw Object.assign(new Error("Synthetic locked directory"), { code: "EPERM" });
+      }
+      return actualRemove(target, options);
+    });
+    const client = new DocWenClient(machine(vi.fn(async (_method, params: { input: { locator: { path: string } } }) => {
+      snapshot = params.input.locator.path;
+      roots.push(path.dirname(snapshot));
+      return inspection(snapshot);
+    })));
+    try {
+      await expect(client.inspect(input)).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+      await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
+      expect(attempts).toBe(2);
+      expect(await readFile(snapshot, "utf8")).toBe("# note\n");
+      denyCleanup = false;
+      await expect(client.shutdownInspections()).resolves.toBe("settled");
+      expect(attempts).toBe(3);
+      await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
+    } finally {
+      vi.mocked(rm).mockImplementation(actualRemove);
+      client.dispose();
+    }
+  });
+
+  it.each(["replacement directory", "foreign file"])("preserves a %s in a retained inspection path", async kind => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "note.md");
+    await writeFile(input, "# note\n", "utf8");
+    let snapshot = "";
+    const client = new DocWenClient(machine(vi.fn(async (_method, params: { input: { locator: { path: string } } }) => {
+      snapshot = params.input.locator.path;
+      roots.push(path.dirname(snapshot));
+      vi.mocked(rm).mockRejectedValueOnce(new Error("Synthetic first removal failure"));
+      return inspection(snapshot);
+    })));
+    await expect(client.inspect(input)).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+    const directory = path.dirname(snapshot);
+    if (kind === "replacement directory") {
+      const moved = directory + "-moved";
+      await rename(directory, moved);
+      roots.push(moved);
+      await mkdir(directory);
+    }
+    const foreign = path.join(directory, "unrelated.txt");
+    await writeFile(foreign, "foreign bytes", "utf8");
+
+    await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
+    expect(await readFile(foreign, "utf8")).toBe("foreign bytes");
+    expect(await readFile(input, "utf8")).toBe("# note\n");
+    client.dispose();
+  });
+
+  it("retains an unconfirmed inspection process cleanup after removing its copy", async () => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "note.md");
+    await writeFile(input, "# note\n", "utf8");
+    const failure = new LocalCliError("cli_cleanup_failed", "Synthetic unconfirmed process cleanup.");
+    let snapshot = "";
+    const client = new DocWenClient(machine(vi.fn(async (_method, params: { input: { locator: { path: string } } }) => {
+      snapshot = params.input.locator.path;
+      throw failure;
+    })));
+    await expect(client.inspect(input)).rejects.toBe(failure);
+    await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
+    await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
   });
 
   it("bounds shutdown while a temporary inspection copy is staged before starting Machine", async () => {
@@ -556,7 +639,7 @@ describe("DocWenClient Machine semantics", () => {
     const stopped = expect(client.inspect(source)).rejects.toMatchObject({ code: "cli_cancelled" });
     try {
       const snapshot = await staged;
-      await expect(client.shutdownInspections(1)).resolves.toBe(false);
+      await expect(client.shutdownInspections(1)).resolves.toBe("deadline_exceeded");
       await expect(client.inspect(source)).rejects.toMatchObject({ code: "cli_cancelled" });
       expect(await readFile(snapshot, "utf8")).toBe("# note\n");
       expect(query).not.toHaveBeenCalled();
@@ -564,7 +647,7 @@ describe("DocWenClient Machine semantics", () => {
       const settling = client.shutdownInspections();
       release();
       await stopped;
-      await expect(settling).resolves.toBe(true);
+      await expect(settling).resolves.toBe("settled");
       await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
       expect(await readFile(source, "utf8")).toBe("# note\n");
       expect(query).not.toHaveBeenCalled();
