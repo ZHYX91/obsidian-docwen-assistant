@@ -1,5 +1,5 @@
 import { isJsonObject } from "./machine-framing";
-import { LocalCliError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError } from "./errors";
 import { admittedSourceFormat, CONVERSION_MEDIA_TYPES, type AdmittedSourceFormat, type ConvertTarget, type FileInspection } from "./formats";
 import type {
   DocWenClient,
@@ -95,12 +95,9 @@ export class DocWenCapabilityService {
       // Release shared discovery first, then finish cleanup of this caller's inspection.
       inspectionController.abort(error);
       await inspectionRequest.catch((failure: unknown) => {
-        if (
-          failure !== inspectionSignal.reason
-          && !(failure instanceof LocalCliError && failure.code === "cli_cancelled")
-          && !(failure instanceof DOMException && failure.name === "AbortError")
-        ) throw failure;
         if (failure === error) return;
+        // Unconfirmed process ownership takes priority over a discovery error.
+        if (failure !== inspectionSignal.reason && isUnconfirmedCleanupFailure(failure)) throw failure;
         for (const warning of getFailureWarnings(failure)) recordFailureWarning(error, warning);
       });
       throw error;

@@ -327,7 +327,9 @@ export class DocWenClient {
     try {
       await this.removeInspectionDirectory(owner);
     } catch (cleanupError) {
-      const error = new LocalCliError("cli_cleanup_failed", "The temporary inspection copy could not be removed.");
+      const error = new LocalCliError("cli_cleanup_failed", "The temporary inspection copy could not be removed.", {
+        cleanupState: "confirmed",
+      });
       throw recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
     }
     return result;
@@ -580,7 +582,9 @@ function ownedInspectionDirectoryExists(owner: InspectionDirectory): boolean {
 }
 
 function inspectionOwnershipChanged(): LocalCliError {
-  return new LocalCliError("cli_cleanup_failed", "The temporary inspection directory or its contents changed.");
+  return new LocalCliError("cli_cleanup_failed", "The temporary inspection directory or its contents changed.", {
+    cleanupState: "confirmed",
+  });
 }
 
 async function validateNumberingOutput(bundle: ValidatedArtifactBundle, signal?: AbortSignal): Promise<void> {

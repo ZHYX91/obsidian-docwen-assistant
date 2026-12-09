@@ -561,7 +561,9 @@ describe("DocWenClient Machine semantics", () => {
       return inspection(snapshot);
     })));
     try {
-      await expect(client.inspect(input)).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+      await expect(client.inspect(input)).rejects.toMatchObject({
+        code: "cli_cleanup_failed", details: { cleanupState: "confirmed" },
+      });
       await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
       expect(attempts).toBe(2);
       expect(await readFile(snapshot, "utf8")).toBe("# note\n");

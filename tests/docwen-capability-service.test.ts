@@ -751,6 +751,30 @@ describe("DocWenCapabilityService", () => {
     }
   });
 
+  it.each(["confirmed", "unconfirmed"])("reports the right failure when inspection cleanup is %s", async state => {
+    const pendingProjection = deferred<ReturnType<typeof projection>>();
+    const pendingInspection = deferred<ReturnType<typeof inspection>>();
+    const cancellation = deferred<void>();
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn((_input: unknown, signal: AbortSignal) => {
+        signal.addEventListener("abort", () => cancellation.resolve(), { once: true });
+        return pendingInspection.promise;
+      }),
+      runtimeCapabilities: vi.fn(() => pendingProjection.promise),
+    } as unknown as DocWenClient);
+    const discoveryFailure = new LocalCliError("cli_invalid_response", "Malformed capability list.");
+    const cleanupFailure = new LocalCliError("cli_cleanup_failed", "Inspection cleanup failed.", { cleanupState: state });
+    const warning: OperationWarning = { code: "input_cleanup_failed", phase: "cleanup", detailCode: "EPERM" };
+    recordFailureWarning(cleanupFailure, warning);
+    const expected = state === "confirmed" ? discoveryFailure : cleanupFailure;
+    const settled = expect(service.forFile("Note.md")).rejects.toBe(expected);
+    pendingProjection.reject(discoveryFailure);
+    await cancellation.promise;
+    pendingInspection.reject(cleanupFailure);
+    await settled;
+    expect(getFailureWarnings(expected)).toEqual([warning]);
+  });
+
   it.each(["sidebar preview", "preload"])("waits for inspection cleanup when capability discovery fails during %s", async consumer => {
     const pendingProjection = deferred<ReturnType<typeof projection>>();
     const held = inspectionWithHeldCleanup();
