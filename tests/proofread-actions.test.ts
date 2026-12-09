@@ -70,7 +70,8 @@ describe("ProofreadActions", () => {
     expect(state.updateResults).not.toHaveBeenCalled();
   });
 
-  it.each([false, true])("keeps the Vault report identity and cleanup warnings (sidebar closed: %s)", async (closed) => {
+  it.each(["open", "during snapshot cleanup", "during Core cleanup"])(
+    "keeps report identity and cleanup warnings (sidebar: %s)", async (viewState) => {
     const { ProofreadActions } = await import("../src/actions/proofread-actions");
     const signal = new AbortController().signal;
     const runner = {
@@ -89,11 +90,20 @@ describe("ProofreadActions", () => {
     };
     const capabilities = { requireAction: vi.fn().mockResolvedValue({ admittedFormat: { binding: "original" } }) };
     const issues = [{ rule_key: "spacing" }];
+    let current = true;
+    const warning = {
+      code: viewState === "during Core cleanup" ? "task_cleanup_failed" : "input_cleanup_failed",
+      phase: "cleanup",
+    } as const;
     const docwen = {
-      validate: vi.fn().mockResolvedValue({
-        file: "source.md",
-        producerVersion: "0.24.1",
-        issues, warnings: [],
+      validate: vi.fn(async () => {
+        if (viewState === "during Core cleanup") current = false;
+        return {
+          file: "source.md",
+          producerVersion: "0.24.1",
+          issues,
+          warnings: viewState === "during Core cleanup" ? [warning] : [],
+        };
       }),
     };
     const actions = new ProofreadActions(
@@ -111,9 +121,7 @@ describe("ProofreadActions", () => {
     );
     const file = { name: "Proofread example.md", path: "Examples/Proofread example.md" };
 
-    let current = true;
-    const warning = { code: "input_cleanup_failed", phase: "cleanup" } as const;
-    if (closed) {
+    if (viewState === "during snapshot cleanup") {
       state.afterSnapshot.mockImplementationOnce(() => {
         current = false;
         return [warning];
@@ -134,14 +142,12 @@ describe("ProofreadActions", () => {
       ["all"],
       signal,
     );
-    expect(state.updateResults).toHaveBeenCalledWith(
-      issues,
-      file,
-      "a".repeat(64),
-      "0.24.1",
-      environment,
-    );
-    if (closed) {
+    if (viewState === "during Core cleanup") {
+      expect(state.updateResults).not.toHaveBeenCalled();
+    } else {
+      expect(state.updateResults).toHaveBeenCalledWith(issues, file, "a".repeat(64), "0.24.1", environment);
+    }
+    if (viewState !== "open") {
       expect(state.notices).toEqual([]);
       expect(runner.presentWarnings).toHaveBeenCalledExactlyOnceWith([warning], "", "cancelled");
     } else {

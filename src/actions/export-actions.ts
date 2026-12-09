@@ -73,7 +73,6 @@ export class ExportActions {
             return {
               kind: "template" as const,
               items: await this.docwen.templates(target, signal),
-              contentSha256: snapshot.contentSha256,
             };
           }
           const actionIds = this.capabilities.optimizationActionIds(capability, target);
@@ -81,7 +80,6 @@ export class ExportActions {
           return {
             kind: "optimization" as const,
             items: this.capabilities.findApplicableOptimizations(capability, resources, target),
-            contentSha256: snapshot.contentSha256,
           };
         });
         if (!lease.isCurrent()) {
@@ -122,7 +120,7 @@ export class ExportActions {
           }
         }
         if (lease.isCurrent()) {
-          await this.execute(file, { path: originalPath, contentSha256: selection.contentSha256 }, target, selected, signal, {
+          await this.execute(file, originalPath, target, selected, signal, {
             template: selectedTemplate,
             optimization: selectedOptimization,
             numberingSchemeName: async (id, lookupSignal) =>
@@ -135,14 +133,14 @@ export class ExportActions {
 
   private async execute(
     file: TFile,
-    preparedSource: { path: string; contentSha256: string },
+    originalPath: string,
     target: ConvertTarget,
     selected: Pick<ConvertOptions, "template" | "optimization">,
     signal: AbortSignal,
     labels: ExportResourceLabels,
   ): Promise<void> {
     const assertOriginalPath = () => {
-      if (file.path !== preparedSource.path) {
+      if (file.path !== originalPath) {
         throw new VaultWriteError("vault_target_changed", "The source was renamed while preparing the export.");
       }
     };
@@ -157,9 +155,6 @@ export class ExportActions {
     const destination = await captureExportTarget(this.app, outputDirectory, signal);
     assertOriginalPath();
     const completed = await this.snapshots.run(file, signal, async (snapshot) => {
-      if (snapshot.contentSha256 !== preparedSource.contentSha256) {
-        throw new VaultWriteError("vault_content_conflict", "The source changed while preparing the export.");
-      }
       const capturedSource = snapshot.sourceInput ?? snapshot.inputs[0];
       const capability = await this.capabilities.requireAction(capturedSource, "convert", signal);
       const route = this.capabilities.requireConversionRoute(capability, target, selected.optimization);

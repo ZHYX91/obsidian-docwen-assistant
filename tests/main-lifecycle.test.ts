@@ -788,6 +788,50 @@ describe("DocWenPlugin lifecycle", () => {
     plugin.onunload();
   });
 
+  it.each(["rename", "delete"])("restarts the sidebar's pending preview after an unrelated folder %s", async (event) => {
+    const { TFile } = await import("obsidian");
+    const { AssistantExports } = await import("../src/assistant-exports");
+    const { AssistantView } = await import("../src/assistant-view");
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    const active = Object.assign(new TFile(), { path: "current.md", stat: { mtime: 1, size: 4 } });
+    const path = "D:\\Vault\\current.md";
+    state.activeFile = active;
+    const inspected = { mediaType: "text/markdown", detectedFormat: "md", supportedActions: [], decision: "allow" };
+    const inspect = vi.fn().mockImplementationOnce((_file: string, signal: AbortSignal) =>
+      new Promise((_resolve, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true })))
+      .mockResolvedValue(inspected);
+    const service = new RealCapabilityService({
+      inspect, runtimeCapabilities: async () => ({ capabilities: [] }),
+    } as never);
+    Object.assign(plugin, { capabilities: service });
+    const discover = vi.fn<AssistantViewActions["getExportTargets"]>(async (_file, signal, refresh) => {
+      await service.previewFile(path, signal, refresh);
+      return [];
+    });
+    const exports = new AssistantExports({
+      getExportTargets: discover, refreshExportCapabilities: vi.fn(), exportFile: vi.fn(), showExportFailure: vi.fn(),
+    }, () => active, vi.fn());
+    const view = Object.create(AssistantView.prototype) as InstanceType<typeof AssistantView>;
+    view.refreshActiveFile = (refresh = false) => exports.refresh(active, true, refresh);
+    state.leaves.push({ view });
+    const old = service.preload(path);
+    try {
+      view.refreshActiveFile();
+      state.vaultEvents.get(event)?.({ path: "unrelated" }, "previous-name");
+      expect(discover).toHaveBeenCalledTimes(2);
+      expect(discover.mock.calls[0][1].aborted).toBe(true);
+      await expect(discover.mock.results[1].value).resolves.toEqual([]);
+      expect(service.peek(path)).toMatchObject({ inspection: inspected });
+      expect(inspect).toHaveBeenCalledTimes(2);
+    } finally {
+      exports.dispose();
+      plugin.onunload();
+      await old;
+    }
+  });
+
   it.each(["delete", "rename", "folder-delete", "folder-rename"])("keeps the real cache fresh after %s and same-path recreation", async (event) => {
     const { TFile } = await import("obsidian");
     const { DocWenCapabilityService } = await import("../src/docwen/capability-service");

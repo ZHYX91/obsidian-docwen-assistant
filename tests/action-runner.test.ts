@@ -281,8 +281,14 @@ describe("ActionRunner", () => {
     },
   );
 
-  it("opens the connection card's Technical details with an expanded redacted snapshot", async () => {
+  it.each([
+    ["cli_timeout", { timeoutMs: 1500, path: "/private/path" }, "1500"],
+    ["cli_health_failed", { checks: [{ id: "config.load", status: "error", message: "/private/path" }] }, "config.load"],
+  ] as const)("opens expanded, redacted %s details in the connection card and Doctor notice", async (code, details, expected) => {
     const { configureConnectionActions } = await import("../src/settings-connection");
+    const { ActionRunner } = await import("../src/actions/action-runner");
+    const { LocalCliError } = await import("../src/docwen");
+    const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
     const { DEFAULT_SETTINGS } = await import("../src/settings-model");
     const { t } = await import("../src/i18n");
     const controls = new Map<string, () => void>();
@@ -303,17 +309,25 @@ describe("ActionRunner", () => {
       getSettingsCompatibility: () => ({ status: "compatible" }),
       getGuiConnectionStatus: () => ({ state: "unchecked" }),
       getDocWenConnectionStatus: () => ({
-        state: "error", code: "cli_timeout", details: { timeoutMs: 1500, path: "/private/path" },
+        state: "error", code, details,
       }),
     };
     configureConnectionActions(setting as never, plugin as never, vi.fn());
     controls.get(t("dialogDetails"))!();
-    expect(state.modals).toHaveLength(1);
-    const disclosure = state.modals[0].contentEl.children.find((entry) => entry.open);
-    expect(disclosure).toBeDefined();
-    expect(allText(disclosure!)).toContain("cli_timeout");
-    expect(allText(disclosure!)).toContain("1500");
-    expect(allText(disclosure!)).not.toContain("/private/path");
+    new ActionRunner({} as never, new OperationCoordinator()).presentFailure(
+      "noticeDoctorFailed", new LocalCliError(code, "private diagnostic", details),
+    );
+    state.noticeActions[0]();
+    expect(state.modals).toHaveLength(2);
+    for (const modal of state.modals) {
+      const disclosure = modal.contentEl.children.find((entry) => entry.open);
+      expect(disclosure).toBeDefined();
+      const text = allText(disclosure!);
+      expect(text).toContain(code);
+      expect(text).toContain(expected);
+      if (code === "cli_health_failed") expect(text).toContain('"status": "fail"');
+      expect(text).not.toContain("/private/path");
+    }
   });
 
   it.each(["cli_path_not_configured", "cli_invalid_envelope"] as const)(

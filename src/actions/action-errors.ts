@@ -44,11 +44,12 @@ export function getErrorMessage(error: unknown, showImageName = false): string {
 }
 
 export function getErrorDiagnostics(error: unknown): Record<string, unknown> {
+  const code = getLocalErrorCode(error);
   return {
     redacted: true,
-    code: diagnosticCode(getLocalErrorCode(error)),
+    code: diagnosticCode(code),
     message: getErrorMessage(error),
-    details: diagnosticDetails(getErrorDetails(error)),
+    details: diagnosticDetails(getErrorDetails(error), code),
     warnings: getFailureWarnings(error),
   };
 }

@@ -381,7 +381,7 @@ export default class DocWenPlugin extends Plugin {
         // the complete map rather than guessing which children were reported.
         this.capabilities.invalidate();
         this.preloadFileCapabilities(this.app.workspace.getActiveFile());
-        this.refreshSidebarFiles();
+        this.refreshSidebarFiles(true);
         return;
       }
       const oldAbsolute = resolveAbsoluteVaultPath(this.app.vault, oldPath);
@@ -392,13 +392,14 @@ export default class DocWenPlugin extends Plugin {
       this.refreshSidebarFiles();
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
-      if (file instanceof TFile) this.proofreadReports.delete(file);
-      this.refreshSidebarFiles();
       if (!(file instanceof TFile)) {
         this.capabilities.invalidate();
         this.preloadFileCapabilities(this.app.workspace.getActiveFile());
+        this.refreshSidebarFiles(true);
         return;
       }
+      this.proofreadReports.delete(file);
+      this.refreshSidebarFiles();
       const oldAbsolute = resolveAbsoluteFilePath(this.app.vault, file);
       if (oldAbsolute) this.capabilities.invalidate(oldAbsolute);
     }));

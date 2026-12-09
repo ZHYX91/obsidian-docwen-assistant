@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   choose: undefined as ((item: { id: string } | null) => void) | undefined,
   openDialog: vi.fn(),
   getDeclaredMarkdownInputs: vi.fn(),
-  contentSha256: "sha",
+  contentSha256: "a".repeat(64),
   afterSnapshot: vi.fn<() => OperationWarning[]>(),
 }));
 
@@ -69,10 +69,11 @@ vi.mock("../src/host/vault-read-snapshot", () => ({
           mediaType: "image/png",
         },
       ];
-      state.getDeclaredMarkdownInputs.mockResolvedValue({ inputs: declaredInputs, resourceBindings: { authored_sha256: "a".repeat(64), images: [{ authored_token: "![[chart.png]]", logical_path: "assets/chart.png" }] } });
+      const contentSha256 = state.contentSha256;
+      state.getDeclaredMarkdownInputs.mockResolvedValue({ inputs: declaredInputs, resourceBindings: { authored_sha256: contentSha256, images: [{ authored_token: "![[chart.png]]", logical_path: "assets/chart.png" }] } });
       const value = await work({
         inputPath: "D:\\Temp\\input.bin",
-        contentSha256: state.contentSha256,
+        contentSha256,
         publish: async (commit) => commit(),
         sourceInput,
         inputs: [sourceInput],
@@ -433,7 +434,7 @@ describe("ExportActions document proofreading", () => {
 });
 
 function resetState(): void {
-  state.contentSha256 = "sha";
+  state.contentSha256 = "a".repeat(64);
   state.afterSnapshot.mockReset().mockReturnValue([]);
   state.notices.length = 0;
   state.pickerItems = [];
@@ -582,7 +583,7 @@ describe("Excel template choice", () => {
 describe("export operation ownership", () => {
   beforeEach(resetState);
 
-  it.each(["rename", "edit"])("rejects a source %s while choosing the template", async (change) => {
+  it.each(["rename", "edit"])("keeps the selected file identity and uses fresh content after a source %s", async (change) => {
     const { ExportActions } = await import("../src/actions/export-actions");
     const source = { path: "note.md", name: "note.md" };
     const capabilities = advisoryCapabilities(markdownCapability());
@@ -593,18 +594,24 @@ describe("export operation ownership", () => {
     };
     const actions = new ExportActions(
       {} as never, docwen as never, capabilities as never,
-      () => DEFAULT_SETTINGS, advisoryRunner(new AbortController().signal) as never,
+      () => ({ ...DEFAULT_SETTINGS, proofreadOnConvert: false }), advisoryRunner(new AbortController().signal) as never,
     );
-    const expected = expect(actions.toDocx(source as never)).rejects.toMatchObject({
-      code: change === "rename" ? "vault_target_changed" : "vault_content_conflict",
-    });
+    const pending = actions.toDocx(source as never);
+    const expected = change === "rename" ? expect(pending).rejects.toMatchObject({ code: "vault_target_changed" }) : pending;
     await vi.waitFor(() => expect(state.choose).toBeDefined());
     if (change === "rename") source.path = "moved.md";
-    else state.contentSha256 = "changed";
+    else state.contentSha256 = "b".repeat(64);
     state.choose!(state.pickerItems[0]);
 
     await expected;
-    expect(docwen.convert).not.toHaveBeenCalled();
+    if (change === "rename") {
+      expect(docwen.convert).not.toHaveBeenCalled();
+    } else {
+      expect(docwen.convert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+        template: "template.one",
+        markdownResourceBindings: expect.objectContaining({ authored_sha256: "b".repeat(64) }),
+      }), expect.anything());
+    }
   });
 
   it("reports preflight cleanup warnings even when the export was cancelled", async () => {
