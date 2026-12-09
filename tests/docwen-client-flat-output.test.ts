@@ -182,6 +182,24 @@ describe("public conversion client flat output", () => {
     expect(await readdir(f.output)).toEqual(["node"]);
   });
 
+  it.each(["media type", "logical filename"])("rejects a grouped result whose preferred %s does not match the requested format", async (change) => {
+    const f = await fixture("md", (raw) => {
+      raw.layout_schema = "docwen.document_node.v1";
+      const [artifact] = raw.artifacts as Array<{ logical_path: string; suggested_name: string; media_type: string }>;
+      artifact.logical_path = `node/${change === "logical filename" ? "report.txt" : artifact.suggested_name}`;
+      if (change === "media type") artifact.media_type = "text/plain";
+    });
+    const publish = vi.fn();
+    f.request.publish = async (_target, commit) => {
+      publish();
+      return commit();
+    };
+
+    await expect(f.client.convert(f.request)).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(publish).not.toHaveBeenCalled();
+    expect(await readdir(f.output)).toEqual([]);
+  });
+
   it("preserves an attachment and each document's independently owned resources", async () => {
     const f = await fixture("md", (raw) => {
       raw.layout_schema = "docwen.document_node.v1";

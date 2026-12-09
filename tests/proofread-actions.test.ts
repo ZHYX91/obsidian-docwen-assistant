@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OperationWarning } from "../src/docwen/operation-outcome";
 
 const state = vi.hoisted(() => ({
   notices: [] as string[],
   updateResults: vi.fn(),
+  afterSnapshot: vi.fn<() => OperationWarning[]>(),
 }));
 
 vi.mock("obsidian", () => ({ TFile: class TFile {}, Modal: class {} }));
@@ -24,8 +26,8 @@ vi.mock("../src/host/vault-read-snapshot", () => ({
         proofreadSourceDigest: () => string;
         publish: <U>(commit: () => Promise<U>) => Promise<U>;
       }) => Promise<T>,
-    ): Promise<{ value: T; warnings: [] }> {
-      return { value: await work({ inputs: [{ path: "D:\\Temp\\source.md" }], contentSha256: "a".repeat(64), proofreadSourceDigest: () => "a".repeat(64), publish: async (commit) => commit() }), warnings: [] };
+    ): Promise<{ value: T; warnings: OperationWarning[] }> {
+      return { value: await work({ inputs: [{ path: "D:\\Temp\\source.md" }], contentSha256: "a".repeat(64), proofreadSourceDigest: () => "a".repeat(64), publish: async (commit) => commit() }), warnings: state.afterSnapshot() };
     }
   },
 }));
@@ -38,6 +40,7 @@ describe("ProofreadActions", () => {
   beforeEach(() => {
     state.notices.length = 0;
     state.updateResults.mockReset();
+    state.afterSnapshot.mockReset().mockReturnValue([]);
   });
 
   it("runs the captured file in the activated view through the shared entry", async () => {
@@ -67,7 +70,7 @@ describe("ProofreadActions", () => {
     expect(state.updateResults).not.toHaveBeenCalled();
   });
 
-  it("labels results with the Vault file name instead of the temporary snapshot name", async () => {
+  it.each([false, true])("keeps the Vault report identity and cleanup warnings (sidebar closed: %s)", async (closed) => {
     const { ProofreadActions } = await import("../src/actions/proofread-actions");
     const signal = new AbortController().signal;
     const runner = {
@@ -108,7 +111,15 @@ describe("ProofreadActions", () => {
     );
     const file = { name: "Proofread example.md", path: "Examples/Proofread example.md" };
 
-    const ownOperation = vi.fn(() => () => true);
+    let current = true;
+    const warning = { code: "input_cleanup_failed", phase: "cleanup" } as const;
+    if (closed) {
+      state.afterSnapshot.mockImplementationOnce(() => {
+        current = false;
+        return [warning];
+      });
+    }
+    const ownOperation = vi.fn(() => () => current);
     const environment = { key: "rules-and-target", coreVersion: null, coreVersionRevision: 0 };
     await actions.run(file as never, { captureLifetime: () => () => true, ownOperation, getReportEnvironment: () => environment, updateResults: state.updateResults } as never);
     expect(ownOperation).toHaveBeenCalledWith(expect.objectContaining({ signal }), file);
@@ -130,6 +141,11 @@ describe("ProofreadActions", () => {
       "0.24.1",
       environment,
     );
-    expect(state.notices).toEqual(["noticeProofreadSuccess:1"]);
+    if (closed) {
+      expect(state.notices).toEqual([]);
+      expect(runner.presentWarnings).toHaveBeenCalledExactlyOnceWith([warning], "", "cancelled");
+    } else {
+      expect(state.notices).toEqual(["noticeProofreadSuccess:1"]);
+    }
   });
 });

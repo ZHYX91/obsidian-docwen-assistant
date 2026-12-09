@@ -11,6 +11,7 @@ vi.mock("node:timers", () => ({
 }));
 
 import { DocWenGuiControlClient } from "../src/docwen/gui-control-client";
+import { DocWenConnectionMonitor } from "../src/docwen/connection-monitor";
 import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
 
 class FakeChild extends EventEmitter {
@@ -69,6 +70,30 @@ describe("DocWenGuiControlClient", () => {
     })));
     await expect(new DocWenGuiControlClient(() => "C:\\DocWen\\DocWenCLI.exe").open())
       .rejects.toMatchObject({ code: "cli_timeout", details: { primaryCode: "timeout", phase: "gui_control" } });
+  });
+
+  it("keeps a quiet GUI status child under shutdown observation until its close deadline", async () => {
+    vi.useFakeTimers();
+    const child = new FakeChild(0, false);
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+    spawnMock.mockReturnValueOnce(child);
+    const client = new DocWenGuiControlClient(() => "C:\\DocWen\\DocWenCLI.exe");
+    const monitor = new DocWenConnectionMonitor(() => "manual", async (signal) => {
+      const status = await client.status(signal);
+      return { allOk: true, productVersion: status.productVersion, checks: [] };
+    });
+    const checking = expect(monitor.check()).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+    expect(spawnMock).toHaveBeenCalledOnce();
+    const finished = vi.fn();
+    const shutdown = monitor.shutdown()?.then(finished);
+    await vi.advanceTimersByTimeAsync(999);
+    expect(kill.mock.calls).toEqual([["SIGTERM"], ["SIGKILL"]]);
+    expect(finished).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    await Promise.all([checking, shutdown]);
+    expect(finished).toHaveBeenCalledExactlyOnceWith(false);
+    child.emit("close", 0);
+    expect(kill).toHaveBeenCalledTimes(2);
   });
   afterEach(() => vi.useRealTimers());
   beforeEach(() => {

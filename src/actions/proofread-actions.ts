@@ -58,11 +58,14 @@ export class ProofreadActions {
             return report;
           });
         });
+        const warnings = [...(completed.value?.warnings ?? []), ...completed.warnings];
         if (completed.value && canPublish()) {
           this.runner.presentCompletion(
             t("noticeProofreadSuccess", { count: String(completed.value.issues.length) }),
-            [...completed.value.warnings, ...completed.warnings],
+            warnings,
           );
+        } else if (warnings.length) {
+          this.runner.presentWarnings(warnings, "", "cancelled");
         }
         return completed.value;
       },

@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
 
-import { isUnconfirmedCleanupFailure, LocalCliError } from "./errors";
+import { LocalCliError } from "./errors";
 import {
   admittedSourceFormat, CONVERSION_MEDIA_TYPES, mediaTypeForPath, sourceFormatForExtension, UNKNOWN_SOURCE_FORMAT,
   type ConvertTarget, type FileInspection, type SourceFormat,
@@ -233,7 +233,6 @@ export class DocWenClient {
   private readonly inspectionShutdown = new AbortController();
   private readonly pendingInspections = new Set<Promise<FileInspection>>();
   private readonly inspectionDirectories = new Set<InspectionDirectory>();
-  private inspectionProcessCleanupUnconfirmed = false;
   private inspectionSettling: Promise<"settled" | "cleanup_failed"> | null = null;
 
   constructor(readonly machine: DocWenMachineClient) {}
@@ -244,15 +243,14 @@ export class DocWenClient {
     return settling;
   }
 
-  shutdownMachineSessions(): Promise<MachineShutdownStatus> | null {
-    return this.machine.shutdownSessions();
+  shutdownMachineSessions(timeoutMs?: number): Promise<MachineShutdownStatus> | null {
+    return this.machine.shutdownSessions(timeoutMs);
   }
 
   /** Stop admitting temporary copies and allow host quit to wait for their cleanup. */
   shutdownInspections(timeoutMs = 10_000): Promise<InspectionShutdownStatus> | null {
     this.inspectionShutdown.abort();
-    if (this.pendingInspections.size === 0 && this.inspectionDirectories.size === 0
-      && !this.inspectionProcessCleanupUnconfirmed) return null;
+    if (this.pendingInspections.size === 0 && this.inspectionDirectories.size === 0) return null;
     this.inspectionSettling ??= this.retryInspectionCleanup().finally(() => { this.inspectionSettling = null; });
     let timer: ReturnType<typeof setTimeout> | undefined;
     const deadline = new Promise<"deadline_exceeded">((resolve) => {
@@ -264,8 +262,7 @@ export class DocWenClient {
   private async retryInspectionCleanup(): Promise<"settled" | "cleanup_failed"> {
     await Promise.allSettled(this.pendingInspections);
     await Promise.allSettled([...this.inspectionDirectories].map(owner => this.removeInspectionDirectory(owner)));
-    return this.inspectionDirectories.size === 0 && !this.inspectionProcessCleanupUnconfirmed
-      ? "settled" : "cleanup_failed";
+    return this.inspectionDirectories.size === 0 ? "settled" : "cleanup_failed";
   }
 
   async doctor(signal?: AbortSignal): Promise<HealthReport> {
@@ -322,9 +319,6 @@ export class DocWenClient {
       }
       result = await this.inspectSnapshot(snapshot, signal, captured);
     } catch (error) {
-      if (isUnconfirmedCleanupFailure(error)) {
-        this.inspectionProcessCleanupUnconfirmed = true;
-      }
       await this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
         recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
       });

@@ -129,6 +129,20 @@ describe("DocWen connection monitor", () => {
     expect(monitor.getStatus()).toEqual({ state: "unchecked" });
   });
 
+  it("remembers a completed unconfirmed cleanup across resets and newer successful checks", async () => {
+    const failure = new LocalCliError("cli_cleanup_failed", "Previous status process did not close.");
+    const checkHealth = vi.fn().mockRejectedValueOnce(failure)
+      .mockResolvedValueOnce({ allOk: true, productVersion: "0.24.1", checks: [] });
+    const monitor = new DocWenConnectionMonitor(() => "manual", checkHealth);
+
+    await expect(monitor.check()).rejects.toBe(failure);
+    monitor.reset();
+    await monitor.check();
+    expect(monitor.getStatus()).toMatchObject({ state: "connected" });
+    await expect(monitor.shutdown()).resolves.toBe(false);
+    expect(checkHealth).toHaveBeenCalledTimes(2);
+  });
+
   it("does not let an old completion clear a replacement check", async () => {
     const releases: Array<(value: { allOk: true; productVersion: string; checks: [] }) => void> = [];
     const checkHealth = vi.fn(() => new Promise<{ allOk: true; productVersion: string; checks: [] }>(

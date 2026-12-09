@@ -664,7 +664,7 @@ describe("DocWenClient Machine semantics", () => {
     client.dispose();
   });
 
-  it("retains an unconfirmed inspection process cleanup after removing its copy", async () => {
+  it("preserves a native inspection failure while removing its temporary copy", async () => {
     const root = await temporaryRoot();
     const input = path.join(root, "note.md");
     await writeFile(input, "# note\n", "utf8");
@@ -676,7 +676,7 @@ describe("DocWenClient Machine semantics", () => {
     })));
     await expect(client.inspect(input)).rejects.toBe(failure);
     await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
-    await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
+    expect(client.shutdownInspections()).toBeNull();
   });
 
   it("bounds shutdown while a temporary inspection copy is staged before starting Machine", async () => {

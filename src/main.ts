@@ -57,7 +57,10 @@ import { DocWenProcessCoordinator } from "./docwen/process-coordinator";
 import { ProofreadReportCache, type ProofreadEnvironment } from "./runtime/proofread-report-cache";
 import { AssistantNoteContext } from "./host/assistant-note-context";
 
-function reportInspectionCleanup(status: InspectionShutdownStatus, boundary: "host quit" | "plugin unload"): void {
+const HOST_CLEANUP_TIMEOUT_MS = 10_000;
+type ShutdownBoundary = "host quit" | "plugin unload";
+
+function reportInspectionCleanup(status: InspectionShutdownStatus, boundary: ShutdownBoundary): void {
   if (status === "deadline_exceeded") console.warn(`[DocWen Assistant] Inspection cleanup exceeded the ${boundary} deadline.`);
   if (status === "cleanup_failed") console.warn(`[DocWen Assistant] Temporary inspection cleanup could not be confirmed during ${boundary}.`);
 }
@@ -65,7 +68,7 @@ function reportInspectionCleanup(status: InspectionShutdownStatus, boundary: "ho
 function waitForSettingsOnQuit(saving: Promise<void>): Promise<void> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<boolean>((resolve) => {
-    timer = setTimeout(() => resolve(false), 10_000);
+    timer = setTimeout(() => resolve(false), HOST_CLEANUP_TIMEOUT_MS);
   });
   return Promise.race([saving.then(() => true), deadline]).then((saved) => {
     if (!saved) console.warn("[DocWen Assistant] Settings save exceeded the host quit deadline.");
@@ -219,6 +222,29 @@ export default class DocWenPlugin extends Plugin {
     }
   }
 
+  private settleRuntimeCleanup(boundary: ShutdownBoundary): Promise<void>[] {
+    const inspection = this.docwen.shutdownInspections(HOST_CLEANUP_TIMEOUT_MS);
+    const connection = this.connectionMonitor.shutdown(HOST_CLEANUP_TIMEOUT_MS);
+    const gui = this.guiConnectionMonitor.shutdown(HOST_CLEANUP_TIMEOUT_MS);
+    const machine = this.docwen.shutdownMachineSessions(HOST_CLEANUP_TIMEOUT_MS);
+    const hasActions = this.operations.hasPendingWork;
+    const actions = this.operations.shutdown(HOST_CLEANUP_TIMEOUT_MS);
+    const waits: Promise<void>[] = [];
+    if (inspection) waits.push(inspection.then((status) => reportInspectionCleanup(status, boundary)));
+    if (machine || connection) waits.push(Promise.all([machine, connection]).then(([status, confirmed]) => {
+      if (status === "deadline_exceeded") console.warn(`[DocWen Assistant] Machine session cleanup exceeded the ${boundary} deadline.`);
+      else if (status === "cleanup_failed") console.warn(`[DocWen Assistant] Machine session cleanup could not be confirmed during ${boundary}.`);
+      else if (confirmed === false) console.warn(`[DocWen Assistant] DocWen connection check cleanup could not be confirmed during ${boundary}.`);
+    }));
+    if (gui) waits.push(gui.then((confirmed) => {
+      if (!confirmed) console.warn(`[DocWen Assistant] DocWen application status check cleanup could not be confirmed during ${boundary}.`);
+    }));
+    if (hasActions) waits.push(actions.then((settled) => {
+      if (!settled) console.warn(`[DocWen Assistant] Operation cleanup exceeded the ${boundary} deadline.`);
+    }));
+    return waits;
+  }
+
   /**
    * Plugin load lifecycle hook
    */
@@ -277,41 +303,24 @@ export default class DocWenPlugin extends Plugin {
         };
       },
     );
-    this.runtimeDisposer.add(() => {
-      const settling = this.docwen.dispose();
-      if (settling) void settling.then((status) => reportInspectionCleanup(status, "plugin unload"));
-    });
+    this.runtimeDisposer.add(() => { void this.docwen.dispose(); });
     this.capabilities = new DocWenCapabilityService(this.docwen);
     this.runtimeDisposer.add(() => this.resetDocWenRuntime());
     this.operations = new OperationCoordinator();
     this.runtimeDisposer.add(() => this.operations.dispose());
+    let cleanupStarted = false;
+    const collectCleanup = (boundary: ShutdownBoundary): Promise<void>[] => {
+      if (cleanupStarted) return [];
+      cleanupStarted = true;
+      return this.settleRuntimeCleanup(boundary);
+    };
+    this.runtimeDisposer.add(() => { void collectCleanup("plugin unload"); });
     this.registerEvent(this.app.workspace.on("quit", (tasks) => {
       if (this.unloaded) return;
-      const inspectionSettling = this.docwen.shutdownInspections();
-      const checks = [
-        ["DocWen connection check", this.connectionMonitor.shutdown()],
-        ["DocWen application status check", this.guiConnectionMonitor.shutdown()],
-      ] as const;
-      const machineSettling = this.docwen.shutdownMachineSessions();
-      const pending = this.operations.hasPendingWork;
-      const settling = this.operations.shutdown();
       const settingsPending = this.settingsSaves.hasPendingWork;
-      const settingsSettling = this.settingsSaves.settle();
       try {
-        if (inspectionSettling) tasks.addPromise(inspectionSettling.then((status) => reportInspectionCleanup(status, "host quit")));
-        if (machineSettling) tasks.addPromise(machineSettling.then((status) => {
-          if (status === "deadline_exceeded") console.warn("[DocWen Assistant] Machine session cleanup exceeded the host quit deadline.");
-          if (status === "cleanup_failed") console.warn("[DocWen Assistant] Machine session cleanup could not be confirmed before quit.");
-        }));
-        for (const [label, checking] of checks) {
-          if (checking) tasks.addPromise(checking.then((confirmed) => {
-            if (!confirmed) console.warn(`[DocWen Assistant] ${label} cleanup could not be confirmed before quit.`);
-          }));
-        }
-        if (pending) tasks.addPromise(settling.then((settled) => {
-          if (!settled) console.warn("[DocWen Assistant] Host quit cleanup deadline exceeded.");
-        }));
-        if (settingsPending) tasks.addPromise(waitForSettingsOnQuit(settingsSettling));
+        for (const waiting of collectCleanup("host quit")) tasks.addPromise(waiting);
+        if (settingsPending) tasks.addPromise(waitForSettingsOnQuit(this.settingsSaves.settle()));
       } finally {
         this.onunload();
       }
@@ -327,15 +336,13 @@ export default class DocWenPlugin extends Plugin {
       operationStatus.dispose();
       if (this.operationStatus === operationStatus) this.operationStatus = null;
     });
-    let modifiedPreloadTimer: number | undefined;
-    const cancelModifiedPreload = (): void => {
-      if (modifiedPreloadTimer !== undefined) window.clearTimeout(modifiedPreloadTimer);
-      modifiedPreloadTimer = undefined;
-    };
-    this.runtimeDisposer.add(cancelModifiedPreload);
+    const modifiedPreloadTimers = new Map<TFile, number>();
+    this.runtimeDisposer.add(() => {
+      for (const timer of modifiedPreloadTimers.values()) window.clearTimeout(timer);
+      modifiedPreloadTimers.clear();
+    });
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       this.noteContext.observe(this.app.workspace.getMostRecentLeaf());
-      cancelModifiedPreload();
       this.preloadFileCapabilities(file);
       this.refreshSidebarFiles();
     }));
@@ -347,23 +354,26 @@ export default class DocWenPlugin extends Plugin {
       if (info.file) this.refreshSidebarContent(info.file);
     }));
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (file instanceof TFile) this.refreshSidebarContent(file);
-      const modifiedFile = file instanceof TFile ? file : null;
-      const filePath = modifiedFile
-        ? resolveAbsoluteFilePath(this.app.vault, modifiedFile)
-        : null;
-      if (filePath) {
-        this.capabilities.invalidate(filePath);
-        if (modifiedFile === this.app.workspace.getActiveFile()) {
-          cancelModifiedPreload();
-          modifiedPreloadTimer = window.setTimeout(() => {
-            modifiedPreloadTimer = undefined;
-            if (modifiedFile !== this.app.workspace.getActiveFile()) return;
-            this.preloadFileCapabilities(modifiedFile);
-            this.refreshSidebarFiles(true);
-          }, 300);
-        }
-      }
+      if (!(file instanceof TFile)) return;
+      const views = this.sidebarViewsForFile(file);
+      for (const view of views) view.refreshCurrentContent();
+      const filePath = resolveAbsoluteFilePath(this.app.vault, file);
+      if (!filePath) return;
+      this.capabilities.invalidate(filePath);
+      if (views.length === 0 && file !== this.app.workspace.getActiveFile()) return;
+
+      const previousTimer = modifiedPreloadTimers.get(file);
+      if (previousTimer !== undefined) window.clearTimeout(previousTimer);
+      const vaultPath = file.path;
+      const timer = window.setTimeout(() => {
+        modifiedPreloadTimers.delete(file);
+        if (file.path !== vaultPath) return;
+        const currentViews = this.sidebarViewsForFile(file);
+        if (currentViews.length === 0 && file !== this.app.workspace.getActiveFile()) return;
+        this.preloadFileCapabilities(file);
+        for (const view of currentViews) view.refreshActiveFile(true);
+      }, 300);
+      modifiedPreloadTimers.set(file, timer);
     }));
     this.registerEvent(this.app.vault.on("rename", (file, oldPath) => {
       if (!(file instanceof TFile)) {
@@ -579,9 +589,12 @@ export default class DocWenPlugin extends Plugin {
   }
 
   private refreshSidebarContent(file: TFile): void {
-    for (const leaf of this.app.workspace.getLeavesOfType(ASSISTANT_VIEW_TYPE)) {
-      if (leaf.view instanceof AssistantView && leaf.view.getCurrentFile() === file) leaf.view.refreshCurrentContent();
-    }
+    for (const view of this.sidebarViewsForFile(file)) view.refreshCurrentContent();
+  }
+
+  private sidebarViewsForFile(file: TFile): AssistantView[] {
+    return this.app.workspace.getLeavesOfType(ASSISTANT_VIEW_TYPE).flatMap(({ view }) =>
+      view instanceof AssistantView && view.getCurrentFile() === file ? [view] : []);
   }
 
   private proofreadEnvironment(): ProofreadEnvironment {
