@@ -88,15 +88,9 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
         capability.availability !== "unavailable"
         && capability.input_shape.slots.some((slot) =>
           slot.role === "source" && slot.media_types.includes(inspection.mediaType)));
-      if (advertised.length === 0) {
-        await expect(service.forFile(source), name).rejects.toMatchObject({
-          code: "cli_capability_unavailable", details: { mediaType: inspection.mediaType },
-        });
-      } else {
-        const file = await service.forFile(source);
-        expect(file.machineCapabilities.map((item) => item.capability_id), name)
-          .toEqual(advertised.map((item) => item.capability_id));
-      }
+      const file = await service.forFile(source);
+      expect(file.machineCapabilities.map((item) => item.capability_id), name)
+        .toEqual(advertised.map((item) => item.capability_id));
     }, 30_000);
   });
 

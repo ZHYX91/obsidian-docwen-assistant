@@ -129,12 +129,15 @@ export default class DocWenPlugin extends Plugin {
   public async runDoctorCheck(): Promise<void> {
     await this.actionRunner.run({ key: "doctor", kind: "doctor" }, "noticeDoctorFailed", async ({ signal }) => {
       const generation = this.connectionGeneration;
+      const isCurrent = () => !signal.aborted && !this.unloaded && generation === this.connectionGeneration;
       await this.checkGuiConnectionSilently(signal);
-      if (this.unloaded || generation !== this.connectionGeneration) return;
-      const report = await this.connectionMonitor.check(signal);
-      if (signal.aborted || this.unloaded || generation !== this.connectionGeneration) return;
-      this.refreshDocWenCapabilities();
-      showNotice(t("noticeDoctorSuccess", { version: report.productVersion }), 8000);
+      if (!isCurrent()) return;
+      try {
+        const report = await this.connectionMonitor.check(signal);
+        if (isCurrent()) showNotice(t("noticeDoctorSuccess", { version: report.productVersion }), 8000);
+      } finally {
+        if (isCurrent()) this.refreshDocWenCapabilities();
+      }
     });
   }
 

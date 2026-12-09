@@ -486,6 +486,26 @@ describe("DocWenPlugin lifecycle", () => {
     plugin.onunload();
   });
 
+  it("also drops stale export discovery when the explicit connection check fails", async () => {
+    state.activeFile = { path: "Note.md" };
+    const { plugin, view } = await versionFixture();
+    await plugin.checkDocWenConnectionSilently();
+    view.refreshActiveFile.mockClear();
+    state.capabilityPreloads.length = 0;
+    const failure = new Error("DocWen no longer available");
+    state.doctor = async () => { throw failure; };
+
+    await expect(plugin.runDoctorCheck()).rejects.toBe(failure);
+
+    expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "error" });
+    expect(state.capabilityRefreshCalls).toBe(1);
+    expect(state.capabilityPreloads).toEqual(["D:\\Vault\\Note.md"]);
+    expect(view.refreshActiveFile).toHaveBeenCalledExactlyOnceWith(true);
+    expect(state.notices).not.toContain("noticeDoctorSuccess");
+    expect(state.cancelAllCalls).toBe(0);
+    plugin.onunload();
+  });
+
   it("keeps the first authenticated report current when the same Core is first discovered in settings", async () => {
     const { plugin, view } = await versionFixture();
     const started = view.getReportEnvironment();

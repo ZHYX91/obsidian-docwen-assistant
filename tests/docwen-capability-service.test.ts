@@ -319,7 +319,7 @@ describe("DocWenCapabilityService", () => {
     await expect(service.forFile("D:\\note.md")).rejects.toBe(failure);
   });
 
-  it.each(["unadvertised", "unavailable"])("reports %s media capabilities without claiming a malformed response", async (reason) => {
+  it.each(["unadvertised", "unavailable"])("discovers %s media with no actions and rejects execution", async (reason) => {
     const advertised = projection();
     if (reason === "unavailable") {
       for (const item of advertised.capabilities) item.availability = "unavailable";
@@ -332,10 +332,19 @@ describe("DocWenCapabilityService", () => {
     } as unknown as DocWenClient;
     const service = new DocWenCapabilityService(client);
 
-    await expect(service.forFile("D:\\note.txt")).rejects.toMatchObject({ code: "cli_capability_unavailable" });
-    await service.preload("D:\\note.txt");
-    expect(service.peek("D:\\note.txt")).toMatchObject({ code: "cli_capability_unavailable" });
-    await expect(service.requireAction("D:\\note.txt", "convert")).rejects.toMatchObject({ code: "cli_capability_unavailable" });
+    const path = "D:\\note.txt";
+    const signal = new AbortController().signal;
+    const empty = { machineCapabilities: [], source: { available: false, routes: [] } };
+    await expect(service.forFile(path)).resolves.toMatchObject(empty);
+    await service.preload(path);
+    const preview = await service.previewFile(path, signal, false);
+    expect(preview).toBe(service.peek(path));
+    expect(preview).toMatchObject(empty);
+    expect(service.findConversionRoute(preview, "md")).toBeNull();
+    await expect(service.requireAction(path, "convert")).rejects.toMatchObject({
+      code: "cli_capability_unavailable",
+      details: { mediaType: preview.admittedFormat.mediaType },
+    });
   });
 
   it("requires both inspection action support and a matching Machine capability", async () => {
@@ -616,6 +625,64 @@ describe("DocWenCapabilityService", () => {
     expect(abortedWhileQueued).toEqual([true, true, true, true, false]);
     expect(service.findConversionRoute(await latest, "xlsx")).not.toBeNull();
     expect(started).toEqual([supersededCount]);
+  });
+
+  it.each(["preview", "action"])("releases the process queue when its only %s is cancelled", async kind => {
+    const coordinator = new DocWenProcessCoordinator();
+    const started = deferred<void>();
+    let requests = 0;
+    const runtimeCapabilities = vi.fn((signal?: AbortSignal) => {
+      const index = requests++;
+      return coordinator.run(async () => {
+        if (index === 0) {
+          await new Promise<never>((_resolve, reject) => {
+            signal?.addEventListener("abort", () => reject(signal.reason), { once: true });
+            started.resolve();
+          });
+        }
+        return projection();
+      }, [signal], 30_000);
+    });
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn().mockResolvedValue(inspection()), runtimeCapabilities,
+    } as unknown as DocWenClient);
+    const caller = new AbortController();
+    const first = kind === "preview" ? service.previewFile("Note.md", caller.signal, false)
+      : service.requireAction("Note.md", "convert", caller.signal);
+    try {
+      await started.promise;
+      const nextCommand = coordinator.run(async () => "ready", [], 30_000);
+      caller.abort();
+      await expect(first).rejects.toBe(caller.signal.reason);
+      expect(runtimeCapabilities.mock.calls[0][0]?.aborted).toBe(true);
+      await expect(nextCommand).resolves.toBe("ready");
+
+      const next = await service.previewFile("Other.md", new AbortController().signal, false);
+      expect(service.findConversionRoute(next, "docx")).not.toBeNull();
+      expect(runtimeCapabilities).toHaveBeenCalledTimes(2);
+    } finally {
+      service.reset();
+    }
+  });
+
+  it("keeps a shared query for another preview and caches its successful result", async () => {
+    const pending = deferred<ReturnType<typeof projection>>();
+    const runtimeCapabilities = vi.fn((_signal?: AbortSignal) => pending.promise);
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn().mockResolvedValue(inspection()), runtimeCapabilities,
+    } as unknown as DocWenClient);
+    const first = new AbortController();
+    const other = new AbortController();
+    const closing = service.previewFile("First.md", first.signal, false);
+    const open = service.previewFile("Other.md", other.signal, false);
+    first.abort();
+    await expect(closing).rejects.toBe(first.signal.reason);
+    expect(runtimeCapabilities.mock.calls[0][0]?.aborted).toBe(false);
+
+    pending.resolve(projection());
+    expect(service.findConversionRoute(await open, "docx")).not.toBeNull();
+    await service.requireAction("Third.md", "convert");
+    expect(runtimeCapabilities).toHaveBeenCalledOnce();
   });
 
   it.each(["cancel", "inspection failure"])("releases a superseded projection when an action ends by %s", async outcome => {

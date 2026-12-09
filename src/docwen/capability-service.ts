@@ -54,6 +54,7 @@ type ProjectionRequest = {
   readonly controller: AbortController;
   readonly promise: Promise<RuntimeCapabilityProjection>;
   activeActions: number;
+  watchers: number;
 };
 
 /** Consumer-owned projection of Machine capabilities for one inspected file. */
@@ -68,28 +69,26 @@ export class DocWenCapabilityService {
   constructor(private readonly client: DocWenClient) {}
 
   forFile(input: TaskInput | string, signal?: AbortSignal): Promise<FileCapability> {
-    return this.discoverFile(input, signal, true);
+    return this.discoverFile(input, signal, "activeActions");
   }
 
   private async discoverFile(
     input: TaskInput | string,
     signal: AbortSignal | undefined,
-    retainProjection: boolean,
+    consumer: "activeActions" | "watchers",
   ): Promise<FileCapability> {
     signal?.throwIfAborted();
     const generation = this.generation;
     const inspectionRequest = this.client.inspect(input, signal);
     const request = this.projection();
-    if (retainProjection) request.activeActions++;
+    request[consumer]++;
     const [inspection, projection] = await waitForDiscovery(
       Promise.all([inspectionRequest, request.promise]), signal,
     ).finally(() => {
-      if (retainProjection) {
-        request.activeActions--;
-        this.abortUnusedProjection(request);
-      }
+      request[consumer]--;
+      this.abortUnusedProjection(request);
     });
-    if (generation !== this.generation || (!retainProjection && this.projectionRequest !== request)) {
+    if (generation !== this.generation || (consumer === "watchers" && this.projectionRequest !== request)) {
       throw new LocalCliError("cli_cancelled", "DocWen capabilities changed during discovery.");
     }
     const admittedFormat = admittedSourceFormat(inspection, typeof input === "string" ? undefined : input.mediaType);
@@ -97,13 +96,6 @@ export class DocWenCapabilityService {
     const machineCapabilities = projection.capabilities.filter((capability) =>
       capabilitySupportsSourceMediaType(capability, mediaType)
       && capability.availability !== "unavailable");
-    if (machineCapabilities.length === 0) {
-      throw new LocalCliError(
-        "cli_capability_unavailable",
-        "DocWen does not expose a Machine capability for the inspected media type.",
-        { mediaType },
-      );
-    }
     const routes = machineCapabilities.map(toRuntimeRoute).filter((route): route is RuntimeRoute => route !== null);
     return {
       inspection,
@@ -120,6 +112,13 @@ export class DocWenCapabilityService {
 
   async requireAction(input: TaskInput | string, action: string, signal?: AbortSignal): Promise<FileCapability> {
     const capability = await this.forFile(input, signal);
+    if (capability.machineCapabilities.length === 0) {
+      throw new LocalCliError(
+        "cli_capability_unavailable",
+        "DocWen does not expose a Machine capability for the inspected media type.",
+        { mediaType: capability.admittedFormat.mediaType },
+      );
+    }
     if (!this.supportsAction(capability, action)) {
       throw new LocalCliError(
         "cli_invalid_envelope",
@@ -241,7 +240,7 @@ export class DocWenCapabilityService {
     const cached = this.peek(filePath);
     if (pending && cached instanceof Error) throw cached;
     if ((!refresh || pending) && cached && !(cached instanceof Error)) return cached;
-    return this.discoverFile(filePath, signal, false);
+    return this.discoverFile(filePath, signal, "watchers");
   }
 
   preload(filePath: string, mode: "refresh" | "if-needed" = "refresh"): Promise<void> {
@@ -259,7 +258,7 @@ export class DocWenCapabilityService {
       if (controller.signal.aborted || generation !== this.generation) {
         throw new LocalCliError("cli_cancelled", "Superseded background inspection.");
       }
-      return this.discoverFile(filePath, controller.signal, false);
+      return this.discoverFile(filePath, controller.signal, "watchers");
     };
     const promise = (this.preloadTail ? this.preloadTail.then(inspect) : inspect()).then(
       (capability) => {
@@ -318,6 +317,7 @@ export class DocWenCapabilityService {
     const request: ProjectionRequest = {
       controller,
       activeActions: 0,
+      watchers: 0,
       promise: this.client.runtimeCapabilities(controller.signal).catch((error) => {
         if (this.projectionRequest === request) this.projectionRequest = null;
         throw error;
@@ -329,9 +329,10 @@ export class DocWenCapabilityService {
   }
 
   private abortUnusedProjection(request: ProjectionRequest): void {
-    if (this.projectionRequest !== request && request.activeActions === 0 && this.inFlightProjections.has(request)) {
-      request.controller.abort();
-    }
+    const isCurrent = this.projectionRequest === request;
+    if (request.activeActions || (isCurrent && request.watchers) || !this.inFlightProjections.has(request)) return;
+    if (isCurrent) this.projectionRequest = null;
+    request.controller.abort();
   }
 
   private remember(filePath: string, result: FileCapability | Error): void {
