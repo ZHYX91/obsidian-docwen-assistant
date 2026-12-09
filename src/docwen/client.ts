@@ -23,7 +23,7 @@ import { tmpdir } from "node:os";
 import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
 
-import { LocalCliError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError } from "./errors";
 import {
   admittedSourceFormat, CONVERSION_MEDIA_TYPES, mediaTypeForPath, sourceFormatForExtension, UNKNOWN_SOURCE_FORMAT,
   type ConvertTarget, type FileInspection, type SourceFormat,
@@ -39,6 +39,7 @@ import {
   type JsonObject,
   type MachineCapability,
   type MachineInputHandle,
+  type MachineShutdownStatus,
   type MachineTaskCompleted,
   type ValidatedArtifactBundle,
   type ValidatedBundleArtifact,
@@ -242,6 +243,10 @@ export class DocWenClient {
     this.machine.dispose();
   }
 
+  shutdownMachineSessions(): Promise<MachineShutdownStatus> | null {
+    return this.machine.shutdownSessions();
+  }
+
   /** Stop admitting temporary copies and allow host quit to wait for their cleanup. */
   shutdownInspections(timeoutMs = 10_000): Promise<InspectionShutdownStatus> | null {
     this.inspectionShutdown.abort();
@@ -316,7 +321,7 @@ export class DocWenClient {
       }
       result = await this.inspectSnapshot(snapshot, signal, captured);
     } catch (error) {
-      if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") {
+      if (isUnconfirmedCleanupFailure(error)) {
         this.inspectionProcessCleanupUnconfirmed = true;
       }
       await this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {

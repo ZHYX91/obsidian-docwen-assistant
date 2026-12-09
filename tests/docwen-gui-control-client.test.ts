@@ -11,6 +11,7 @@ vi.mock("node:timers", () => ({
 }));
 
 import { DocWenGuiControlClient } from "../src/docwen/gui-control-client";
+import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
 
 class FakeChild extends EventEmitter {
   readonly stdout = new PassThrough();
@@ -174,6 +175,35 @@ describe("DocWenGuiControlClient", () => {
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
     expect(child.killed).toBe(true);
+  });
+
+  it("retains process ownership through repeated kill errors until cleanup is resolved", async () => {
+    vi.useFakeTimers();
+    const child = new FakeChild(0, false);
+    const kill = vi.fn(() => {
+      child.emit("error", Object.assign(new Error("Synthetic kill failure"), { code: "EPERM" }));
+      return false;
+    });
+    child.kill = kill;
+    spawnMock.mockReturnValueOnce(child);
+    const controller = new AbortController();
+    const client = new DocWenGuiControlClient(
+      () => "C:\\DocWen\\DocWenCLI.exe", new DocWenProcessCoordinator(),
+    );
+    const first = client.open(undefined, controller.signal).catch((error: unknown) => error);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(spawnMock).toHaveBeenCalledOnce();
+    const next = client.status().catch((error: unknown) => error);
+
+    controller.abort();
+    await vi.advanceTimersByTimeAsync(999);
+    expect(kill.mock.calls).toEqual([["SIGTERM"], ["SIGKILL"]]);
+    expect(spawnMock).toHaveBeenCalledOnce();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await first).toMatchObject({ code: "cli_cleanup_failed", details: { primaryCode: "cli_cancelled" } });
+    expect(await next).toMatchObject({ code: "cli_cleanup_failed" });
+    expect(spawnMock).toHaveBeenCalledOnce();
   });
 
   it("checks application control without opening a window or negotiating Machine", async () => {

@@ -37,6 +37,11 @@ export class LocalCliError extends Error {
   }
 }
 
+export function isUnconfirmedCleanupFailure(error: unknown): error is LocalCliError {
+  return error instanceof LocalCliError && error.code === "cli_cleanup_failed"
+    && error.details.cleanupState !== "confirmed";
+}
+
 export class RemoteMachineError extends Error {
   constructor(
     readonly category: string,

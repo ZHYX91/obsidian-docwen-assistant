@@ -150,9 +150,10 @@ describe("DocWen connection monitor", () => {
   });
 
   it.each([
-    ["cli_cancelled", true],
-    ["cli_cleanup_failed", false],
-  ] as const)("waits at quit for active and superseded checks (%s)", async (code, expected) => {
+    ["cli_cancelled", {}, true],
+    ["cli_cleanup_failed", {}, false],
+    ["cli_cleanup_failed", { cleanupState: "confirmed" }, true],
+  ] as const)("waits at quit for active and superseded checks (%s, %j)", async (code, details, expected) => {
     const requests: { signal?: AbortSignal; close: (error: LocalCliError) => void }[] = [];
     const monitor = new DocWenConnectionMonitor(
       () => "automatic",
@@ -171,7 +172,7 @@ describe("DocWen connection monitor", () => {
     await active;
     expect(finished).not.toHaveBeenCalled();
 
-    requests[0]!.close(new LocalCliError(code, "Superseded check finished"));
+    requests[0]!.close(new LocalCliError(code, "Superseded check finished", details));
     await previous;
     await expect(shutdown).resolves.toBe(expected);
     await expect(monitor.check()).rejects.toMatchObject({ code: "cli_cancelled" });

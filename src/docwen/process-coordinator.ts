@@ -1,6 +1,6 @@
 import { clearTimeout, setTimeout } from "node:timers";
 
-import { LocalCliError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError } from "./errors";
 
 /** Store activation and an owned Machine Job cannot attach concurrently. */
 export class DocWenProcessCoordinator {
@@ -15,7 +15,7 @@ export class DocWenProcessCoordinator {
       if (signals.some((signal) => signal?.aborted)) throw this.cancelled();
       return await operation();
     } catch (error) {
-      if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") {
+      if (isUnconfirmedCleanupFailure(error)) {
         // Releasing a queue slot is not evidence that the native process ended.
         // A fresh plugin instance is required before any further activation.
         this.blocked = error;

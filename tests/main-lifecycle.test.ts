@@ -6,7 +6,7 @@ import { DocWenCapabilityService as RealCapabilityService } from "../src/docwen/
 import { createSettingsSnapshot, normalizeSettings } from "../src/settings-model";
 import type { ProofreadEnvironment } from "../src/runtime/proofread-report-cache";
 import type { HealthReport, InspectionShutdownStatus } from "../src/docwen/client";
-import type { DocWenMachineClient } from "../src/docwen/machine-client";
+import type { DocWenMachineClient, MachineShutdownStatus } from "../src/docwen/machine-client";
 import { LocalCliError } from "../src/docwen/errors";
 import type { DocWenConnectionMonitor } from "../src/docwen/connection-monitor";
 import type { AssistantViewActions } from "../src/assistant-view";
@@ -46,6 +46,7 @@ const state = vi.hoisted(() => ({
   doctor: async (_signal?: AbortSignal): Promise<HealthReport> => ({ allOk: true, productVersion: "0.24.1", checks: [] }),
   guiStatus: async (_signal?: AbortSignal): Promise<{ productVersion: string }> => ({ productVersion: "0.24.1" }),
   inspectionShutdown: (): Promise<InspectionShutdownStatus> | null => null,
+  machineShutdown: (): Promise<MachineShutdownStatus> | null => null,
 }));
 
 class FakeElement {
@@ -165,6 +166,7 @@ vi.mock("../src/docwen", () => ({
     constructor(private readonly client: { dispose: () => void }) {}
     doctor(signal?: AbortSignal): Promise<HealthReport> { return state.doctor(signal); }
     shutdownInspections(): Promise<InspectionShutdownStatus> | null { return state.inspectionShutdown(); }
+    shutdownMachineSessions(): Promise<MachineShutdownStatus> | null { return state.machineShutdown(); }
     dispose(): void {
       this.client.dispose();
     }
@@ -251,6 +253,7 @@ describe("DocWenPlugin lifecycle", () => {
     state.doctor = async () => ({ allOk: true, productVersion: "0.24.1", checks: [] });
     state.guiStatus = async () => ({ productVersion: "0.24.1" });
     state.inspectionShutdown = () => null;
+    state.machineShutdown = () => null;
   });
 
   it("shares the Windows process coordinator and awaits initial GUI discovery", async () => {
@@ -794,6 +797,32 @@ describe("DocWenPlugin lifecycle", () => {
   });
 
   it.each([
+    ["cleanup_failed", "Machine session cleanup could not be confirmed"],
+    ["deadline_exceeded", "Machine session cleanup exceeded the host quit deadline"],
+  ] as const)("awaits Machine cleanup on host quit and reports %s", async (status, expected) => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+    let finish!: (result: MachineShutdownStatus) => void;
+    state.machineShutdown = () => new Promise(resolve => { finish = resolve; });
+    const waiting: Promise<void>[] = [];
+    state.workspaceEvents.get("quit")?.({ addPromise: (settling: Promise<void>) => {
+      expect(state.cleanup).not.toContain("client");
+      waiting.push(settling);
+    } });
+    expect(waiting).toHaveLength(1);
+    expect(state.cleanup).toContain("client");
+    const done = vi.fn();
+    const quit = waiting[0].then(done);
+    await Promise.resolve();
+    expect(done).not.toHaveBeenCalled();
+    finish(status);
+    await quit;
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(expected));
+  });
+
+  it.each([
     { kind: "application", cleanupFailure: false },
     { kind: "connection", cleanupFailure: true },
   ])("registers a quiet $kind check with host quit and reports unconfirmed cleanup", async ({ kind, cleanupFailure }) => {
@@ -866,7 +895,7 @@ describe("DocWenPlugin lifecycle", () => {
       signal?.throwIfAborted();
       throw new Error("Quit did not cancel the staged inspection.");
     });
-    const client = new DocWenClient({ query, dispose } as unknown as DocWenMachineClient);
+    const client = new DocWenClient({ query, dispose, shutdownSessions: () => null } as unknown as DocWenMachineClient);
     const capabilities = new RealCapabilityService(client);
     Object.assign(plugin, { docwen: client, capabilities });
     const discovery = (kind === "preload" ? capabilities.preload(source)

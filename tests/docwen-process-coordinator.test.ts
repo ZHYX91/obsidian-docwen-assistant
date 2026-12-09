@@ -42,6 +42,20 @@ describe("DocWen Store process coordination", () => {
     expect(launch).not.toHaveBeenCalled();
   });
 
+  it("starts the next owner after a failed operation with confirmed process cleanup", async () => {
+    const coordinator = new DocWenProcessCoordinator();
+    const closing = deferred();
+    const error = new LocalCliError("cli_cleanup_failed", "Normal close failed, process exit confirmed.", { cleanupState: "confirmed" });
+    const first = coordinator.run(async () => { await closing.promise; throw error; }, [], 1000);
+    const launch = vi.fn(async () => "next owner");
+    const next = coordinator.run(launch, [], 1000);
+    const failed = expect(first).rejects.toBe(error);
+    closing.resolve();
+    await failed;
+    await expect(next).resolves.toBe("next owner");
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
   it("queues discovery and capability preload until GUI activation closes", async () => {
     const coordinator = new DocWenProcessCoordinator();
     const closed = deferred();

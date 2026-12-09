@@ -3,7 +3,7 @@ import { clearTimeout as cancelTimeout, setTimeout as scheduleTimeout } from "no
 import type { DocWenConnectionMode } from "../settings-model";
 import type { HealthReport } from "./client";
 import type { DocWenConnectionStatus } from "./connection-status";
-import { LocalCliError, RemoteMachineError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError, RemoteMachineError } from "./errors";
 
 const QUIT_CHECK_TIMEOUT_MS = 10_000;
 
@@ -84,9 +84,7 @@ export class DocWenConnectionMonitor {
       const timer = scheduleTimeout(() => resolve(false), QUIT_CHECK_TIMEOUT_MS);
       void settled.then((results) => {
         cancelTimeout(timer);
-        resolve(results.every((result) =>
-          result.status === "fulfilled"
-          || !(result.reason instanceof LocalCliError && result.reason.code === "cli_cleanup_failed")));
+        resolve(results.every((result) => result.status === "fulfilled" || !isUnconfirmedCleanupFailure(result.reason)));
       });
     });
   }

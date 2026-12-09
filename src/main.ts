@@ -269,6 +269,7 @@ export default class DocWenPlugin extends Plugin {
         ["DocWen connection check", this.connectionMonitor.shutdown()],
         ["DocWen application status check", this.guiConnectionMonitor.shutdown()],
       ] as const;
+      const machineSettling = this.docwen.shutdownMachineSessions();
       const pending = this.operations.hasPendingWork;
       const settling = this.operations.shutdown();
       const settingsPending = this.settingsSaves.hasPendingWork;
@@ -277,6 +278,10 @@ export default class DocWenPlugin extends Plugin {
         if (inspectionSettling) tasks.addPromise(inspectionSettling.then((status) => {
           if (status === "deadline_exceeded") console.warn("[DocWen Assistant] Inspection cleanup exceeded the host quit deadline.");
           if (status === "cleanup_failed") console.warn("[DocWen Assistant] Temporary inspection cleanup could not be confirmed before quit.");
+        }));
+        if (machineSettling) tasks.addPromise(machineSettling.then((status) => {
+          if (status === "deadline_exceeded") console.warn("[DocWen Assistant] Machine session cleanup exceeded the host quit deadline.");
+          if (status === "cleanup_failed") console.warn("[DocWen Assistant] Machine session cleanup could not be confirmed before quit.");
         }));
         for (const [label, checking] of checks) {
           if (checking) tasks.addPromise(checking.then((confirmed) => {
