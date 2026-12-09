@@ -159,6 +159,24 @@ function deferred<T>() {
   return { promise, reject, resolve };
 }
 
+function inspectionWithHeldCleanup() {
+  const cleanupStarted = deferred<void>();
+  const cleanup = deferred<void>();
+  const cancellation = new LocalCliError("cli_cancelled", "Inspection cancelled.");
+  const warning: OperationWarning = { code: "input_cleanup_failed", phase: "cleanup" };
+  const inspect = vi.fn(async (_input: unknown, signal: AbortSignal) => {
+    try {
+      await new Promise<never>((_resolve, reject) =>
+        signal.addEventListener("abort", () => reject(cancellation), { once: true }));
+    } finally {
+      cleanupStarted.resolve();
+      await cleanup.promise;
+      recordFailureWarning(cancellation, warning);
+    }
+  });
+  return { inspect, cleanupStarted, cleanup, warning };
+}
+
 describe("DocWenCapabilityService", () => {
   it("offers the Markdown route for a plain paragraph in a Markdown file", async () => {
     const inspected = inspection({
@@ -223,7 +241,9 @@ describe("DocWenCapabilityService", () => {
     expect(service.optimizationActionIds(file, "md")).toEqual(["gongwen"]);
     expect(service.findApplicableOptimizations(file, resources, "md")).toEqual([resources[0]]);
     expect(service.requireConversionRoute(file, "md", "gongwen")).toMatchObject({ capabilityId: "opaque-capability", capability: optimized, options: ["recognize_text"] });
-    expect(() => service.requireConversionRoute(file, "md", "unknown")).toThrow();
+    expect(() => service.requireConversionRoute(file, "md", "unknown")).toThrowError(expect.objectContaining({
+      code: "cli_capability_unavailable", details: { source: "markdown", target: "md", optimizationId: "unknown" },
+    }));
   });
 
   it.each(["unavailable", "ambiguous", "wrong-operation", "wrong-input"])("does not offer %s optimization", async (reason) => {
@@ -268,6 +288,9 @@ describe("DocWenCapabilityService", () => {
       },
     });
     expect(service.findConversionRoute(file, "xlsx")).toBeNull();
+    expect(() => service.requireConversionRoute(file, "xlsx")).toThrowError(expect.objectContaining({
+      code: "cli_capability_unavailable", details: expect.objectContaining({ target: "xlsx" }),
+    }));
     await expect(service.requireAction("D:\\note.md", "validate")).resolves.toMatchObject({
       source: { id: "markdown" },
     });
@@ -307,11 +330,13 @@ describe("DocWenCapabilityService", () => {
     const service = new DocWenCapabilityService(client);
     const file = await service.forFile("D:\\note.md");
     expect(service.supportsAction(file, "validate")).toBe(false);
-    await expect(service.requireAction("D:\\note.md", "validate")).rejects.toMatchObject({ code: "cli_invalid_envelope" });
+    await expect(service.requireAction("D:\\note.md", "validate")).rejects.toMatchObject({
+      code: "cli_capability_unavailable", details: { action: "validate", mediaType: "text/markdown" },
+    });
   });
 
   it.each(["inspect", "runtimeCapabilities"] as const)("preserves %s failure without classifying it as unsupported", async (method) => {
-    const failure = new Error("unavailable");
+    const failure = new LocalCliError("cli_invalid_envelope", "Malformed Machine response.");
     const client = {
       inspect: vi.fn().mockResolvedValue(inspection()),
       runtimeCapabilities: vi.fn().mockResolvedValue(projection()),
@@ -320,6 +345,7 @@ describe("DocWenCapabilityService", () => {
     const service = new DocWenCapabilityService(client);
 
     await expect(service.forFile("D:\\note.md")).rejects.toBe(failure);
+    await expect(service.requireAction("D:\\note.md", "validate")).rejects.toBe(failure);
   });
 
   it.each(["unadvertised", "unavailable"])("discovers %s media with no actions and rejects execution", async (reason) => {
@@ -358,7 +384,7 @@ describe("DocWenCapabilityService", () => {
     const service = new DocWenCapabilityService(client);
 
     await expect(service.requireAction("D:\\note.md", "validate")).rejects.toMatchObject({
-      code: "cli_invalid_envelope",
+      code: "cli_capability_unavailable",
     });
   });
 
@@ -690,24 +716,9 @@ describe("DocWenCapabilityService", () => {
 
   it.each(["cancellation", "capability failure"])("holds the chooser lease through inspection cleanup after %s", async outcome => {
     const pendingProjection = deferred<ReturnType<typeof projection>>();
-    const cleanupStarted = deferred<void>();
-    const cleanup = deferred<void>();
-    const inspectedCancellation = new LocalCliError("cli_cancelled", "Inspection cancelled.");
-    const warning: OperationWarning = { code: "input_cleanup_failed", phase: "cleanup" };
+    const { inspect, cleanupStarted, cleanup, warning } = inspectionWithHeldCleanup();
     const runtimeCapabilities = vi.fn((_signal?: AbortSignal) => pendingProjection.promise);
-    const service = new DocWenCapabilityService({
-      inspect: vi.fn(async (_input: unknown, signal: AbortSignal) => {
-        try {
-          await new Promise<never>((_resolve, reject) =>
-            signal.addEventListener("abort", () => reject(inspectedCancellation), { once: true }));
-        } finally {
-          cleanupStarted.resolve();
-          await cleanup.promise;
-          recordFailureWarning(inspectedCancellation, warning);
-        }
-      }),
-      runtimeCapabilities,
-    } as unknown as DocWenClient);
+    const service = new DocWenCapabilityService({ inspect, runtimeCapabilities } as unknown as DocWenClient);
     const operations = new OperationCoordinator();
     const lease = operations.begin({ key: "file-menu:Note.md", kind: "choose-action" });
     const active = service.forFile("Note.md", lease.signal).finally(() => lease.finish());
@@ -736,6 +747,47 @@ describe("DocWenCapabilityService", () => {
       cleanup.resolve();
       pendingProjection.resolve(projection());
       operations.dispose();
+      service.reset();
+    }
+  });
+
+  it.each(["sidebar preview", "preload"])("waits for inspection cleanup when capability discovery fails during %s", async consumer => {
+    const pendingProjection = deferred<ReturnType<typeof projection>>();
+    const held = inspectionWithHeldCleanup();
+    const inspect = vi.fn().mockImplementationOnce(held.inspect).mockResolvedValue(inspection());
+    const service = new DocWenCapabilityService({
+      inspect,
+      runtimeCapabilities: vi.fn().mockReturnValueOnce(pendingProjection.promise).mockResolvedValue(projection()),
+    } as unknown as DocWenClient);
+    const failure = new LocalCliError("cli_invalid_envelope", "Malformed capability list.");
+    const first = consumer === "sidebar preview"
+      ? service.previewFile("First.md", new AbortController().signal, false)
+      : service.preload("First.md");
+    const next = consumer === "preload" ? service.preload("Next.md") : undefined;
+    const finished = vi.fn();
+    void first.then(finished, finished);
+    pendingProjection.reject(failure);
+    try {
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(held.inspect.mock.calls[0][1].aborted).toBe(true);
+      await held.cleanupStarted.promise;
+      expect(finished).not.toHaveBeenCalled();
+      expect(inspect).toHaveBeenCalledOnce();
+      expect(service.peek("First.md")).toBeNull();
+
+      held.cleanup.resolve();
+      if (consumer === "sidebar preview") {
+        await expect(first).rejects.toBe(failure);
+      } else {
+        await first;
+        expect(service.peek("First.md")).toBe(failure);
+        await next;
+        expect(inspect).toHaveBeenCalledTimes(2);
+        expect(service.peek("Next.md")).toHaveProperty("inspection");
+      }
+      expect(getFailureWarnings(failure)).toEqual([held.warning]);
+    } finally {
+      held.cleanup.resolve();
       service.reset();
     }
   });

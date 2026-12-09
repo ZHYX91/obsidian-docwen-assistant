@@ -80,9 +80,9 @@ export class DocWenCapabilityService {
   ): Promise<FileCapability> {
     signal?.throwIfAborted();
     const generation = this.generation;
-    const inspectionController = consumer === "activeActions" ? new AbortController() : undefined;
-    const inspectionSignal = signal && inspectionController
-      ? AbortSignal.any([signal, inspectionController.signal]) : inspectionController?.signal ?? signal;
+    const inspectionController = new AbortController();
+    const inspectionSignal = signal
+      ? AbortSignal.any([signal, inspectionController.signal]) : inspectionController.signal;
     const inspectionRequest = this.client.inspect(input, inspectionSignal);
     const request = this.projection();
     request[consumer]++;
@@ -92,19 +92,17 @@ export class DocWenCapabilityService {
       request[consumer]--;
       this.abortUnusedProjection(request);
     }).catch(async (error: unknown) => {
-      if (inspectionController) {
-        // Keep the operation lease alive through inspection cleanup after releasing shared discovery.
-        inspectionController.abort(error);
-        await inspectionRequest.catch((failure: unknown) => {
-          if (
-            failure !== inspectionSignal?.reason
-            && !(failure instanceof LocalCliError && failure.code === "cli_cancelled")
-            && !(failure instanceof DOMException && failure.name === "AbortError")
-          ) throw failure;
-          if (failure === error) return;
-          for (const warning of getFailureWarnings(failure)) recordFailureWarning(error, warning);
-        });
-      }
+      // Release shared discovery first, then finish cleanup of this caller's inspection.
+      inspectionController.abort(error);
+      await inspectionRequest.catch((failure: unknown) => {
+        if (
+          failure !== inspectionSignal.reason
+          && !(failure instanceof LocalCliError && failure.code === "cli_cancelled")
+          && !(failure instanceof DOMException && failure.name === "AbortError")
+        ) throw failure;
+        if (failure === error) return;
+        for (const warning of getFailureWarnings(failure)) recordFailureWarning(error, warning);
+      });
       throw error;
     });
     if (generation !== this.generation || (consumer === "watchers" && this.projectionRequest !== request)) {
@@ -131,18 +129,11 @@ export class DocWenCapabilityService {
 
   async requireAction(input: TaskInput | string, action: string, signal?: AbortSignal): Promise<FileCapability> {
     const capability = await this.forFile(input, signal);
-    if (capability.machineCapabilities.length === 0) {
-      throw new LocalCliError(
-        "cli_capability_unavailable",
-        "DocWen does not expose a Machine capability for the inspected media type.",
-        { mediaType: capability.admittedFormat.mediaType },
-      );
-    }
     if (!this.supportsAction(capability, action)) {
       throw new LocalCliError(
-        "cli_invalid_envelope",
+        "cli_capability_unavailable",
         `DocWen does not advertise ${action} for this file through Machine v2.`,
-        { action, supportedActions: capability.inspection.supportedActions },
+        { action, mediaType: capability.admittedFormat.mediaType, supportedActions: capability.inspection.supportedActions },
       );
     }
     return capability;
@@ -177,8 +168,8 @@ export class DocWenCapabilityService {
     const route = this.findConversionRoute(capability, target, optimizationId);
     if (!route) {
       throw new LocalCliError(
-        "cli_invalid_envelope",
-        `DocWen does not advertise a Machine conversion capability to ${target} for this file.`,
+        "cli_capability_unavailable",
+        `DocWen does not advertise a usable Machine conversion capability to ${target} for this file.`,
         { source: capability.source.id, target, optimizationId },
       );
     }
