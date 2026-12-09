@@ -10,6 +10,7 @@ import type {
   TaskInput,
 } from "./client";
 import type { MachineCapability } from "./machine-client";
+import { getFailureWarnings, recordFailureWarning } from "./operation-outcome";
 
 const MAX_CACHED_FILES = 128;
 const MARKDOWN_TO_DOCX_CAPABILITY_ID = "convert.markdown.to_docx";
@@ -79,7 +80,10 @@ export class DocWenCapabilityService {
   ): Promise<FileCapability> {
     signal?.throwIfAborted();
     const generation = this.generation;
-    const inspectionRequest = this.client.inspect(input, signal);
+    const inspectionController = consumer === "activeActions" ? new AbortController() : undefined;
+    const inspectionSignal = signal && inspectionController
+      ? AbortSignal.any([signal, inspectionController.signal]) : inspectionController?.signal ?? signal;
+    const inspectionRequest = this.client.inspect(input, inspectionSignal);
     const request = this.projection();
     request[consumer]++;
     const [inspection, projection] = await waitForDiscovery(
@@ -87,6 +91,21 @@ export class DocWenCapabilityService {
     ).finally(() => {
       request[consumer]--;
       this.abortUnusedProjection(request);
+    }).catch(async (error: unknown) => {
+      if (inspectionController) {
+        // Keep the operation lease alive through inspection cleanup after releasing shared discovery.
+        inspectionController.abort(error);
+        await inspectionRequest.catch((failure: unknown) => {
+          if (
+            failure !== inspectionSignal?.reason
+            && !(failure instanceof LocalCliError && failure.code === "cli_cancelled")
+            && !(failure instanceof DOMException && failure.name === "AbortError")
+          ) throw failure;
+          if (failure === error) return;
+          for (const warning of getFailureWarnings(failure)) recordFailureWarning(error, warning);
+        });
+      }
+      throw error;
     });
     if (generation !== this.generation || (consumer === "watchers" && this.projectionRequest !== request)) {
       throw new LocalCliError("cli_cancelled", "DocWen capabilities changed during discovery.");

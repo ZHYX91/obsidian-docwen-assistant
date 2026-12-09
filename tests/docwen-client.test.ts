@@ -7,7 +7,7 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { atomicCommitBundle } from "../src/docwen/output-files";
-import { DocWenClient } from "../src/docwen";
+import { DocWenClient, LocalCliError } from "../src/docwen";
 import {
   INPUT_HANDLE_LIMITS,
   mediaTypeForPath,
@@ -20,6 +20,7 @@ import type {
   MachineTaskRequest,
   ValidatedArtifactBundle,
 } from "../src/docwen";
+import { getFailureWarnings } from "../src/docwen/operation-outcome";
 
 const roots: string[] = [];
 
@@ -28,6 +29,10 @@ vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class T
 vi.mock("node:fs", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs")>();
   return { ...fs, createReadStream: vi.fn(fs.createReadStream) };
+});
+vi.mock("node:fs/promises", async (importOriginal) => {
+  const fs = await importOriginal<typeof import("node:fs/promises")>();
+  return { ...fs, rm: vi.fn(fs.rm) };
 });
 
 afterEach(async () => {
@@ -502,6 +507,31 @@ describe("DocWenClient Machine semantics", () => {
       sha256: createHash("sha256").update("# note\n").digest("hex"),
     });
     await expect(lstat(path.dirname(snapshotPath))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(input, "utf8")).toBe("# note\n");
+  });
+
+  it.each([false, true])("reports snapshot cleanup failure without hiding inspection failure (%s)", async (fails) => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "note.md");
+    await writeFile(input, "# note\n", "utf8");
+    const incompatible = new LocalCliError("cli_incompatible_version", "Unsupported Machine version");
+    const rejectedCleanup = Object.assign(new Error("Synthetic cleanup failure"), { code: "EPERM" });
+    const query = vi.fn(async (_method: string, params: { input: { locator: { path: string } } }) => {
+      const snapshotPath = params.input.locator.path;
+      roots.push(path.dirname(snapshotPath));
+      vi.mocked(rm).mockRejectedValueOnce(rejectedCleanup);
+      if (fails) throw incompatible;
+      return inspection(snapshotPath);
+    });
+    const client = new DocWenClient(machine(query));
+
+    const result = await client.inspect(input).catch((error: unknown) => error);
+
+    if (fails) expect(result).toBe(incompatible);
+    else expect(result).toMatchObject({ code: "cli_cleanup_failed" });
+    expect(getFailureWarnings(result)).toEqual([
+      { code: "input_cleanup_failed", phase: "cleanup", detailCode: "EPERM" },
+    ]);
     expect(await readFile(input, "utf8")).toBe("# note\n");
   });
 

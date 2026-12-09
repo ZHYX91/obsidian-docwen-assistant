@@ -245,6 +245,7 @@ export class DocWenClient {
     const source = sourceTaskInput(input, "document");
     const selected = await inspectInputFile(source);
     const directory = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-inspect-"));
+    let result: FileInspection;
     try {
       const snapshot = { ...source, path: path.join(directory, "input" + path.extname(input)) };
       throwIfAborted(signal);
@@ -255,10 +256,20 @@ export class DocWenClient {
       if (captured.identity.size !== selected.identity.size) {
         throw new LocalCliError("cli_input_invalid", "DocWen inspection could not copy the selected file.");
       }
-      return await this.inspectSnapshot(snapshot, signal, captured);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
+      result = await this.inspectSnapshot(snapshot, signal, captured);
+    } catch (error) {
+      await rm(directory, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+        recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+      });
+      throw error;
     }
+    try {
+      await rm(directory, { recursive: true, force: true });
+    } catch (cleanupError) {
+      const error = new LocalCliError("cli_cleanup_failed", "The temporary inspection copy could not be removed.");
+      throw recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+    }
+    return result;
   }
 
   private async inspectSnapshot(

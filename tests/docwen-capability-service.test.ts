@@ -2,7 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DocWenCapabilityService } from "../src/docwen";
 import type { DocWenClient, MachineCapability } from "../src/docwen";
+import { LocalCliError } from "../src/docwen/errors";
+import { getFailureWarnings, recordFailureWarning, type OperationWarning } from "../src/docwen/operation-outcome";
 import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
+import { OperationCoordinator } from "../src/runtime/operation-coordinator";
 
 function inspection(overrides: Record<string, unknown> = {}) {
   return {
@@ -685,12 +688,68 @@ describe("DocWenCapabilityService", () => {
     expect(runtimeCapabilities).toHaveBeenCalledOnce();
   });
 
+  it.each(["cancellation", "capability failure"])("holds the chooser lease through inspection cleanup after %s", async outcome => {
+    const pendingProjection = deferred<ReturnType<typeof projection>>();
+    const cleanupStarted = deferred<void>();
+    const cleanup = deferred<void>();
+    const inspectedCancellation = new LocalCliError("cli_cancelled", "Inspection cancelled.");
+    const warning: OperationWarning = { code: "input_cleanup_failed", phase: "cleanup" };
+    const runtimeCapabilities = vi.fn((_signal?: AbortSignal) => pendingProjection.promise);
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn(async (_input: unknown, signal: AbortSignal) => {
+        try {
+          await new Promise<never>((_resolve, reject) =>
+            signal.addEventListener("abort", () => reject(inspectedCancellation), { once: true }));
+        } finally {
+          cleanupStarted.resolve();
+          await cleanup.promise;
+          recordFailureWarning(inspectedCancellation, warning);
+        }
+      }),
+      runtimeCapabilities,
+    } as unknown as DocWenClient);
+    const operations = new OperationCoordinator();
+    const lease = operations.begin({ key: "file-menu:Note.md", kind: "choose-action" });
+    const active = service.forFile("Note.md", lease.signal).finally(() => lease.finish());
+    const failure = new Error("Capability discovery failed.");
+    try {
+      if (outcome === "cancellation") operations.cancelGeneration(lease.generation);
+      else pendingProjection.reject(failure);
+      const expected = outcome === "cancellation" ? lease.signal.reason : failure;
+      const finished = expect(active).rejects.toBe(expected);
+      await cleanupStarted.promise;
+      await new Promise<void>(resolve => setImmediate(resolve));
+      expect(operations.hasPendingWork).toBe(true);
+      if (outcome === "cancellation") expect(runtimeCapabilities.mock.calls[0][0]?.aborted).toBe(true);
+
+      const settledOnQuit = vi.fn();
+      const shutdown = operations.shutdown().then(settledOnQuit);
+      await Promise.resolve();
+      expect(settledOnQuit).not.toHaveBeenCalled();
+      cleanup.resolve();
+      await finished;
+      await shutdown;
+      expect(getFailureWarnings(expected)).toEqual([warning]);
+      expect(settledOnQuit).toHaveBeenCalledExactlyOnceWith(true);
+      expect(operations.hasPendingWork).toBe(false);
+    } finally {
+      cleanup.resolve();
+      pendingProjection.resolve(projection());
+      operations.dispose();
+      service.reset();
+    }
+  });
+
   it.each(["cancel", "inspection failure"])("releases a superseded projection when an action ends by %s", async outcome => {
     const oldProjection = deferred<ReturnType<typeof projection>>();
     const inspectionRequest = deferred<ReturnType<typeof inspection>>();
     const runtimeCapabilities = vi.fn((_signal?: AbortSignal) => oldProjection.promise);
     const service = new DocWenCapabilityService({
-      inspect: vi.fn(() => inspectionRequest.promise), runtimeCapabilities,
+      inspect: vi.fn((_input: unknown, signal: AbortSignal) => {
+        signal.addEventListener("abort", () => inspectionRequest.reject(signal.reason), { once: true });
+        return inspectionRequest.promise;
+      }),
+      runtimeCapabilities,
     } as unknown as DocWenClient);
     const caller = new AbortController();
     const failure = new Error("The source could not be inspected.");
