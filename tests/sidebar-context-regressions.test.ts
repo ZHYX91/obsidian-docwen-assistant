@@ -92,6 +92,9 @@ async function fixture() {
       return task;
     }),
     getExportTargets: vi.fn(async () => ["docx"] as const),
+    refreshExportCapabilities: () => {
+      for (const view of views) view.refreshActiveFile(true);
+    },
     exportFile: vi.fn(async () => {}),
     showExportFailure: vi.fn(),
   };

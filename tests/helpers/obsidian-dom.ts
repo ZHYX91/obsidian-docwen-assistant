@@ -92,6 +92,7 @@ export function createAssistantViewActions(): AssistantViewActions {
     openCurrentFile: vi.fn().mockResolvedValue(undefined),
     proofreadCurrentFile: vi.fn().mockResolvedValue(undefined),
     getExportTargets: vi.fn().mockResolvedValue([]),
+    refreshExportCapabilities: vi.fn(),
     exportFile: vi.fn().mockResolvedValue(undefined),
     showExportFailure: vi.fn(),
   };

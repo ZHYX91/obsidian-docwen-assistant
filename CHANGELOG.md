@@ -4,6 +4,8 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Reload available conversion formats and options when checking the DocWen connection or refreshing formats in the sidebar.
+
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.

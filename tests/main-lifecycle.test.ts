@@ -4,6 +4,7 @@ import { createSettingsSnapshot, normalizeSettings } from "../src/settings-model
 import type { ProofreadEnvironment } from "../src/runtime/proofread-report-cache";
 import type { HealthReport } from "../src/docwen/client";
 import type { DocWenConnectionMonitor } from "../src/docwen/connection-monitor";
+import type { AssistantViewActions } from "../src/assistant-view";
 
 const state = vi.hoisted(() => ({
   activeFile: null as null | { path: string },
@@ -100,7 +101,7 @@ vi.mock("../src/host/notices", () => ({ showNotice: (message: string) => { state
 vi.mock("../src/assistant-view", () => ({
   ASSISTANT_VIEW_TYPE: "docwen-proofread-view",
   AssistantView: class AssistantView {
-    constructor(_leaf: unknown, _operations: unknown, _actions: unknown, _reports: unknown,
+    constructor(_leaf: unknown, _operations: unknown, readonly actions: AssistantViewActions, _reports: unknown,
       private readonly environment: () => ProofreadEnvironment, _notes: unknown,
       readonly observeProducer: (environment: ProofreadEnvironment, version: string) => void) {}
     refreshActiveFile = vi.fn();
@@ -110,9 +111,8 @@ vi.mock("../src/assistant-view", () => ({
     refreshLocale(): void {}
   },
 }));
-vi.mock("../src/host/assistant-sidebar", () => ({
-  AssistantSidebarClosedError: class AssistantSidebarClosedError extends Error {},
-  createAssistantExportActions: () => ({}),
+vi.mock("../src/host/assistant-sidebar", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/host/assistant-sidebar")>(),
   createAssistantSidebarOpener: (_app: unknown, _operations: unknown, isActive: () => boolean) => {
     state.sidebarActive = isActive;
     return async () => {
@@ -448,6 +448,7 @@ describe("DocWenPlugin lifecycle", () => {
     const { default: DocWenPlugin } = await import("../src/main");
     const plugin = new DocWenPlugin({} as never, {} as never);
     type VersionView = {
+      actions: AssistantViewActions;
       getReportEnvironment: () => ProofreadEnvironment;
       observeProducer: (environment: ProofreadEnvironment, version: string) => void;
       refreshActiveFile: ReturnType<typeof vi.fn>;
@@ -460,6 +461,26 @@ describe("DocWenPlugin lifecycle", () => {
     state.leaves.push({ view });
     return { plugin, view };
   }
+
+  it.each(["connection check", "sidebar refresh"])("invalidates export discovery on explicit %s", async entry => {
+    state.activeFile = { path: "Note.md" };
+    const { plugin, view } = await versionFixture();
+    await plugin.checkDocWenConnectionSilently();
+    expect(state.capabilityResetCalls).toBe(0);
+    view.refreshActiveFile.mockClear();
+    state.capabilityPreloads.length = 0;
+
+    if (entry === "connection check") await plugin.runDoctorCheck();
+    else view.actions.refreshExportCapabilities();
+
+    expect(state.capabilityResetCalls).toBe(1);
+    expect(state.capabilityPreloads).toEqual(["D:\\Vault\\Note.md"]);
+    expect(view.refreshActiveFile).toHaveBeenCalledExactlyOnceWith(true);
+    expect(state.cancelAllCalls).toBe(0);
+    expect(state.monitorResetCalls).toBe(0);
+    expect(plugin.getDocWenConnectionStatus()).toMatchObject({ state: "connected" });
+    plugin.onunload();
+  });
 
   it("keeps the first authenticated report current when the same Core is first discovered in settings", async () => {
     const { plugin, view } = await versionFixture();

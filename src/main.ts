@@ -132,8 +132,8 @@ export default class DocWenPlugin extends Plugin {
       await this.checkGuiConnectionSilently(signal);
       if (this.unloaded || generation !== this.connectionGeneration) return;
       const report = await this.connectionMonitor.check(signal);
-      if (this.unloaded || generation !== this.connectionGeneration) return;
-      this.refreshSidebarFiles();
+      if (signal.aborted || this.unloaded || generation !== this.connectionGeneration) return;
+      this.refreshDocWenCapabilities();
       showNotice(t("noticeDoctorSuccess", { version: report.productVersion }), 8000);
     });
   }
@@ -166,6 +166,17 @@ export default class DocWenPlugin extends Plugin {
     this.guiConnectionMonitor?.reset();
     this.capabilities.reset();
     if (!this.unloaded) this.refreshSidebarFiles(true);
+  }
+
+  private refreshDocWenCapabilities(): void {
+    this.capabilities.reset();
+    this.preloadFileCapabilities(this.app.workspace.getActiveFile());
+    this.refreshSidebarFiles(true);
+  }
+
+  private preloadFileCapabilities(file: TFile | null): void {
+    const filePath = file && resolveAbsoluteFilePath(this.app.vault, file);
+    if (filePath) void this.capabilities.preload(filePath, "if-needed");
   }
 
   public async checkDocWenConnectionSilently(): Promise<void> {
@@ -279,15 +290,10 @@ export default class DocWenPlugin extends Plugin {
       modifiedPreloadTimer = undefined;
     };
     this.runtimeDisposer.add(cancelModifiedPreload);
-    const preloadCapabilities = (file: TFile | null): void => {
-      if (!file) return;
-      const filePath = resolveAbsoluteFilePath(this.app.vault, file);
-      if (filePath) void this.capabilities.preload(filePath, "if-needed");
-    };
     this.registerEvent(this.app.workspace.on("file-open", (file) => {
       this.noteContext.observe(this.app.workspace.getMostRecentLeaf());
       cancelModifiedPreload();
-      preloadCapabilities(file);
+      this.preloadFileCapabilities(file);
       this.refreshSidebarFiles();
     }));
     this.registerEvent(this.app.workspace.on("active-leaf-change", leaf => {
@@ -310,7 +316,7 @@ export default class DocWenPlugin extends Plugin {
           modifiedPreloadTimer = window.setTimeout(() => {
             modifiedPreloadTimer = undefined;
             if (modifiedFile !== this.app.workspace.getActiveFile()) return;
-            preloadCapabilities(modifiedFile);
+            this.preloadFileCapabilities(modifiedFile);
             this.refreshSidebarFiles(true);
           }, 300);
         }
@@ -321,7 +327,7 @@ export default class DocWenPlugin extends Plugin {
         // A folder move may change every cached descendant path. Invalidate
         // the complete map rather than guessing which children were reported.
         this.capabilities.invalidate();
-        preloadCapabilities(this.app.workspace.getActiveFile());
+        this.preloadFileCapabilities(this.app.workspace.getActiveFile());
         this.refreshSidebarFiles();
         return;
       }
@@ -329,7 +335,7 @@ export default class DocWenPlugin extends Plugin {
       if (oldAbsolute) this.capabilities.invalidate(oldAbsolute);
       const currentAbsolute = resolveAbsoluteFilePath(this.app.vault, file);
       if (currentAbsolute) this.capabilities.invalidate(currentAbsolute);
-      if (file === this.app.workspace.getActiveFile()) preloadCapabilities(file);
+      if (file === this.app.workspace.getActiveFile()) this.preloadFileCapabilities(file);
       this.refreshSidebarFiles();
     }));
     this.registerEvent(this.app.vault.on("delete", (file) => {
@@ -337,13 +343,13 @@ export default class DocWenPlugin extends Plugin {
       this.refreshSidebarFiles();
       if (!(file instanceof TFile)) {
         this.capabilities.invalidate();
-        preloadCapabilities(this.app.workspace.getActiveFile());
+        this.preloadFileCapabilities(this.app.workspace.getActiveFile());
         return;
       }
       const oldAbsolute = resolveAbsoluteFilePath(this.app.vault, file);
       if (oldAbsolute) this.capabilities.invalidate(oldAbsolute);
     }));
-    preloadCapabilities(this.app.workspace.getActiveFile());
+    this.preloadFileCapabilities(this.app.workspace.getActiveFile());
     this.exportActions = new ExportActions(
       this.app,
       this.docwen,
@@ -401,7 +407,10 @@ export default class DocWenPlugin extends Plugin {
           openGui: () => this.guiActions.open(),
           openCurrentFile: (file) => this.openFileInDocWen(file),
           proofreadCurrentFile: (file, view) => this.proofreadActions.run(file, view),
-          ...createAssistantExportActions(this.app, this.capabilities, this.exportActions, this.actionRunner),
+          ...createAssistantExportActions(
+            this.app, this.capabilities, this.exportActions, this.actionRunner,
+            () => this.refreshDocWenCapabilities(),
+          ),
         },
         this.proofreadReports,
         () => this.proofreadEnvironment(),

@@ -22,6 +22,9 @@ function createFixture() {
   const operations = new OperationCoordinator();
   const actions = createAssistantViewActions();
   const views: AssistantView[] = [];
+  vi.mocked(actions.refreshExportCapabilities).mockImplementation(() => {
+    for (const view of views) view.refreshActiveFile(true);
+  });
   const leaves: WorkspaceLeaf[] = [];
   const attached = new Set<WorkspaceLeaf>();
   const current = { file: null as TFile | null, active: true };
@@ -394,6 +397,7 @@ describe("Assistant sidebar layout and exports", () => {
     expect(button(view, "export-docx")).toBeNull();
     vi.mocked(fixture.actions.getExportTargets).mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
     button(view, "refresh-exports").click();
+    expect(fixture.actions.refreshExportCapabilities).toHaveBeenCalledOnce();
     const closedSignal = vi.mocked(fixture.actions.getExportTargets).mock.calls.at(-1)![1];
     await view.onClose();
     expect(closedSignal.aborted).toBe(true);

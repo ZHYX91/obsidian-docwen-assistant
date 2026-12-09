@@ -578,6 +578,38 @@ describe("DocWenCapabilityService", () => {
     expect(client.runtimeCapabilities).toHaveBeenCalledTimes(2);
   });
 
+  it("uses the refreshed conversion routes and options when an older projection finishes late", async () => {
+    const oldProjection = deferred<ReturnType<typeof projection>>();
+    const refreshedProjection = projection();
+    const word = sourceMarkdownDocxCapability();
+    word.options_schema = { ...word.options_schema, properties: { proofread: { type: "object" } } };
+    refreshedProjection.capabilities = [
+      word,
+      capability("convert.markdown.to_xlsx", "convert", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    ];
+    const runtimeCapabilities = vi.fn()
+      .mockReturnValueOnce(oldProjection.promise)
+      .mockResolvedValueOnce(refreshedProjection);
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn().mockResolvedValue(inspection()), runtimeCapabilities,
+    } as unknown as DocWenClient);
+    const signal = new AbortController().signal;
+    const old = expect(service.previewFile("Old.md", signal, false)).rejects.toMatchObject({ code: "cli_cancelled" });
+    service.reset();
+    expect(runtimeCapabilities.mock.calls[0][0].aborted).toBe(true);
+
+    const afterRefresh = await service.previewFile("Note.md", signal, true);
+    expect(service.findConversionRoute(afterRefresh, "xlsx")).not.toBeNull();
+    expect(service.findConversionRoute(afterRefresh, "docx")?.options).toEqual(["proofread"]);
+    oldProjection.resolve(projection());
+    await old;
+    await service.preload("Note.md");
+    const cached = await service.previewFile("Note.md", signal, false);
+    expect(cached).toBe(service.peek("Note.md"));
+    expect(service.findConversionRoute(cached, "docx")?.options).toEqual(["proofread"]);
+    expect(runtimeCapabilities).toHaveBeenCalledTimes(2);
+  });
+
   it("invalidates only the selected preload", async () => {
     const firstInspection = deferred<ReturnType<typeof inspection>>();
     const secondInspection = deferred<ReturnType<typeof inspection>>();
