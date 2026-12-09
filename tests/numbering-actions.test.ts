@@ -93,7 +93,7 @@ describe("NumberingActions", () => {
     await actions.remove({ path: "folder/note.md", name: "note.md" } as never);
 
     expect(capabilities.requireAction).toHaveBeenCalledWith(
-      "isolated/input.md",
+      { path: "isolated/input.md", kind: "document", role: "source", logicalPath: "folder/note.md", mediaType: "text/markdown" },
       "number markdown",
       signal,
     );

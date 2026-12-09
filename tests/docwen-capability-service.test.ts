@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { DocWenCapabilityService } from "../src/docwen";
 import type { DocWenClient, MachineCapability } from "../src/docwen";
+import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
 
 function inspection(overrides: Record<string, unknown> = {}) {
   return {
@@ -567,7 +568,9 @@ describe("DocWenCapabilityService", () => {
 
     const oldRequest = service.forFile("D:\\old.md");
     const oldExpectation = expect(oldRequest).rejects.toThrow("stale projection");
+    const oldSignal = vi.mocked(client.runtimeCapabilities).mock.calls[0][0];
     service.reset();
+    expect(oldSignal?.aborted).toBe(true);
     const replacement = service.forFile("D:\\replacement.md");
     oldProjection.reject(new Error("stale projection"));
     await oldExpectation;
@@ -576,6 +579,64 @@ describe("DocWenCapabilityService", () => {
     await Promise.all([replacement, sharedReplacement]);
 
     expect(client.runtimeCapabilities).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps superseded sidebar queries out of the process queue after repeated refreshes", async () => {
+    const coordinator = new DocWenProcessCoordinator();
+    const foreground = deferred<void>();
+    const occupied = coordinator.run(() => foreground.promise, [], 30_000);
+    const started: number[] = [];
+    const supersededCount = 4;
+    const refreshedProjection = projection();
+    refreshedProjection.capabilities.push(
+      capability("convert.markdown.to_xlsx", "convert", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+    );
+    let requestCount = 0;
+    const runtimeCapabilities = vi.fn((signal?: AbortSignal) => {
+      const index = requestCount++;
+      return coordinator.run(async () => {
+        started.push(index);
+        return index === supersededCount ? refreshedProjection : projection();
+      }, [signal], 30_000);
+    });
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn().mockResolvedValue(inspection()), runtimeCapabilities,
+    } as unknown as DocWenClient);
+    const signal = new AbortController().signal;
+    const superseded = Array.from({ length: supersededCount }, () => {
+      const result = expect(service.previewFile("Note.md", signal, true)).rejects.toMatchObject({ code: "cli_cancelled" });
+      service.refresh();
+      return result;
+    });
+    const latest = service.previewFile("Note.md", signal, true);
+    const abortedWhileQueued = runtimeCapabilities.mock.calls.map(([requestSignal]) => requestSignal?.aborted);
+
+    foreground.resolve();
+    await Promise.all([occupied, ...superseded]);
+    expect(abortedWhileQueued).toEqual([true, true, true, true, false]);
+    expect(service.findConversionRoute(await latest, "xlsx")).not.toBeNull();
+    expect(started).toEqual([supersededCount]);
+  });
+
+  it.each(["cancel", "inspection failure"])("releases a superseded projection when an action ends by %s", async outcome => {
+    const oldProjection = deferred<ReturnType<typeof projection>>();
+    const inspectionRequest = deferred<ReturnType<typeof inspection>>();
+    const runtimeCapabilities = vi.fn((_signal?: AbortSignal) => oldProjection.promise);
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn(() => inspectionRequest.promise), runtimeCapabilities,
+    } as unknown as DocWenClient);
+    const caller = new AbortController();
+    const failure = new Error("The source could not be inspected.");
+    const active = service.requireAction("Action.md", "convert", caller.signal);
+    const retained = runtimeCapabilities.mock.calls[0][0];
+    service.refresh();
+    expect(retained?.aborted).toBe(false);
+
+    if (outcome === "cancel") caller.abort(failure);
+    else inspectionRequest.reject(failure);
+    await expect(active).rejects.toBe(failure);
+    expect(retained?.aborted).toBe(true);
+    oldProjection.resolve(projection());
   });
 
   it.each(["validate", "number markdown", "convert"])("refreshes the cached routes while a live %s action finishes", async action => {
@@ -614,8 +675,6 @@ describe("DocWenCapabilityService", () => {
     expect(cached).toBe(service.peek("Note.md"));
     expect(service.findConversionRoute(cached, "docx")?.options).toEqual(["proofread"]);
     expect(runtimeCapabilities).toHaveBeenCalledTimes(2);
-    service.reset();
-    expect(runtimeCapabilities.mock.calls[0][0].aborted).toBe(true);
   });
 
   it("invalidates only the selected preload", async () => {

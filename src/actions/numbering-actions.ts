@@ -71,8 +71,9 @@ export class NumberingActions {
     const warnings = await this.writer.run(
       file,
       async (inputPath, outputPath, originalSha256, transformSignal) => {
+        const source = { path: inputPath, ...sourceFormatForPath(inputPath), role: "source" as const, logicalPath: file.path };
         const capability = await this.capabilities.requireAction(
-          inputPath,
+          source,
           "number markdown",
           transformSignal,
         );
@@ -86,7 +87,6 @@ export class NumberingActions {
             },
           );
         }
-        const source = { path: inputPath, ...sourceFormatForPath(inputPath), role: "source" as const, logicalPath: file.path };
         const admitted = await admittedActionInput(this.app, source, capability, "number markdown", transformSignal, route =>
           materializeDetectedSource(source, originalSha256, capability.inspection, route,
             input => this.docwen.inspect(input, transformSignal), () => transformSignal.throwIfAborted(), transformSignal));

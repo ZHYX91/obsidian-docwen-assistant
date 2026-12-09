@@ -50,24 +50,46 @@ type PreloadRequest = {
   readonly promise: Promise<void>;
 };
 
+type ProjectionRequest = {
+  readonly controller: AbortController;
+  readonly promise: Promise<RuntimeCapabilityProjection>;
+  activeActions: number;
+};
+
 /** Consumer-owned projection of Machine capabilities for one inspected file. */
 export class DocWenCapabilityService {
   private generation = 0;
-  private projectionController = new AbortController();
-  private projectionRequest: Promise<RuntimeCapabilityProjection> | null = null;
+  private projectionRequest: ProjectionRequest | null = null;
+  private readonly inFlightProjections = new Set<ProjectionRequest>();
   private readonly fileCache = new Map<string, FileCapability | Error>();
   private readonly preloadRequests = new Map<string, PreloadRequest>();
   private preloadTail: Promise<void> | null = null;
 
   constructor(private readonly client: DocWenClient) {}
 
-  async forFile(input: TaskInput | string, signal?: AbortSignal): Promise<FileCapability> {
+  forFile(input: TaskInput | string, signal?: AbortSignal): Promise<FileCapability> {
+    return this.discoverFile(input, signal, true);
+  }
+
+  private async discoverFile(
+    input: TaskInput | string,
+    signal: AbortSignal | undefined,
+    retainProjection: boolean,
+  ): Promise<FileCapability> {
+    signal?.throwIfAborted();
     const generation = this.generation;
-    const [inspection, projection] = await Promise.all([
-      this.client.inspect(input, signal),
-      this.projection(),
-    ]);
-    if (generation !== this.generation) {
+    const inspectionRequest = this.client.inspect(input, signal);
+    const request = this.projection();
+    if (retainProjection) request.activeActions++;
+    const [inspection, projection] = await waitForDiscovery(
+      Promise.all([inspectionRequest, request.promise]), signal,
+    ).finally(() => {
+      if (retainProjection) {
+        request.activeActions--;
+        this.abortUnusedProjection(request);
+      }
+    });
+    if (generation !== this.generation || (!retainProjection && this.projectionRequest !== request)) {
       throw new LocalCliError("cli_cancelled", "DocWen capabilities changed during discovery.");
     }
     const admittedFormat = admittedSourceFormat(inspection, typeof input === "string" ? undefined : input.mediaType);
@@ -212,24 +234,14 @@ export class DocWenCapabilityService {
     const pending = this.preloadRequests.get(filePath);
     if (pending) {
       // Closing the panel releases this caller. Navigation still owns the inspection and its cache entry.
-      let abort!: () => void;
-      const cancelled = new Promise<never>((_, reject) => {
-        abort = () => reject(signal.reason instanceof Error ? signal.reason
-          : new LocalCliError("cli_cancelled", "Sidebar discovery was cancelled."));
-        signal.addEventListener("abort", abort, { once: true });
-      });
-      try {
-        await Promise.race([pending.promise, cancelled]);
-      } finally {
-        signal.removeEventListener("abort", abort);
-      }
+      await waitForDiscovery(pending.promise, signal);
       signal.throwIfAborted();
       pending.controller.signal.throwIfAborted();
     }
     const cached = this.peek(filePath);
     if (pending && cached instanceof Error) throw cached;
     if ((!refresh || pending) && cached && !(cached instanceof Error)) return cached;
-    return this.forFile(filePath, signal);
+    return this.discoverFile(filePath, signal, false);
   }
 
   preload(filePath: string, mode: "refresh" | "if-needed" = "refresh"): Promise<void> {
@@ -247,7 +259,7 @@ export class DocWenCapabilityService {
       if (controller.signal.aborted || generation !== this.generation) {
         throw new LocalCliError("cli_cancelled", "Superseded background inspection.");
       }
-      return this.forFile(filePath, controller.signal);
+      return this.discoverFile(filePath, controller.signal, false);
     };
     const promise = (this.preloadTail ? this.preloadTail.then(inspect) : inspect()).then(
       (capability) => {
@@ -284,31 +296,42 @@ export class DocWenCapabilityService {
 
   reset(): void {
     ++this.generation;
-    this.projectionController.abort();
-    this.projectionController = new AbortController();
+    for (const request of this.inFlightProjections) request.controller.abort();
     this.refresh();
   }
 
   /** Reload discovery while active file actions retain their acquired projection. */
   refresh(): void {
+    const previous = this.projectionRequest;
     this.projectionRequest = null;
     this.invalidate();
+    if (previous) this.abortUnusedProjection(previous);
   }
 
   dispose(): void {
     this.reset();
   }
 
-  private projection(): Promise<RuntimeCapabilityProjection> {
+  private projection(): ProjectionRequest {
     if (this.projectionRequest) return this.projectionRequest;
-    const request = this.client.runtimeCapabilities(this.projectionController.signal).catch((error) => {
-      if (this.projectionRequest === request) {
-        this.projectionRequest = null;
-      }
-      throw error;
-    });
+    const controller = new AbortController();
+    const request: ProjectionRequest = {
+      controller,
+      activeActions: 0,
+      promise: this.client.runtimeCapabilities(controller.signal).catch((error) => {
+        if (this.projectionRequest === request) this.projectionRequest = null;
+        throw error;
+      }).finally(() => { this.inFlightProjections.delete(request); }),
+    };
+    this.inFlightProjections.add(request);
     this.projectionRequest = request;
     return request;
+  }
+
+  private abortUnusedProjection(request: ProjectionRequest): void {
+    if (this.projectionRequest !== request && request.activeActions === 0 && this.inFlightProjections.has(request)) {
+      request.controller.abort();
+    }
   }
 
   private remember(filePath: string, result: FileCapability | Error): void {
@@ -324,6 +347,22 @@ export class DocWenCapabilityService {
     return this.preloadRequests.get(filePath) === request
       && request.generation === this.generation
       && !request.controller.signal.aborted;
+  }
+}
+
+async function waitForDiscovery<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason instanceof Error ? signal.reason
+      : new LocalCliError("cli_cancelled", "Capability discovery was cancelled."));
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try {
+    return await Promise.race([pending, cancelled]);
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
 }
 
