@@ -264,17 +264,24 @@ export default class DocWenPlugin extends Plugin {
     this.operations = new OperationCoordinator();
     this.runtimeDisposer.add(() => this.operations.dispose());
     this.registerEvent(this.app.workspace.on("quit", (tasks) => {
+      const inspectionSettling = this.docwen.shutdownInspections();
       const pending = this.operations.hasPendingWork;
       const settling = this.operations.shutdown();
       const settingsPending = this.settingsSaves.hasPendingWork;
       const settingsSettling = this.settingsSaves.settle();
-      this.onunload();
-      if (pending) tasks.addPromise(settling.then((settled) => {
-        if (!settled) console.warn("[DocWen Assistant] Host quit cleanup deadline exceeded.");
-      }));
-      if (settingsPending) tasks.addPromise(settingsSettling.catch((error: unknown) => {
-        console.warn("[DocWen Assistant] Settings could not be saved before host quit.", error);
-      }));
+      try {
+        if (inspectionSettling) tasks.addPromise(inspectionSettling.then((settled) => {
+          if (!settled) console.warn("[DocWen Assistant] Inspection cleanup exceeded the host quit deadline.");
+        }));
+        if (pending) tasks.addPromise(settling.then((settled) => {
+          if (!settled) console.warn("[DocWen Assistant] Host quit cleanup deadline exceeded.");
+        }));
+        if (settingsPending) tasks.addPromise(settingsSettling.catch((error: unknown) => {
+          console.warn("[DocWen Assistant] Settings could not be saved before host quit.", error);
+        }));
+      } finally {
+        this.onunload();
+      }
     }));
     this.actionRunner = new ActionRunner(
       this.app,

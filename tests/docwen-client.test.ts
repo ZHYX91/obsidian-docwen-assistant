@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { createReadStream, realpathSync } from "node:fs";
-import { lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { copyFile, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 
@@ -32,7 +32,7 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const fs = await importOriginal<typeof import("node:fs/promises")>();
-  return { ...fs, rm: vi.fn(fs.rm) };
+  return { ...fs, copyFile: vi.fn(fs.copyFile), rm: vi.fn(fs.rm) };
 });
 
 afterEach(async () => {
@@ -533,6 +533,46 @@ describe("DocWenClient Machine semantics", () => {
       { code: "input_cleanup_failed", phase: "cleanup", detailCode: "EPERM" },
     ]);
     expect(await readFile(input, "utf8")).toBe("# note\n");
+  });
+
+  it("bounds shutdown while a temporary inspection copy is staged before starting Machine", async () => {
+    const root = await temporaryRoot();
+    const source = path.join(root, "note.md");
+    await writeFile(source, "# note\n", "utf8");
+    const { copyFile: actualCopy } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    let reportSnapshot!: (target: string) => void;
+    const staged = new Promise<string>(resolve => { reportSnapshot = resolve; });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(copyFile).mockImplementationOnce(async (input, output, mode) => {
+      await actualCopy(input, output, mode);
+      const target = String(output);
+      roots.push(path.dirname(target));
+      reportSnapshot(target);
+      await held;
+    });
+    const query = vi.fn();
+    const client = new DocWenClient(machine(query));
+    const stopped = expect(client.inspect(source)).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      const snapshot = await staged;
+      await expect(client.shutdownInspections(1)).resolves.toBe(false);
+      await expect(client.inspect(source)).rejects.toMatchObject({ code: "cli_cancelled" });
+      expect(await readFile(snapshot, "utf8")).toBe("# note\n");
+      expect(query).not.toHaveBeenCalled();
+
+      const settling = client.shutdownInspections();
+      release();
+      await stopped;
+      await expect(settling).resolves.toBe(true);
+      await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(source, "utf8")).toBe("# note\n");
+      expect(query).not.toHaveBeenCalled();
+      expect(client.shutdownInspections()).toBeNull();
+    } finally {
+      release();
+      client.dispose();
+    }
   });
 
   it("uses inspected format for capability matching while declaring the input extension", async () => {

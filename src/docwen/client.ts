@@ -17,6 +17,7 @@ import {
 } from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
+import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
 
 import { LocalCliError } from "./errors";
@@ -216,10 +217,26 @@ export interface HealthReport {
 }
 
 export class DocWenClient {
+  private readonly inspectionShutdown = new AbortController();
+  private readonly pendingInspections = new Set<Promise<FileInspection>>();
+
   constructor(readonly machine: DocWenMachineClient) {}
 
   dispose(): void {
+    this.inspectionShutdown.abort();
     this.machine.dispose();
+  }
+
+  /** Stop admitting temporary copies and allow host quit to wait for their cleanup. */
+  shutdownInspections(timeoutMs = 10_000): Promise<boolean> | null {
+    this.inspectionShutdown.abort();
+    if (this.pendingInspections.size === 0) return null;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<boolean>((resolve) => { timer = setTimeout(() => resolve(false), timeoutMs); });
+    return Promise.race([
+      Promise.allSettled(this.pendingInspections).then(() => true),
+      deadline,
+    ]).finally(() => clearTimeout(timer));
   }
 
   async doctor(signal?: AbortSignal): Promise<HealthReport> {
@@ -240,10 +257,21 @@ export class DocWenClient {
 
   async inspect(input: InputReference, signal?: AbortSignal): Promise<FileInspection> {
     if (typeof input !== "string") return this.inspectSnapshot(input, signal);
+    const ownedSignal = signal ? AbortSignal.any([signal, this.inspectionShutdown.signal]) : this.inspectionShutdown.signal;
+    throwIfAborted(ownedSignal);
+    const request = this.inspectTemporaryCopy(input, ownedSignal);
+    this.pendingInspections.add(request);
+    try {
+      return await request;
+    } finally {
+      this.pendingInspections.delete(request);
+    }
+  }
 
-    throwIfAborted(signal);
+  private async inspectTemporaryCopy(input: string, signal: AbortSignal): Promise<FileInspection> {
     const source = sourceTaskInput(input, "document");
     const selected = await inspectInputFile(source);
+    throwIfAborted(signal);
     const directory = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-inspect-"));
     let result: FileInspection;
     try {

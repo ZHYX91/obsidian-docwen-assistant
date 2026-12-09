@@ -1,5 +1,7 @@
 import { FakeMenu } from "./helpers/file-menu";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LocalCliError } from "../src/docwen/errors";
+import { recordFailureWarning, type OperationWarning } from "../src/docwen/operation-outcome";
 
 const menuState = vi.hoisted(() => ({
   target: null as null | { path: string },
@@ -279,6 +281,41 @@ describe("file menu capability states", () => {
     await vi.waitFor(() => expect(operations.hasPendingWork).toBe(false));
     expect(actions.exports.toMarkdown).not.toHaveBeenCalled();
     expect(menuState.notices.includes("contextMenuTargetChanged")).toBe(change === "replace");
+  });
+
+  it.each([
+    { change: "cancel", outcome: "warning" },
+    { change: "cancel", outcome: "cleanup failure" },
+    { change: "replace", outcome: "warning" },
+    { change: "replace", outcome: "obsolete error" },
+  ])("preserves cleanup diagnostics after $change with $outcome", async ({ change, outcome }) => {
+    let rejectInspection!: (error: Error) => void;
+    const inspection = new Promise<never>((_resolve, reject) => { rejectInspection = reject; });
+    const { handler, actions, operations, files } = await register({
+      peek: () => null,
+      preload: async () => undefined,
+      forFile: () => inspection,
+    });
+    const reportFailure = vi.spyOn(actions.runner, "presentFailure").mockImplementation(() => {});
+    const reportWarnings = vi.spyOn(actions.runner, "presentWarnings").mockImplementation(() => {});
+    const menu = new FakeMenu();
+    const file = { path: "Draft.docx" };
+    handler(menu, file);
+    menu.items[0].submenu!.items[0].click!();
+    const warning: OperationWarning = { code: "input_cleanup_failed", phase: "cleanup" };
+    const failure = outcome === "cleanup failure" ? new LocalCliError("cli_cleanup_failed", "Process did not close.")
+      : new LocalCliError("cli_invalid_envelope", "Obsolete discovery failure.");
+    if (outcome === "warning") recordFailureWarning(failure, warning);
+    if (change === "cancel") operations.cancelAll();
+    else files.set(file.path, { ...file });
+    rejectInspection(failure);
+
+    await vi.waitFor(() => expect(operations.hasPendingWork).toBe(false));
+    expect(menuState.pickers).toHaveLength(0);
+    if (outcome === "warning") expect(reportWarnings).toHaveBeenCalledExactlyOnceWith([warning], "", "cancelled");
+    else expect(reportWarnings).not.toHaveBeenCalled();
+    if (outcome === "cleanup failure") expect(reportFailure).toHaveBeenCalledExactlyOnceWith("noticeCapabilityFailed", failure);
+    else expect(reportFailure).not.toHaveBeenCalled();
   });
 
   it("labels the Markdown file inferred from a folder context", async () => {

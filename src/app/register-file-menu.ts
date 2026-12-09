@@ -5,7 +5,8 @@ import type { GuiActions } from "../actions/gui-actions";
 import type { NumberingActions } from "../actions/numbering-actions";
 import type { ProofreadActions } from "../actions/proofread-actions";
 import type { ActionRunner } from "../actions/action-runner";
-import { type DocWenCapabilityService, type FileCapability } from "../docwen";
+import { LocalCliError, type DocWenCapabilityService, type FileCapability } from "../docwen";
+import { getFailureWarnings, recordFailureWarning } from "../docwen/operation-outcome";
 import { resolveAbsoluteFilePath, resolveTargetFile } from "../host/vault-files";
 import { showNotice } from "../host/notices";
 import { t } from "../i18n";
@@ -59,8 +60,13 @@ export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void
           try {
             current = await actions.capabilities.forFile(filePath, lease.signal);
           } catch (error) {
-            if (!lease.isCurrent() || !isActive()) return;
-            throw error;
+            if (lease.isCurrent() && isActive()) throw error;
+            if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") throw error;
+            const warnings = getFailureWarnings(error).filter((warning) => warning.phase === "cleanup");
+            if (warnings.length === 0) return;
+            const cancelled = new LocalCliError("cli_cancelled", "The file-menu lookup was cancelled.");
+            for (const warning of warnings) recordFailureWarning(cancelled, warning);
+            throw cancelled;
           }
           if (!lease.isCurrent() || !isActive()) return;
           const available = actionSections(current, targetFile, folderTargetPath, actions, chooseActions, isActive)

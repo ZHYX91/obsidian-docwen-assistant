@@ -1,8 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import { DocWenCapabilityService as RealCapabilityService } from "../src/docwen/capability-service";
 import { createSettingsSnapshot, normalizeSettings } from "../src/settings-model";
 import type { ProofreadEnvironment } from "../src/runtime/proofread-report-cache";
 import type { HealthReport } from "../src/docwen/client";
+import type { DocWenMachineClient } from "../src/docwen/machine-client";
 import type { DocWenConnectionMonitor } from "../src/docwen/connection-monitor";
 import type { AssistantViewActions } from "../src/assistant-view";
 
@@ -157,6 +161,7 @@ vi.mock("../src/docwen", () => ({
   DocWenClient: class DocWenClient {
     constructor(private readonly client: { dispose: () => void }) {}
     doctor(signal?: AbortSignal): Promise<HealthReport> { return state.doctor(signal); }
+    shutdownInspections(): null { return null; }
     dispose(): void {
       this.client.dispose();
     }
@@ -765,6 +770,69 @@ describe("DocWenPlugin lifecycle", () => {
     state.workspaceEvents.get("quit")?.({ addPromise });
     expect(addPromise).not.toHaveBeenCalled();
     expect(state.cleanup).toContain("client");
+  });
+
+  it.each(["preload", "sidebar"])("registers a staged %s inspection with host quit before disposal", async kind => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const { DocWenClient } = await import("../src/docwen/client");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    const root = await mkdtemp(join(tmpdir(), "docwen-quit-fixture-"));
+    const source = join(root, "note.md");
+    const original = "# staged inspection\n";
+    await writeFile(source, original, "utf8");
+    let reportSnapshot!: (snapshot: { path: string; signal?: AbortSignal }) => void;
+    const staged = new Promise<{ path: string; signal?: AbortSignal }>(resolve => { reportSnapshot = resolve; });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const dispose = vi.fn();
+    const query = vi.fn(async (
+      method: string,
+      params: { input?: { locator: { path: string } } },
+      signal?: AbortSignal,
+    ) => {
+      if (method === "capability/list") return { capabilities: [] };
+      const path = params.input!.locator.path;
+      reportSnapshot({ path, signal });
+      await held;
+      signal?.throwIfAborted();
+      throw new Error("Quit did not cancel the staged inspection.");
+    });
+    const client = new DocWenClient({ query, dispose } as unknown as DocWenMachineClient);
+    const capabilities = new RealCapabilityService(client);
+    Object.assign(plugin, { docwen: client, capabilities });
+    const discovery = (kind === "preload" ? capabilities.preload(source)
+      : capabilities.previewFile(source, new AbortController().signal, false)).catch((error: unknown) => error);
+    try {
+      const snapshot = await staged;
+      expect(snapshot.path).not.toBe(source);
+      expect(await readFile(snapshot.path, "utf8")).toBe(original);
+      const waiting: Promise<void>[] = [];
+      state.workspaceEvents.get("quit")?.({ addPromise: (settling: Promise<void>) => {
+        expect(dispose).not.toHaveBeenCalled();
+        waiting.push(settling);
+      } });
+      expect(waiting).toHaveLength(1);
+      expect(dispose).toHaveBeenCalledOnce();
+      expect(snapshot.signal?.aborted).toBe(true);
+      const finished = vi.fn();
+      const quit = waiting[0].then(finished);
+      expect(await readFile(snapshot.path, "utf8")).toBe(original);
+      expect(finished).not.toHaveBeenCalled();
+      await expect(client.inspect(source)).rejects.toMatchObject({ code: "cli_cancelled" });
+
+      release();
+      await Promise.all([quit, discovery]);
+      expect(finished).toHaveBeenCalledOnce();
+      expect(query.mock.calls.filter(([method]) => method === "file/inspect")).toHaveLength(1);
+      await expect(lstat(dirname(snapshot.path))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(source, "utf8")).toBe(original);
+    } finally {
+      release();
+      plugin.onunload();
+      await discovery;
+      await rm(root, { recursive: true, force: true });
+    }
   });
 
   it("rolls back partially initialized resources in reverse order", async () => {
