@@ -44,11 +44,6 @@ export function bindAcceptedDetectedSource(
   return { ...source, kind: slots[0].kind, mediaType: inspection.mediaType };
 }
 
-type ProjectionRequest = {
-  readonly generation: number;
-  readonly promise: Promise<RuntimeCapabilityProjection>;
-};
-
 type PreloadRequest = {
   readonly controller: AbortController;
   readonly generation: number;
@@ -59,7 +54,7 @@ type PreloadRequest = {
 export class DocWenCapabilityService {
   private generation = 0;
   private projectionController = new AbortController();
-  private projectionRequest: ProjectionRequest | null = null;
+  private projectionRequest: Promise<RuntimeCapabilityProjection> | null = null;
   private readonly fileCache = new Map<string, FileCapability | Error>();
   private readonly preloadRequests = new Map<string, PreloadRequest>();
   private preloadTail: Promise<void> | null = null;
@@ -291,6 +286,11 @@ export class DocWenCapabilityService {
     ++this.generation;
     this.projectionController.abort();
     this.projectionController = new AbortController();
+    this.refresh();
+  }
+
+  /** Reload discovery while active file actions retain their acquired projection. */
+  refresh(): void {
     this.projectionRequest = null;
     this.invalidate();
   }
@@ -300,20 +300,15 @@ export class DocWenCapabilityService {
   }
 
   private projection(): Promise<RuntimeCapabilityProjection> {
-    const current = this.projectionRequest;
-    if (current?.generation === this.generation) return current.promise;
-
-    const generation = this.generation;
-    let request!: ProjectionRequest;
-    const promise = this.client.runtimeCapabilities(this.projectionController.signal).catch((error) => {
+    if (this.projectionRequest) return this.projectionRequest;
+    const request = this.client.runtimeCapabilities(this.projectionController.signal).catch((error) => {
       if (this.projectionRequest === request) {
         this.projectionRequest = null;
       }
       throw error;
     });
-    request = { generation, promise };
     this.projectionRequest = request;
-    return promise;
+    return request;
   }
 
   private remember(filePath: string, result: FileCapability | Error): void {

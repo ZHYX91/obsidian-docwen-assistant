@@ -9,6 +9,7 @@ import {
   throwIfAborted,
 } from "./output-integrity";
 import {
+  copyFile,
   lstat,
   mkdtemp,
   realpath,
@@ -238,8 +239,34 @@ export class DocWenClient {
   }
 
   async inspect(input: InputReference, signal?: AbortSignal): Promise<FileInspection> {
-    const source = typeof input === "string" ? sourceTaskInput(input, "document") : input;
-    const handle = await inputHandle(source, "input.inspect", await inspectInputFile(source), signal);
+    if (typeof input !== "string") return this.inspectSnapshot(input, signal);
+
+    throwIfAborted(signal);
+    const source = sourceTaskInput(input, "document");
+    const selected = await inspectInputFile(source);
+    const directory = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-inspect-"));
+    try {
+      const snapshot = { ...source, path: path.join(directory, "input" + path.extname(input)) };
+      throwIfAborted(signal);
+      await copyFile(selected.absolutePath, snapshot.path);
+      throwIfAborted(signal);
+      assertInputUnchanged(selected, await inspectInputFile(source));
+      const captured = await inspectInputFile(snapshot);
+      if (captured.identity.size !== selected.identity.size) {
+        throw new LocalCliError("cli_input_invalid", "DocWen inspection could not copy the selected file.");
+      }
+      return await this.inspectSnapshot(snapshot, signal, captured);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  }
+
+  private async inspectSnapshot(
+    source: TaskInput,
+    signal?: AbortSignal,
+    inspected?: InputFileInspection,
+  ): Promise<FileInspection> {
+    const handle = await inputHandle(source, "input.inspect", inspected ?? await inspectInputFile(source), signal);
     const result = await this.machine.query("file/inspect", { input: handle }, signal);
     return normalizeFileInspection(result);
   }
@@ -598,15 +625,7 @@ async function inputHandle(
     const logicalPath = normalizeLogicalPath(input.logicalPath);
     const digest = await sha256File(inspected.absolutePath, inspected.identity.size, signal);
     throwIfAborted(signal);
-    const finalInspection = await inspectInputFile(input);
-    if (
-      !sameFileIdentity(inspected.identity, finalInspection.identity)
-      || !samePath(inspected.canonicalPath, finalInspection.canonicalPath)
-    ) {
-      throw new LocalCliError("cli_input_invalid", "DocWen input changed while its handle was prepared.", {
-        filePath: inspected.absolutePath,
-      });
-    }
+    assertInputUnchanged(inspected, await inspectInputFile(input));
     return {
       input_id: inputId,
       locator: { kind: "local_path", path: inspected.absolutePath },
@@ -622,6 +641,14 @@ async function inputHandle(
     throw new LocalCliError("cli_input_invalid", "Unable to read the DocWen input file.", {
       filePath: inspected.absolutePath,
       cause: errorMessage(error),
+    });
+  }
+}
+
+function assertInputUnchanged(initial: InputFileInspection, current: InputFileInspection): void {
+  if (!sameFileIdentity(initial.identity, current.identity) || !samePath(initial.canonicalPath, current.canonicalPath)) {
+    throw new LocalCliError("cli_input_invalid", "DocWen input changed while its handle was prepared.", {
+      filePath: initial.absolutePath,
     });
   }
 }

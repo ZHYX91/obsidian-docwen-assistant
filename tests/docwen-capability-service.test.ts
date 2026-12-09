@@ -578,7 +578,7 @@ describe("DocWenCapabilityService", () => {
     expect(client.runtimeCapabilities).toHaveBeenCalledTimes(2);
   });
 
-  it("uses the refreshed conversion routes and options when an older projection finishes late", async () => {
+  it.each(["validate", "number markdown", "convert"])("refreshes the cached routes while a live %s action finishes", async action => {
     const oldProjection = deferred<ReturnType<typeof projection>>();
     const refreshedProjection = projection();
     const word = sourceMarkdownDocxCapability();
@@ -594,20 +594,28 @@ describe("DocWenCapabilityService", () => {
       inspect: vi.fn().mockResolvedValue(inspection()), runtimeCapabilities,
     } as unknown as DocWenClient);
     const signal = new AbortController().signal;
-    const old = expect(service.previewFile("Old.md", signal, false)).rejects.toMatchObject({ code: "cli_cancelled" });
-    service.reset();
-    expect(runtimeCapabilities.mock.calls[0][0].aborted).toBe(true);
+    const active = service.requireAction("Action.md", action, signal);
+    const oldPreload = service.preload("Old.md");
+    const oldPreview = expect(service.previewFile("Old.md", signal, false)).rejects.toMatchObject({ name: "AbortError" });
+    service.refresh();
+    expect(runtimeCapabilities.mock.calls[0][0].aborted).toBe(false);
 
     const afterRefresh = await service.previewFile("Note.md", signal, true);
     expect(service.findConversionRoute(afterRefresh, "xlsx")).not.toBeNull();
     expect(service.findConversionRoute(afterRefresh, "docx")?.options).toEqual(["proofread"]);
     oldProjection.resolve(projection());
-    await old;
+    const acquired = await active;
+    expect(service.supportsAction(acquired, action)).toBe(true);
+    expect(service.findConversionRoute(acquired, "xlsx")).toBeNull();
+    await Promise.all([oldPreload, oldPreview]);
+    expect(service.peek("Old.md")).toBeNull();
     await service.preload("Note.md");
     const cached = await service.previewFile("Note.md", signal, false);
     expect(cached).toBe(service.peek("Note.md"));
     expect(service.findConversionRoute(cached, "docx")?.options).toEqual(["proofread"]);
     expect(runtimeCapabilities).toHaveBeenCalledTimes(2);
+    service.reset();
+    expect(runtimeCapabilities.mock.calls[0][0].aborted).toBe(true);
   });
 
   it("invalidates only the selected preload", async () => {

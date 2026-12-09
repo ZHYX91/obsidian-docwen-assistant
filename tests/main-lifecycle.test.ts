@@ -30,6 +30,7 @@ const state = vi.hoisted(() => ({
   vaultEvents: new Map<string, (...args: unknown[]) => unknown>(),
   cancelAllCalls: 0,
   capabilityResetCalls: 0,
+  capabilityRefreshCalls: 0,
   monitorResetCalls: 0,
   savedData: [] as unknown[],
   throwFromRibbon: false,
@@ -174,6 +175,7 @@ vi.mock("../src/docwen", () => ({
       state.capabilityResetCalls += 1;
       state.cleanup.push("capabilities");
     }
+    refresh(): void { state.capabilityRefreshCalls += 1; }
   },
 }));
 vi.mock("../src/docwen/connection-monitor", async () => {
@@ -230,6 +232,7 @@ describe("DocWenPlugin lifecycle", () => {
     state.vaultEvents.clear();
     state.cancelAllCalls = 0;
     state.capabilityResetCalls = 0;
+    state.capabilityRefreshCalls = 0;
     state.monitorResetCalls = 0;
     state.savedData.length = 0;
     state.throwFromRibbon = false;
@@ -466,14 +469,15 @@ describe("DocWenPlugin lifecycle", () => {
     state.activeFile = { path: "Note.md" };
     const { plugin, view } = await versionFixture();
     await plugin.checkDocWenConnectionSilently();
-    expect(state.capabilityResetCalls).toBe(0);
+    expect(state.capabilityRefreshCalls).toBe(0);
     view.refreshActiveFile.mockClear();
     state.capabilityPreloads.length = 0;
 
     if (entry === "connection check") await plugin.runDoctorCheck();
     else view.actions.refreshExportCapabilities();
 
-    expect(state.capabilityResetCalls).toBe(1);
+    expect(state.capabilityRefreshCalls).toBe(1);
+    expect(state.capabilityResetCalls).toBe(0);
     expect(state.capabilityPreloads).toEqual(["D:\\Vault\\Note.md"]);
     expect(view.refreshActiveFile).toHaveBeenCalledExactlyOnceWith(true);
     expect(state.cancelAllCalls).toBe(0);

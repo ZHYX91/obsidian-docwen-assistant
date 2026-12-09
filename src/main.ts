@@ -169,7 +169,7 @@ export default class DocWenPlugin extends Plugin {
   }
 
   private refreshDocWenCapabilities(): void {
-    this.capabilities.reset();
+    this.capabilities.refresh();
     this.preloadFileCapabilities(this.app.workspace.getActiveFile());
     this.refreshSidebarFiles(true);
   }

@@ -55,14 +55,14 @@ export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void
         if (!isActive()) return;
         const action = await actions.runner.run({ key: `file-menu:${filePath}`, kind: "choose-action" }, "noticeCapabilityFailed", async (lease) => {
           showNotice(t("contextMenuLoading"));
-          await actions.capabilities.preload(filePath);
-          if (!lease.isCurrent() || !isActive()) return;
-          const current = actions.capabilities.peek(filePath);
-          if (current instanceof Error) {
-            actions.presentCapabilityFailure(current);
-            return;
+          let current: FileCapability;
+          try {
+            current = await actions.capabilities.forFile(filePath, lease.signal);
+          } catch (error) {
+            if (!lease.isCurrent() || !isActive()) return;
+            throw error;
           }
-          if (!current) return;
+          if (!lease.isCurrent() || !isActive()) return;
           const available = actionSections(current, targetFile, folderTargetPath, actions, chooseActions, isActive)
             .flat().filter((entry) => entry.action !== undefined);
           if (available.length === 0) {

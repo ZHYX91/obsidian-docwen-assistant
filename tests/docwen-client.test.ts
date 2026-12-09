@@ -469,23 +469,40 @@ describe("DocWenClient Machine semantics", () => {
     await expect(client.runtimeCapabilities()).rejects.toMatchObject({ code: "cli_invalid_envelope" });
   });
 
-  it("builds an integrity-pinned inspection handle", async () => {
+  it.each([false, true])("isolates discovery even when Machine rejects the request (%s)", async (fails) => {
     const root = await temporaryRoot();
     const input = path.join(root, "note.md");
     await writeFile(input, "# note\n", "utf8");
-    const query = vi.fn().mockResolvedValue(inspection(input));
+    let snapshotPath = "";
+    const rejection = new Error("Machine inspection failed");
+    const query = vi.fn(async (_method: string, params: { input: { locator: { path: string } } }) => {
+      snapshotPath = params.input.locator.path;
+      expect(snapshotPath).not.toBe(input);
+      expect(path.dirname(snapshotPath)).not.toBe(root);
+      expect(await readFile(snapshotPath, "utf8")).toBe("# note\n");
+      if (fails) throw rejection;
+      return inspection(snapshotPath);
+    });
     const client = new DocWenClient(machine(query));
 
-    await expect(client.inspect(input)).resolves.toMatchObject({
-      detectedFormat: "markdown",
-      mediaType: "text/markdown",
-    });
+    if (fails) {
+      await expect(client.inspect(input)).rejects.toBe(rejection);
+    } else {
+      await expect(client.inspect(input)).resolves.toMatchObject({
+        detectedFormat: "markdown",
+        mediaType: "text/markdown",
+      });
+    }
+    expect(snapshotPath).not.toBe("");
     expect(query.mock.calls[0]![0]).toBe("file/inspect");
     expect(query.mock.calls[0]![1].input).toMatchObject({
-      locator: { kind: "local_path", path: input },
+      locator: { kind: "local_path", path: snapshotPath },
+      logical_path: "note.md",
       size_bytes: 7,
-      sha256: expect.stringMatching(/^[0-9a-f]{64}$/u),
+      sha256: createHash("sha256").update("# note\n").digest("hex"),
     });
+    await expect(lstat(path.dirname(snapshotPath))).rejects.toMatchObject({ code: "ENOENT" });
+    expect(await readFile(input, "utf8")).toBe("# note\n");
   });
 
   it("uses inspected format for capability matching while declaring the input extension", async () => {
