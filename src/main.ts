@@ -7,6 +7,7 @@
  */
 
 import { Plugin, TFile, type Command } from "obsidian";
+import { clearTimeout, setTimeout } from "node:timers";
 import { SettingTab } from "./settings";
 import {
   CURRENT_SETTINGS_SCHEMA_VERSION,
@@ -45,6 +46,7 @@ import {
   type FileCapability,
   type NumberingSchemeItem,
 } from "./docwen";
+import type { InspectionShutdownStatus } from "./docwen/client";
 import { OperationCoordinator } from "./runtime/operation-coordinator";
 import { OperationStatus } from "./operation-status";
 import { RuntimeDisposer } from "./runtime/disposer";
@@ -54,6 +56,23 @@ import { LocalCliError } from "./docwen/errors";
 import { DocWenProcessCoordinator } from "./docwen/process-coordinator";
 import { ProofreadReportCache, type ProofreadEnvironment } from "./runtime/proofread-report-cache";
 import { AssistantNoteContext } from "./host/assistant-note-context";
+
+function reportInspectionCleanup(status: InspectionShutdownStatus, boundary: "host quit" | "plugin unload"): void {
+  if (status === "deadline_exceeded") console.warn(`[DocWen Assistant] Inspection cleanup exceeded the ${boundary} deadline.`);
+  if (status === "cleanup_failed") console.warn(`[DocWen Assistant] Temporary inspection cleanup could not be confirmed during ${boundary}.`);
+}
+
+function waitForSettingsOnQuit(saving: Promise<void>): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), 10_000);
+  });
+  return Promise.race([saving.then(() => true), deadline]).then((saved) => {
+    if (!saved) console.warn("[DocWen Assistant] Settings save exceeded the host quit deadline.");
+  }, () => {
+    console.warn("[DocWen Assistant] Settings could not be saved before host quit.");
+  }).finally(() => clearTimeout(timer));
+}
 
 /**
  * DocWen Assistant Plugin
@@ -258,12 +277,16 @@ export default class DocWenPlugin extends Plugin {
         };
       },
     );
-    this.runtimeDisposer.add(() => this.docwen.dispose());
+    this.runtimeDisposer.add(() => {
+      const settling = this.docwen.dispose();
+      if (settling) void settling.then((status) => reportInspectionCleanup(status, "plugin unload"));
+    });
     this.capabilities = new DocWenCapabilityService(this.docwen);
     this.runtimeDisposer.add(() => this.resetDocWenRuntime());
     this.operations = new OperationCoordinator();
     this.runtimeDisposer.add(() => this.operations.dispose());
     this.registerEvent(this.app.workspace.on("quit", (tasks) => {
+      if (this.unloaded) return;
       const inspectionSettling = this.docwen.shutdownInspections();
       const checks = [
         ["DocWen connection check", this.connectionMonitor.shutdown()],
@@ -275,10 +298,7 @@ export default class DocWenPlugin extends Plugin {
       const settingsPending = this.settingsSaves.hasPendingWork;
       const settingsSettling = this.settingsSaves.settle();
       try {
-        if (inspectionSettling) tasks.addPromise(inspectionSettling.then((status) => {
-          if (status === "deadline_exceeded") console.warn("[DocWen Assistant] Inspection cleanup exceeded the host quit deadline.");
-          if (status === "cleanup_failed") console.warn("[DocWen Assistant] Temporary inspection cleanup could not be confirmed before quit.");
-        }));
+        if (inspectionSettling) tasks.addPromise(inspectionSettling.then((status) => reportInspectionCleanup(status, "host quit")));
         if (machineSettling) tasks.addPromise(machineSettling.then((status) => {
           if (status === "deadline_exceeded") console.warn("[DocWen Assistant] Machine session cleanup exceeded the host quit deadline.");
           if (status === "cleanup_failed") console.warn("[DocWen Assistant] Machine session cleanup could not be confirmed before quit.");
@@ -291,9 +311,7 @@ export default class DocWenPlugin extends Plugin {
         if (pending) tasks.addPromise(settling.then((settled) => {
           if (!settled) console.warn("[DocWen Assistant] Host quit cleanup deadline exceeded.");
         }));
-        if (settingsPending) tasks.addPromise(settingsSettling.catch((error: unknown) => {
-          console.warn("[DocWen Assistant] Settings could not be saved before host quit.", error);
-        }));
+        if (settingsPending) tasks.addPromise(waitForSettingsOnQuit(settingsSettling));
       } finally {
         this.onunload();
       }

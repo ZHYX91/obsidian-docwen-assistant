@@ -238,9 +238,10 @@ export class DocWenClient {
 
   constructor(readonly machine: DocWenMachineClient) {}
 
-  dispose(): void {
-    this.inspectionShutdown.abort();
+  dispose(): Promise<InspectionShutdownStatus> | null {
+    const settling = this.inspectionShutdown.signal.aborted ? null : this.shutdownInspections();
     this.machine.dispose();
+    return settling;
   }
 
   shutdownMachineSessions(): Promise<MachineShutdownStatus> | null {

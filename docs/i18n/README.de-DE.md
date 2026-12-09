@@ -100,7 +100,9 @@ Eine Konvertierung zu Word und zurück ersetzt keine Sicherung des ursprünglich
 
 ## Datenschutz und Sicherheit
 
-Ihre Dokumente bleiben auf Ihrem Computer. Das Plugin übergibt dem lokalen DocWen eine temporäre Kopie der ausgewählten Datei, einschließlich ungespeicherter Änderungen aus dem eindeutig zugehörigen Editor. Es nimmt nur ausdrücklich verknüpfte Bilder hinzu, durchsucht den Vault nicht nach fremden Dateien und lädt keine Dokumente hoch.
+Ihre Dokumente bleiben auf Ihrem Computer. Beim Exportieren, Korrekturlesen und Nummerieren von Überschriften übergibt das Plugin dem lokalen DocWen eine temporäre Kopie der ausgewählten Datei. Ist genau ein Editor für die Notiz geöffnet, enthält die Kopie auch ungespeicherte Änderungen. Es nimmt nur ausdrücklich verknüpfte Bilder hinzu, durchsucht den Vault nicht nach fremden Dateien und lädt keine Dokumente hoch.
+
+Um die verfügbaren Exportformate zu ermitteln, prüft das Plugin eine temporäre Kopie der gespeicherten Datei. Wenn Sie **In DocWen öffnen** wählen, übergibt das Plugin der DocWen-Desktop-App den lokalen Pfad der Originaldatei.
 
 Exporte werden im gewählten Ordner gespeichert; Korrekturlesen verändert keine Notiz. Überschriftennummern werden nur geschrieben, solange die ursprüngliche Notiz am selben Pfad liegt und ihr Text unverändert ist. Nach Umbenennen oder Ersetzen während der Verarbeitung führen Sie den Befehl erneut für die aktuelle Notiz aus. Der Store-Installationspfad wird nicht in den Plugin-Einstellungen gespeichert. Technische Details stehen in der [Integrationsbeschreibung](../cli-integration.md).
 

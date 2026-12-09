@@ -12,7 +12,8 @@ vi.mock("../src/i18n", () => ({
   t: (key: string, values?: { filename?: string }) => values?.filename ? `${key}:${values.filename}` : key,
 }));
 vi.mock("../src/utils/suggest-modal", () => ({ pickItem: state.pick }));
-vi.mock("../src/host/vault-write-transaction", () => ({
+vi.mock("../src/host/vault-write-transaction", async (importOriginal) => ({
+  ...await importOriginal<typeof import("../src/host/vault-write-transaction")>(),
   VaultWriteTransaction: class VaultWriteTransaction {
     run = state.writerRun;
   },
@@ -40,6 +41,27 @@ describe("NumberingActions", () => {
     await new NumberingActions({} as never, docwen as never, {} as never, runner as never)
       .add({ path: "note.md", name: "note.md" } as never);
     expect(state.pick).toHaveBeenCalledOnce();
+    expect(state.writerRun).not.toHaveBeenCalled();
+  });
+
+  it.each(["renamed", "replaced"])("does not write a note %s while choosing a numbering scheme", async (change) => {
+    const { NumberingActions } = await import("../src/actions/numbering-actions");
+    const file = { path: "original.md", name: "original.md" };
+    let entry = file;
+    const app = { vault: { getFileByPath: () => entry } };
+    const runner = {
+      run: async (_request: unknown, _message: string, work: (lease: unknown) => Promise<void>) =>
+        work({ signal: new AbortController().signal, isCurrent: () => true }),
+    };
+    const docwen = { numberingSchemes: vi.fn().mockResolvedValue([{ id: "scheme.one", name: "One" }]) };
+    state.pick.mockImplementation(async () => {
+      if (change === "renamed") file.path = "renamed.md";
+      else entry = { ...file };
+      return { id: "scheme.one" };
+    });
+    const actions = new NumberingActions(app as never, docwen as never, {} as never, runner as never);
+
+    await expect(actions.add(file as never)).rejects.toMatchObject({ code: "vault_target_changed" });
     expect(state.writerRun).not.toHaveBeenCalled();
   });
 

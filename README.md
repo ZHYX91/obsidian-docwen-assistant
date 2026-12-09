@@ -108,7 +108,9 @@ Word round trips have limits. Visible supported content is converted back, but i
 
 ## Privacy and security
 
-Your documents stay on your computer. The plugin gives local DocWen a temporary copy of the selected file, including unsaved text from its matching editor. It includes images explicitly referenced by that note; it does not scan the Vault for unrelated files or upload documents.
+Your documents stay on your computer. For export, proofreading, and heading numbering, the plugin gives local DocWen a temporary copy of the selected file. For a note with one matching open editor, this copy includes unsaved text. The plugin includes images explicitly referenced by the note. It does not scan the Vault for unrelated files or upload documents.
+
+To find available export formats, the plugin checks a temporary copy of the saved file. When you choose **Open in DocWen**, the plugin passes the original file’s local path to the DocWen desktop app.
 
 Export writes to the folder you choose. Proofreading does not edit the note. Heading-number changes are applied only while the original note remains at the same path with unchanged text; if a note is renamed or replaced during processing, run the action again on the current note. The Store installation path is not saved in plugin settings. See the [integration specification](https://github.com/ZHYX91/obsidian-docwen-assistant/blob/main/docs/cli-integration.md) for developer details.
 

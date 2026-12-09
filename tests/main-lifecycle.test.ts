@@ -46,7 +46,14 @@ const state = vi.hoisted(() => ({
   doctor: async (_signal?: AbortSignal): Promise<HealthReport> => ({ allOk: true, productVersion: "0.24.1", checks: [] }),
   guiStatus: async (_signal?: AbortSignal): Promise<{ productVersion: string }> => ({ productVersion: "0.24.1" }),
   inspectionShutdown: (): Promise<InspectionShutdownStatus> | null => null,
+  inspectionDisposal: (): Promise<InspectionShutdownStatus> | null => null,
   machineShutdown: (): Promise<MachineShutdownStatus> | null => null,
+}));
+
+vi.mock("node:timers", async (importOriginal) => ({
+  ...await importOriginal<typeof import("node:timers")>(),
+  setTimeout: (callback: () => void, delay?: number) => globalThis.setTimeout(callback, delay),
+  clearTimeout: (timer?: ReturnType<typeof setTimeout>) => globalThis.clearTimeout(timer),
 }));
 
 class FakeElement {
@@ -167,8 +174,9 @@ vi.mock("../src/docwen", () => ({
     doctor(signal?: AbortSignal): Promise<HealthReport> { return state.doctor(signal); }
     shutdownInspections(): Promise<InspectionShutdownStatus> | null { return state.inspectionShutdown(); }
     shutdownMachineSessions(): Promise<MachineShutdownStatus> | null { return state.machineShutdown(); }
-    dispose(): void {
+    dispose(): Promise<InspectionShutdownStatus> | null {
       this.client.dispose();
+      return state.inspectionDisposal();
     }
   },
   DocWenCapabilityService: class DocWenCapabilityService {
@@ -253,6 +261,7 @@ describe("DocWenPlugin lifecycle", () => {
     state.doctor = async () => ({ allOk: true, productVersion: "0.24.1", checks: [] });
     state.guiStatus = async () => ({ productVersion: "0.24.1" });
     state.inspectionShutdown = () => null;
+    state.inspectionDisposal = () => null;
     state.machineShutdown = () => null;
   });
 
@@ -796,6 +805,21 @@ describe("DocWenPlugin lifecycle", () => {
     expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringContaining(expected));
   });
 
+  it("reports persistent temporary cleanup failure on plugin disable without a quit task", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+    state.inspectionDisposal = vi.fn(async () => "cleanup_failed" as const);
+    plugin.onunload();
+    plugin.onunload();
+    await Promise.resolve();
+    expect(state.inspectionDisposal).toHaveBeenCalledOnce();
+    expect(warn).toHaveBeenCalledExactlyOnceWith(
+      "[DocWen Assistant] Temporary inspection cleanup could not be confirmed during plugin unload.",
+    );
+  });
+
   it.each([
     ["cleanup_failed", "Machine session cleanup could not be confirmed"],
     ["deadline_exceeded", "Machine session cleanup exceeded the host quit deadline"],
@@ -896,6 +920,7 @@ describe("DocWenPlugin lifecycle", () => {
       throw new Error("Quit did not cancel the staged inspection.");
     });
     const client = new DocWenClient({ query, dispose, shutdownSessions: () => null } as unknown as DocWenMachineClient);
+    const inspectionShutdown = vi.spyOn(client, "shutdownInspections");
     const capabilities = new RealCapabilityService(client);
     Object.assign(plugin, { docwen: client, capabilities });
     const discovery = (kind === "preload" ? capabilities.preload(source)
@@ -911,6 +936,7 @@ describe("DocWenPlugin lifecycle", () => {
       } });
       expect(waiting).toHaveLength(1);
       expect(dispose).toHaveBeenCalledOnce();
+      expect(inspectionShutdown).toHaveBeenCalledOnce();
       expect(snapshot.signal?.aborted).toBe(true);
       const finished = vi.fn();
       const quit = waiting[0].then(finished);
@@ -999,6 +1025,59 @@ describe("DocWenPlugin lifecycle", () => {
     expect(finished).toHaveBeenCalledOnce();
     await expect(plugin.saveSettings()).rejects.toThrow("after plugin unload");
     await expect(plugin.retrySettingsSave()).rejects.toThrow("after plugin unload");
+  });
+
+  it("bounds the settings quit wait without aborting or reordering immutable saves", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const saving = vi.spyOn(plugin, "saveData").mockImplementationOnce(() => held);
+    plugin.settings.extractImages = false;
+    const first = plugin.saveSettings();
+    plugin.settings.extractImages = true;
+    const second = plugin.saveSettings();
+    try {
+      const waiting: Promise<void>[] = [];
+      state.workspaceEvents.get("quit")?.({ addPromise: (settling: Promise<void>) => waiting.push(settling) });
+      expect(waiting).toHaveLength(1);
+      const finished = vi.fn();
+      const quit = waiting[0].then(finished);
+      await vi.advanceTimersByTimeAsync(9_999);
+      expect(finished).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+      await quit;
+      expect(warn).toHaveBeenCalledExactlyOnceWith("[DocWen Assistant] Settings save exceeded the host quit deadline.");
+      expect(saving).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ extractImages: false }));
+
+      release();
+      await Promise.all([first, second]);
+      expect(saving).toHaveBeenNthCalledWith(2, expect.objectContaining({ extractImages: true }));
+      expect(warn).toHaveBeenCalledOnce();
+    } finally {
+      release();
+      await Promise.allSettled([first, second]);
+      vi.useRealTimers();
+    }
+  });
+
+  it("reports a settings save failure during quit distinctly from expiration", async () => {
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await plugin.onload();
+    const failure = new Error("Synthetic private storage failure");
+    vi.spyOn(plugin, "saveData").mockRejectedValueOnce(failure);
+    plugin.settings.extractImages = false;
+    const failed = expect(plugin.saveSettings()).rejects.toBe(failure);
+    const waiting: Promise<void>[] = [];
+    state.workspaceEvents.get("quit")?.({ addPromise: (settling: Promise<void>) => waiting.push(settling) });
+    expect(waiting).toHaveLength(1);
+    await Promise.all([failed, ...waiting]);
+    expect(warn).toHaveBeenCalledExactlyOnceWith("[DocWen Assistant] Settings could not be saved before host quit.");
   });
 
   it("keeps a fresh module's settings read behind an old in-flight save", async () => {

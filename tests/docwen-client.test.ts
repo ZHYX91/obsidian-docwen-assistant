@@ -575,6 +575,67 @@ describe("DocWenClient Machine semantics", () => {
     }
   });
 
+  it.each([false, true])("cleans up an active inspection on disposal with persistent rm failure=%s", async persistent => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "note.md");
+    const original = "# note\n";
+    await writeFile(input, original, "utf8");
+    const { rm: actualRemove } = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+    let snapshot = "";
+    let attempts = 0;
+    let reportSnapshot!: (signal?: AbortSignal) => void;
+    const staged = new Promise<AbortSignal | undefined>(resolve => { reportSnapshot = resolve; });
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    vi.mocked(rm).mockImplementation(async (target, options) => {
+      if (target === snapshot) {
+        attempts++;
+        if (attempts === 1 || persistent) throw Object.assign(new Error("Synthetic locked inspection copy"), { code: "EPERM" });
+      }
+      return actualRemove(target, options);
+    });
+    const client = new DocWenClient(machine(vi.fn(async (
+      _method, params: { input: { locator: { path: string } } }, signal?: AbortSignal,
+    ) => {
+      snapshot = params.input.locator.path;
+      roots.push(path.dirname(snapshot));
+      reportSnapshot(signal);
+      await held;
+      signal?.throwIfAborted();
+      return inspection(snapshot);
+    })));
+    const inspected = client.inspect(input).catch((error: unknown) => error);
+    try {
+      const signal = await staged;
+      expect(await readFile(snapshot, "utf8")).toBe(original);
+      const settling = client.dispose();
+      expect(signal?.aborted).toBe(true);
+      expect(client.dispose()).toBeNull();
+      const settled = vi.fn();
+      const finished = settling?.then(settled);
+      await Promise.resolve();
+      expect(settled).not.toHaveBeenCalled();
+      release();
+
+      const result = await inspected;
+      expect(result).toMatchObject({ name: "AbortError" });
+      expect(getFailureWarnings(result)).toEqual([
+        { code: "input_cleanup_failed", phase: "cleanup", detailCode: "EPERM" },
+      ]);
+      await finished;
+      expect(settled).toHaveBeenCalledExactlyOnceWith(persistent ? "cleanup_failed" : "settled");
+      expect(attempts).toBe(2);
+      if (persistent) expect(await readFile(snapshot, "utf8")).toBe(original);
+      else await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
+      expect(await readFile(input, "utf8")).toBe(original);
+    } finally {
+      release();
+      await inspected;
+      vi.mocked(rm).mockImplementation(actualRemove);
+      client.dispose();
+    }
+  });
+
   it.each(["replacement directory", "foreign file"])("preserves a %s in a retained inspection path", async kind => {
     const root = await temporaryRoot();
     const input = path.join(root, "note.md");

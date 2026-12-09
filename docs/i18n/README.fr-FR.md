@@ -100,7 +100,9 @@ Un aller-retour par Word ne remplace pas une sauvegarde du Markdown original. Le
 
 ## Confidentialité et sécurité
 
-Vos documents restent sur votre ordinateur. Le plugin transmet au DocWen local une copie temporaire du fichier choisi, avec les modifications non enregistrées si un seul éditeur correspond à cette note. Il inclut les images explicitement référencées, sans chercher de fichiers sans rapport dans le Vault ni envoyer vos documents en ligne.
+Vos documents restent sur votre ordinateur. Pour l’export, la relecture et la numérotation des titres, le plugin transmet au DocWen local une copie temporaire du fichier choisi. Si la note est ouverte dans un seul éditeur, la copie contient aussi les modifications non enregistrées. Le plugin inclut les images explicitement référencées, sans chercher de fichiers sans rapport dans le Vault ni envoyer vos documents en ligne.
+
+Pour déterminer les formats d’export disponibles, le plugin examine une copie temporaire du fichier enregistré. Lorsque vous choisissez **Ouvrir dans DocWen**, il transmet le chemin local du fichier d’origine à l’application de bureau DocWen.
 
 L’export écrit dans le dossier choisi. La relecture ne modifie pas la note. La numérotation n’est appliquée que si la note d’origine reste au même emplacement et son texte est inchangé. Si la note est renommée ou remplacée pendant le traitement, relancez l’action sur la note actuelle. Le chemin d’installation du Store n’est pas enregistré dans les réglages du plugin. Voir la [spécification d’intégration](../cli-integration.md) pour les détails techniques.
 
