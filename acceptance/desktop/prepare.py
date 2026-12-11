@@ -1,4 +1,4 @@
-"""Build this Assistant checkout and pinned peer plugins into an isolated Obsidian vault."""
+"""Install the verified Assistant Bundle and build pinned peers in an isolated Obsidian vault."""
 
 import concurrent.futures
 import hashlib
@@ -85,18 +85,49 @@ def build_peer(item):
     return build(project, checkout, commits)
 
 
+def install_assistant():
+    bundle = Path(os.environ["RUNNER_TEMP"]) / "assistant-release-bundle"
+    candidate = json.loads((bundle / "candidate-bundle.json").read_text())
+    assert candidate["plugin"]["id"] == "docwen-assistant"
+    assert candidate["source"]["commit"] == os.environ["ASSISTANT_SOURCE_COMMIT"]
+    assert candidate["source"]["tree"] == os.environ["ASSISTANT_SOURCE_TREE"]
+    folder = plugins / "docwen-assistant"
+    folder.mkdir()
+    assets = {}
+    for name in ("main.js", "manifest.json", "styles.css"):
+        artifact = next(asset for asset in candidate["product"]["assets"] if asset["name"] == name)
+        source = bundle / name
+        installed = folder / name
+        assert source.is_file() and not source.is_symlink()
+        shutil.copyfile(source, installed)
+        payload = installed.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        assert len(payload) == artifact["size"] and digest == artifact["sha256"]
+        assets[name] = digest
+    identity = {
+        "id": "docwen-assistant",
+        "version": candidate["plugin"]["version"],
+        "commit": candidate["source"]["commit"],
+        "tree": candidate["source"]["tree"],
+        "assets": assets,
+        "installation": "official Candidate Bundle runtime members",
+    }
+    print(json.dumps(identity), flush=True)
+    return identity
+
+
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-    assistant = pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2])
-    builds = [*pool.map(build_peer, projects.items()), assistant.result()]
+    builds = list(pool.map(build_peer, projects.items()))
+builds.append(install_assistant())
 ids = [build["id"] for build in builds]
 (evidence / "builds.json").write_text(json.dumps({
     "host": os.environ.get("OBSIDIAN_TEST_VERSION"),
-    "core": "0.24.1",
-    "coreArchiveSha256": "473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e",
+    "core": os.environ["CORE_VERSION"],
+    "coreArchiveSha256": os.environ["DOCWEN_ARCHIVE_ACTUAL_SHA256"],
     "builds": builds,
 }, indent=2) + "\n")
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
-(vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
+(vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True, "showUnsupportedFiles": True}))
 (vault / "Daily").mkdir()
 (vault / "Calendars").mkdir()
 (vault / "Calendars" / "team.ics").write_text(

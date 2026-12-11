@@ -7,6 +7,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
 import { runAssistantContextHostProbes } from "./assistant-context.mjs";
+import { runAssistantOutputHostProbes } from "./assistant-output-conflicts.mjs";
 import { shouldCaptureSettingsPage, visitSettingsPages } from "./settings-evidence.mjs";
 
 const settingsScreenshotMode = process.env.OBSIDIAN_SETTINGS_SCREENSHOTS ?? "representative";
@@ -689,6 +690,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     })],
     ["number-property", globalThis.runNumberPropertyHostProbes],
     ["graph-tables", globalThis.runGraphTableHostProbes],
+    ["assistant-output", app => globalThis.runAssistantOutputHostProbes(app, { outputDirectory, screenshot, paint, key })],
   ]) {
     try {
       const result = await probe(app);
@@ -698,6 +700,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
       limitations.push(...(result.limitations ?? []));
     } catch (error) {
       failures.push(name + ": " + String(error));
+      if (name === "assistant-output") peerResults[name] = { cases: window.desktopAssistantOutputCases ?? [], error: String(error) };
       await screenshot(name + "-failure");
       await key("Escape", 27);
     }
@@ -749,9 +752,9 @@ async function remote(url) {
   };
 }
 
-async function chooseNativeFolder(directory) {
+async function chooseNativeFolder(directory, format = "DOCX") {
   const xdo = (...args) => spawnSync("xdotool", args, { encoding: "utf8", timeout: 3000 });
-  const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — DOCX — Choose output folder$").stdout?.trim();
+  const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — " + format + " — Choose output folder$").stdout?.trim();
   const deadline = Date.now() + 20000;
   let id;
   while (!(id = dialog()) && Date.now() < deadline) await delay(100);
@@ -887,6 +890,14 @@ async function driveDesktop(stopped, outputDirectory) {
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
           continue;
         }
+        if (typeof phase === "string" && phase.startsWith("assistant-output:")) {
+          const name = phase.slice("assistant-output:".length);
+          assert.match(name, /^grouped-(?:control|extra|edited|occupied)$/u);
+          await target.evaluate("globalThis.desktopProbeInput = 'sent assistant output folder'");
+          try { await chooseNativeFolder(path.join(outputDirectory, name), "MD"); }
+          catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
+          continue;
+        }
         if (phase === "graph-table-paste") {
           await target.call("Page.bringToFront");
           await target.evaluate("globalThis.desktopProbeInput = 'sent graph-table-paste'");
@@ -940,6 +951,7 @@ try {
   await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
   await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
   await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
+  await session.evaluate("globalThis.runAssistantOutputHostProbes = " + runAssistantOutputHostProbes.toString());
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
@@ -951,6 +963,7 @@ try {
   const result = await session.evaluate(probe).finally(() => { done = true; });
   await driver;
   await writeFile(path.join(evidence, "host-results.json"), JSON.stringify(result, null, 2) + "\n");
+  await writeFile(path.join(evidence, "assistant-output-conflicts.json"), JSON.stringify(result.peerResults["assistant-output"], null, 2) + "\n");
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
   const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
   assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");

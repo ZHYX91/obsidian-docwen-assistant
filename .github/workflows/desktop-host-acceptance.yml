@@ -1,30 +1,24 @@
-name: Obsidian desktop integration
+name: Official Assistant Bundle proof with Core 0.24.2
 
 on:
   workflow_dispatch:
     inputs:
-      settings_screenshots:
-        description: Settings screenshot coverage
-        type: choice
-        default: representative
-        options:
-          - representative
-          - full
-  pull_request:
-    paths:
-      - .github/workflows/desktop-host-acceptance.yml
-      - acceptance/desktop/**
-      - src/**
-      - native/**
-      - scripts/**
-      - .node-version
-      - package*.json
-      - tsconfig*.json
-      - manifest.json
-      - styles.css
+      source_commit:
+        description: Full release/3.7.1 commit from the successful release.yml verify run
+        required: true
+        type: string
+      candidate_artifact_id:
+        description: Official Candidate Bundle artifact ID from that verify run
+        required: true
+        type: string
 
 permissions:
   contents: read
+  actions: read
+
+env:
+  ASSISTANT_SOURCE_COMMIT: ${{ inputs.source_commit }}
+  ASSISTANT_ARTIFACT_ID: ${{ inputs.candidate_artifact_id }}
 
 jobs:
   seven-plugin-vault:
@@ -40,17 +34,93 @@ jobs:
     timeout-minutes: 25
     env:
       OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
-      OBSIDIAN_SETTINGS_SCREENSHOTS: ${{ inputs.settings_screenshots || 'representative' }}
+      CORE_SOURCE_COMMIT: 038793c8f1e0f8e99b5b396386e22127072f01a8
+      CORE_VERSION: '0.24.2'
+      CORE_ASSET_ID: '821724886'
+      CORE_ARCHIVE_BYTES: '334529875'
+      CORE_ARCHIVE_SHA256: a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211
     steps:
+      - name: Confirm exact official non-publication Release workflow and artifact
+        id: candidate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$ASSISTANT_SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$ASSISTANT_ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+          repo="repos/ZHYX91/obsidian-docwen-assistant"
+          artifact="$RUNNER_TEMP/assistant-artifact.json"
+          gh api "$repo/actions/artifacts/$ASSISTANT_ARTIFACT_ID" > "$artifact"
+          jq -e --arg sha "$ASSISTANT_SOURCE_COMMIT" --argjson id "$ASSISTANT_ARTIFACT_ID" '
+            .id == $id and (.expired == false) and (.digest | test("^sha256:[0-9a-f]{64}$"))
+            and .workflow_run.head_sha == $sha and (.workflow_run.id > 0)
+          ' "$artifact" >/dev/null
+          run_id="$(jq -r '.workflow_run.id' "$artifact")"
+          verified_run="$RUNNER_TEMP/assistant-official-verify-run.json"
+          gh api "$repo/actions/runs/$run_id" > "$verified_run"
+          jq -e --arg sha "$ASSISTANT_SOURCE_COMMIT" --argjson run "$run_id" '
+            .id == $run and .path == ".github/workflows/release.yml" and .head_sha == $sha
+            and .head_branch == "release/3.7.1" and .event == "workflow_dispatch"
+            and .status == "completed" and .conclusion == "success"
+          ' "$verified_run" >/dev/null
+          attempt="$(jq -r '.run_attempt' "$verified_run")"
+          jq -e --arg expected "candidate-bundle-$run_id-$attempt" '.name == $expected' "$artifact" >/dev/null
+          gh api "$repo/actions/runs/$run_id/attempts/$attempt/jobs" | jq -e '
+            [.jobs[] | {name, conclusion}] | sort_by(.name) == [
+              {name:"Build once or verify the selected Candidate Bundle",conclusion:"success"},
+              {name:"Publish explicitly authorized Candidate Bundle",conclusion:"skipped"},
+              {name:"Verify immutable hosted release state",conclusion:"skipped"}
+            ]
+          '
+          digest="$(jq -r '.digest' "$artifact")"
+          echo "run_id=$run_id" >> "$GITHUB_OUTPUT"
+          echo "ASSISTANT_ARTIFACT_DIGEST=$digest" >> "$GITHUB_ENV"
+          echo "ASSISTANT_VERIFY_RUN_ID=$run_id" >> "$GITHUB_ENV"
+          jq -c '{id, digest, size_in_bytes, workflow_run: {id: .workflow_run.id, head_sha: .workflow_run.head_sha}}' "$artifact"
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          ref: ${{ env.ASSISTANT_SOURCE_COMMIT }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .node-version
           cache: npm
-      - name: Check settings evidence policy and traversal
-        run: node --test acceptance/desktop/settings-evidence.test.mjs
+      - name: Retrieve exact official Assistant Candidate Bundle without rebuilding it
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          run-id: ${{ steps.candidate.outputs.run_id }}
+          artifact-ids: ${{ env.ASSISTANT_ARTIFACT_ID }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/assistant-release-bundle
+          digest-mismatch: error
+      - name: Read back release identities
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ASSISTANT_SOURCE_COMMIT"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          tree="$(git rev-parse HEAD^{tree})"
+          bundle="$RUNNER_TEMP/assistant-release-bundle"
+          test "$(git ls-remote https://github.com/ZHYX91/docwen.git "refs/tags/$CORE_VERSION" | cut -f1)" = "$CORE_SOURCE_COMMIT"
+          node scripts/release.mjs verify-transport --bundle-dir "$bundle"
+          jq -e --arg sha "$ASSISTANT_SOURCE_COMMIT" --arg tree "$tree" '
+            .source.commit == $sha and .source.tree == $tree
+            and .plugin.id == "docwen-assistant" and .plugin.version == "3.7.1"
+          ' "$bundle/candidate-bundle.json" >/dev/null
+          echo "ASSISTANT_SOURCE_TREE=$tree" >> "$GITHUB_ENV"
+          echo "ASSISTANT_BUNDLE_SHA256=$(sha256sum "$bundle/candidate-bundle.json" | cut -d' ' -f1)" >> "$GITHUB_ENV"
+          sha256sum "$bundle"/{candidate-bundle.json,main.js,manifest.json,styles.css}
+          gh api "repos/ZHYX91/docwen/releases/tags/$CORE_VERSION" > "$RUNNER_TEMP/core-release.json"
+          jq -ec --arg sha "$CORE_SOURCE_COMMIT" --arg core "$CORE_VERSION" --arg digest "sha256:$CORE_ARCHIVE_SHA256" \
+            --argjson bytes "$CORE_ARCHIVE_BYTES" --argjson id "$CORE_ASSET_ID" '
+            select(.immutable and .target_commitish == $sha and .tag_name == $core)
+            | .assets[] | select(.id == $id and .digest == $digest and .size == $bytes)
+            | {id, name, digest, size}
+          ' "$RUNNER_TEMP/core-release.json"
       - name: Install pinned consumer tools and desktop executables
         shell: bash
         run: |
@@ -59,24 +129,132 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends xclip xdotool x11-utils imagemagick fonts-noto-core fonts-noto-cjk
           cd "$RUNNER_TEMP"
-          curl --fail --location --retry 3 --output obsidian.deb \
+          curl --fail --location --retry 3 --retry-all-errors --retry-max-time 210 \
+            --connect-timeout 20 --max-time 180 --speed-time 45 --speed-limit 32768 --output obsidian.deb \
             "https://github.com/obsidianmd/obsidian-releases/releases/download/v${OBSIDIAN_TEST_VERSION}/obsidian_${OBSIDIAN_TEST_VERSION}_amd64.deb"
           echo '${{ matrix.host.sha256 }}  obsidian.deb' | sha256sum --check --strict
           dpkg-deb -x obsidian.deb obsidian-release
-          curl --fail --location --retry 3 --output core.tar.gz \
-            https://github.com/ZHYX91/docwen/releases/download/0.24.1/DocWenCLI-0.24.1-linux-x64.tar.gz
-          echo '473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e  core.tar.gz' | sha256sum --check --strict
+          package="DocWenCLI-$CORE_VERSION-linux-x64"
+          curl --fail --location --retry 3 --retry-all-errors --retry-max-time 210 \
+            --connect-timeout 20 --max-time 180 --speed-time 45 --speed-limit 32768 --output core.tar.gz \
+            "https://github.com/ZHYX91/docwen/releases/download/$CORE_VERSION/$package.tar.gz"
+          test "$(stat -c %s core.tar.gz)" = "$CORE_ARCHIVE_BYTES"
+          echo "$CORE_ARCHIVE_SHA256  core.tar.gz" | sha256sum --check --strict
           tar -xzf core.tar.gz
-          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/DocWenCLI-0.24.1-linux-x64/DocWenCLI" >> "$GITHUB_ENV"
-      - name: Build the current Assistant and six pinned peers in an empty test profile
-        run: python3 acceptance/desktop/prepare.py
-      - name: Start the real desktop host and run the user-facing probes
-        run: xvfb-run -a --server-args="-screen 0 1440x1000x24" node acceptance/desktop/host.mjs
+          binary="$RUNNER_TEMP/$package/DocWenCLI"
+          test -f "$binary" && test ! -L "$binary" && test -x "$binary"
+          "$binary" --version | tee "$RUNNER_TEMP/core-cli-version.txt"
+          grep -Eq '(^|[^0-9.])0\.24\.2([^0-9.]|$)' "$RUNNER_TEMP/core-cli-version.txt"
+          echo "DOCWEN_TEST_BINARY=$binary" >> "$GITHUB_ENV"
+          echo "DOCWEN_ARCHIVE_ACTUAL_SHA256=$(sha256sum core.tar.gz | cut -d ' ' -f1)" >> "$GITHUB_ENV"
+      - name: Load only the diagnostic harness and directly install the official Assistant assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "$GITHUB_SHA"
+          harness="$RUNNER_TEMP/assistant-host-harness"
+          cp -R acceptance/desktop "$harness"
+          for script in prepare.py host.mjs assistant-output-conflicts.mjs; do
+            git show "$GITHUB_SHA:acceptance/desktop/$script" > "$harness/$script"
+          done
+          test "$(git rev-parse HEAD)" = "$ASSISTANT_SOURCE_COMMIT"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          python3 "$harness/prepare.py"
+      - name: Bind installed Assistant bytes and actual Core package to host evidence
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PYTHON'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+          import stat
+
+          env = os.environ
+          temp = Path(env["RUNNER_TEMP"])
+          work = temp / "obsidian-desktop-check"
+          bundle = temp / "assistant-release-bundle"
+          plugin = work / "vault/.obsidian/plugins/docwen-assistant"
+          evidence = work / "evidence"
+          builds_path = evidence / "builds.json"
+          builds = json.loads(builds_path.read_text())
+          candidate = json.loads((bundle / "candidate-bundle.json").read_text())
+          bundle_sha256 = hashlib.sha256((bundle / "candidate-bundle.json").read_bytes()).hexdigest()
+          assert bundle_sha256 == env["ASSISTANT_BUNDLE_SHA256"]
+          identity = next(row for row in builds["builds"] if row["id"] == "docwen-assistant")
+          assert identity["commit"] == candidate["source"]["commit"] == env["ASSISTANT_SOURCE_COMMIT"]
+          assert identity["tree"] == candidate["source"]["tree"] == env["ASSISTANT_SOURCE_TREE"]
+          assert identity["version"] == candidate["plugin"]["version"] == "3.7.1"
+          checks = {}
+          standalone = evidence / "assistant-runtime"
+          standalone.mkdir()
+          for name in ("main.js", "manifest.json", "styles.css"):
+              member = bundle / name
+              path = plugin / name
+              installed = path.read_bytes()
+              assert member.read_bytes() == installed, f"official host asset mismatch: {name}"
+              sha = hashlib.sha256(installed).hexdigest()
+              assert sha == identity["assets"][name], f"host asset digest mismatch: {name}"
+              (standalone / name).write_bytes(installed)
+              checks[name] = {"sha256": sha, "bytes": len(installed)}
+          core = Path(env["DOCWEN_TEST_BINARY"])
+          settings = json.loads((plugin / "data.json").read_text())
+          assert settings["docwenCliPath"] == str(core)
+          assert env["DOCWEN_ARCHIVE_ACTUAL_SHA256"] == env["CORE_ARCHIVE_SHA256"]
+          assert stat.S_ISREG(core.lstat().st_mode)
+          with core.open("rb") as stream:
+              core_sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
+          assert builds["core"] == env["CORE_VERSION"]
+          assert builds["coreArchiveSha256"] == env["DOCWEN_ARCHIVE_ACTUAL_SHA256"]
+          assert identity["installation"] == "official Candidate Bundle runtime members"
+          binding = {
+              "runnerSha": env["GITHUB_SHA"], "obsidian": env["OBSIDIAN_TEST_VERSION"],
+              "assistant": {"commit": identity["commit"], "tree": identity["tree"], "version": identity["version"],
+                            "artifactId": int(env["ASSISTANT_ARTIFACT_ID"]), "artifactDigest": env["ASSISTANT_ARTIFACT_DIGEST"],
+                            "bundleSha256": bundle_sha256, "verifyRunId": int(env["ASSISTANT_VERIFY_RUN_ID"]),
+                            "installation": identity["installation"], "installed": checks},
+              "core": {"assetId": int(env["CORE_ASSET_ID"]), "commit": env["CORE_SOURCE_COMMIT"], "version": env["CORE_VERSION"],
+                       "archiveSha256": env["DOCWEN_ARCHIVE_ACTUAL_SHA256"], "archiveBytes": int(env["CORE_ARCHIVE_BYTES"]),
+                       "cliSha256": core_sha256, "cliBytes": core.stat().st_size,
+                       "cliVersion": (temp / "core-cli-version.txt").read_text().strip()},
+              "scope": "Official frozen Assistant runtime, Linux x64 desktop, normal grouped output and controlled filesystem conflicts. No Windows desktop qualifier."
+          }
+          (evidence / "exact-pair-binding.json").write_text(json.dumps(binding, indent=2) + "\n")
+          (evidence / "assistant-official-verify-run.json").write_bytes((temp / "assistant-official-verify-run.json").read_bytes())
+          (evidence / "assistant-official-artifact.json").write_bytes((temp / "assistant-artifact.json").read_bytes())
+          (evidence / "assistant-official-bundle-manifest.json").write_bytes((bundle / "candidate-bundle.json").read_bytes())
+          print(json.dumps(binding), flush=True)
+          PYTHON
+      - name: Start the real desktop host with the separate temporary conflict instrumentation
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$ASSISTANT_SOURCE_COMMIT"
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          xvfb-run -a --server-args="-screen 0 1440x1000x24" node "$RUNNER_TEMP/assistant-host-harness/host.mjs"
+      - name: Assert the real health and proofreading producer version
+        shell: bash
+        run: |
+          set -euo pipefail
+          evidence="$RUNNER_TEMP/obsidian-desktop-check/evidence"
+          jq -ec --arg core "$CORE_VERSION" '
+            select(.failures == [])
+            | .peerResults["assistant-context"].observations.firstSettingsDiscovery
+            | select(.producerVersion == $core and .afterHealth.productVersion == $core
+                     and .validateCalls == 1 and .reportPreserved == true and .sourcePreserved == true)
+          ' "$evidence/host-results.json" | tee "$evidence/exact-pair-first-discovery.json"
+          cat "$evidence/artifact-inspection.json"
+          jq -ec '
+            select(.error == null)
+            | .cases | select(map(.name) == ["grouped-control", "grouped-extra", "grouped-edited", "grouped-occupied"])
+            | select(.[0].injected == false and (.[1:] | all(.injected == true)))
+          ' "$evidence/assistant-output-conflicts.json"
       - name: Retain candidate identities and rendered host evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: seven-plugin-host-${{ matrix.host.version }}-${{ github.sha }}
+          name: assistant-official-core-0242-host-${{ matrix.host.version }}-${{ github.sha }}
           path: ${{ runner.temp }}/obsidian-desktop-check/evidence
           if-no-files-found: warn
           retention-days: 7
