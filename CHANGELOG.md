@@ -4,8 +4,12 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+## [3.7.1] - 2026-12-11
+
 - Reload the available formats and options when checking the DocWen connection or refreshing the sidebar. Operations already in progress can finish.
 - Check file formats using temporary copies so DocWen receives no original Vault path during format discovery.
+- Export the latest text of the same note after choosing a template and destination. Restart the export if the note is renamed, deleted, or replaced while choosing.
+- Preserve existing files during destination conflicts and surface failures to clean up temporary files or stop DocWen when Obsidian closes.
 
 ## [3.7.0] - 2026-12-02
 
