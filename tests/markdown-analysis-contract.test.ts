@@ -78,3 +78,32 @@ it.each(["valid", "reference", "definition", "missing", "label"])(
     }
   },
 );
+
+it.each(["\u2028", "\u2029"])("resolves an escaped Unicode separator in a single-line reference label", async separator => {
+  const token = "![x][a\\ b]";
+  const definition = "[a\\" + separator + "b]: img.png";
+  const text = token + "\n\n" + definition;
+  const test = await host([text]);
+  const source = test.parts[0];
+  const segments = sourceSegments(source);
+  const start = text.indexOf(definition);
+  const bytes = Buffer.from(JSON.stringify({
+    ...sample, source: { ...sample.source, input_id: source.input_id, sha256: source.sha256 },
+    source_segments: segments, requests: [{
+      ...sample.requests[0], target: "img.png", token_sha256: digest(Buffer.from(token)),
+      range: { start: 0, end: token.length }, definition_range: { start, end: text.length },
+      target_range: { start: text.indexOf("img.png"), end: text.length },
+    }],
+  }));
+  const analysis = await parseMarkdownAnalysis(bytes, source, {
+    source_segments: segments, template_name: sample.consumption.template_id, markdown_extensions: sample.markdown_extensions,
+  }, { sha256: digest, artifact: { size_bytes: bytes.length, sha256: digest(bytes) } });
+  test.caches.get(test.files[0])!.referenceLinks = [{
+    id: "a\\ b", link: "img.png",
+    position: { start: { offset: start, line: 2, col: 0 }, end: { offset: text.length, line: 2, col: definition.length } },
+  }];
+  const image = await test.add("note0/img.png");
+  const result = await bindMarkdownResources(test.app, test.files, test.parts, analysis, test.root, test.controller.signal);
+  expect(result.inputs[0].logicalPath).toBe(image.path);
+  expect(test.readBinary).toHaveBeenCalledExactlyOnceWith(image);
+});

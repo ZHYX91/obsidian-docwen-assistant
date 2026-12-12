@@ -2,12 +2,12 @@
 
 The Assistant 4.0.0 review build uses the MIT-licensed development archive
 `zhyx91-docwen-machine-client-0.1.0.tgz` from DocWen commit
-`6fb352833a7db4d01572d4ca9cf296efc7921f61`.
-Its SHA-256 is `aada6953adf4dbba4a632f86f6b70ff19d0163456d9faa8a5f097323ee008a37`.
+`ef5f9f9fb7b163ba001d3e2758144ef02a781cbb`.
+Its SHA-256 is `a648db769d33e02c8f666cb07efe63d157e2cd6a5d2ce4d38dd3078e86d8e0a5`.
 The lockfile pins the archive by relative path and SHA-512. A standalone checkout
 can bundle the client without fetching a sibling repository. The desktop source
-lane and ARM64 diagnostic use Core `694475193b1cb49163ddbff97ffcc30c87529b1d`
-as their reference. Both revisions contain identical client and contract trees.
+lane and ARM64 diagnostic use Core `7082f0f49b0d555b9ab55e3f5df15abbd62569e6`
+as their reference. The contract snapshot comes from this integration revision, which shares the archived TypeScript client tree.
 
 Before release, replace this development archive with the verified release candidate.
 Update the package path, integrity, recorded digest and contract snapshot together.

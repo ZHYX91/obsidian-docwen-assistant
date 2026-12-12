@@ -1,7 +1,7 @@
 {
   "schema": "docwen.consumer_contract_snapshot.v1",
   "source_repository": "https://github.com/ZHYX91/DocWen",
-  "source_commit": "6fb352833a7db4d01572d4ca9cf296efc7921f61",
+  "source_commit": "7082f0f49b0d555b9ab55e3f5df15abbd62569e6",
   "normalization": "Markdown resource request and binding fixtures and non-JSON files: original Git blob bytes. Other JSON: UTF-8, two-space indentation, one LF, data unchanged.",
   "license": "AGPL-3.0-or-later (vendored test data only; see LICENSE)",
   "files": [
@@ -15,9 +15,9 @@
     {
       "path": "conformance-manifest.json",
       "source_path": "contracts/conformance-manifest.json",
-      "source_sha256": "3723e16168f454228cc2802e13440dc1c7e3c40162f2ec8f701a73560a029d08",
-      "sha256": "3723e16168f454228cc2802e13440dc1c7e3c40162f2ec8f701a73560a029d08",
-      "size_bytes": 25754
+      "source_sha256": "e1bf4f5680c2e714557376318d8ba5eb7625765c992be32a81847088cbe93a64",
+      "sha256": "e1bf4f5680c2e714557376318d8ba5eb7625765c992be32a81847088cbe93a64",
+      "size_bytes": 26629
     },
     {
       "path": "fixtures/invalid/artifact-bundle.dangling-entry.json",
@@ -251,6 +251,13 @@
       "size_bytes": 2252
     },
     {
+      "path": "fixtures/invalid/machine.duplicate-plan-id.trace.json",
+      "source_path": "contracts/fixtures/invalid/machine.duplicate-plan-id.trace.json",
+      "source_sha256": "ed5ecc5329dae1f1f557ad549f3edccca58c2db5d8f0e4aa1cf1c6dc7b286bab",
+      "sha256": "ed5ecc5329dae1f1f557ad549f3edccca58c2db5d8f0e4aa1cf1c6dc7b286bab",
+      "size_bytes": 5109
+    },
+    {
       "path": "fixtures/invalid/machine.duplicate-request-id.trace.json",
       "source_path": "contracts/fixtures/invalid/machine.duplicate-request-id.trace.json",
       "source_sha256": "47656e0f9d9372956b745082e396c38d87811e4ce8ae4de25509736cf9157687",
@@ -391,6 +398,13 @@
       "size_bytes": 560
     },
     {
+      "path": "fixtures/invalid/machine.plan-capability-mismatch.trace.json",
+      "source_path": "contracts/fixtures/invalid/machine.plan-capability-mismatch.trace.json",
+      "source_sha256": "3ccbc8c528342e9d7f37e46b0cd7383e59b872b3202a34ff123173a74da50567",
+      "sha256": "3ccbc8c528342e9d7f37e46b0cd7383e59b872b3202a34ff123173a74da50567",
+      "size_bytes": 3370
+    },
+    {
       "path": "fixtures/invalid/machine.templates.invalid-id.json",
       "source_path": "contracts/fixtures/invalid/machine.templates.invalid-id.json",
       "source_sha256": "cbaba90fd2aa6807aa0eb94a1401797f3ac8ff47dcddf21dbe8f12bb28b205b9",
@@ -452,6 +466,13 @@
       "source_sha256": "bf1954cbececfeb2853b9b517d43810b058577ae7aad47185452982bd3926f23",
       "sha256": "bf1954cbececfeb2853b9b517d43810b058577ae7aad47185452982bd3926f23",
       "size_bytes": 283
+    },
+    {
+      "path": "fixtures/invalid/machine.unknown-execute-plan.trace.json",
+      "source_path": "contracts/fixtures/invalid/machine.unknown-execute-plan.trace.json",
+      "source_sha256": "b9059512a61f32f53a208e3ac987e2cdc4ebdc508b7f2e4f2501615e875c293f",
+      "sha256": "b9059512a61f32f53a208e3ac987e2cdc4ebdc508b7f2e4f2501615e875c293f",
+      "size_bytes": 3621
     },
     {
       "path": "fixtures/invalid/machine.unknown-method.json",
@@ -655,6 +676,13 @@
       "source_sha256": "0f9384608e14a55aa51a0b24e968d3dc78e8bdff26e12ee031a537e741ec5791",
       "sha256": "0f9384608e14a55aa51a0b24e968d3dc78e8bdff26e12ee031a537e741ec5791",
       "size_bytes": 337
+    },
+    {
+      "path": "fixtures/valid/machine.markdown-analysis.trace.json",
+      "source_path": "contracts/fixtures/valid/machine.markdown-analysis.trace.json",
+      "source_sha256": "296ef7520253412e8e4721a01e3f494093680f0148e5140c237dea07a06d5974",
+      "sha256": "296ef7520253412e8e4721a01e3f494093680f0148e5140c237dea07a06d5974",
+      "size_bytes": 4726
     },
     {
       "path": "fixtures/valid/machine.markdown-bound.response.json",

@@ -74,7 +74,7 @@ jobs:
     uses: ./.github/workflows/arm64-core-source-diagnostic.yml
     with:
       consumer_commit: ${{ github.sha }}
-      core_source_commit: 694475193b1cb49163ddbff97ffcc30c87529b1d
+      core_source_commit: 7082f0f49b0d555b9ab55e3f5df15abbd62569e6
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
