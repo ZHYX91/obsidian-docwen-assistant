@@ -1,0 +1,25 @@
+name: Source Core desktop integration
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_core_sha:
+        description: Exact ZHYX91/docwen commit (empty uses the reviewed audit candidate)
+        type: string
+        required: false
+        default: ""
+  pull_request:
+    paths:
+      - .github/workflows/desktop-source-core.yml
+      - .github/workflows/desktop-host-acceptance.yml
+      - acceptance/desktop/**
+
+permissions:
+  contents: read
+
+jobs:
+  source-core:
+    uses: ./.github/workflows/desktop-host-acceptance.yml
+    with:
+      source_core_sha: ${{ inputs.source_core_sha || 'ae4c79f705cf3525566dccda33145015496afcaf' }}
+      settings_screenshots: representative

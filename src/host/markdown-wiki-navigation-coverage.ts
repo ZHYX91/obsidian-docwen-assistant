@@ -19,7 +19,9 @@ export function findUncoveredWikiNavigations(
 
 export function scanAuthoredWikiNavigations({ source, navigationSource }: AuthoredMarkdown): readonly ScannedWikiNavigation[] {
   const output: ScannedWikiNavigation[] = [];
-  for (const match of navigationSource.matchAll(/(?<!!)\[\[([^\]\r\n]+)\]\]/gu)) {
+  // The syntax-owned navigation source already masks real embeds. A preceding
+  // escaped exclamation mark is literal text, followed by an ordinary WikiLink.
+  for (const match of navigationSource.matchAll(/\[\[([^\]\r\n]+)\]\]/gu)) {
     if (isEscaped(source, match.index)) continue;
     const token = source.slice(match.index, match.index + match[0].length);
     const body = source.slice(match.index + 2, match.index + match[0].length - 2);

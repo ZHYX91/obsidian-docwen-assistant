@@ -4,6 +4,10 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Check Folder Nodes Contents insertions in the real Obsidian host when another editor extension rejects or rewrites a transaction, including retained selections, recovery notices, exact retries and undo.
+- Check Structural Tables cell drafts in the real host when editor filters refuse or rewrite a commit, including retry, undo and reopening recovered drafts.
+- Require current WikiLink metadata for links after an escaped exclamation mark before Word export, so an incomplete cache cannot silently omit their navigation bindings.
+
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.

@@ -89,10 +89,23 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
     assistant = pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2])
     builds = [*pool.map(build_peer, projects.items()), assistant.result()]
 ids = [build["id"] for build in builds]
+core_identity = {
+    "core": "0.24.2", "coreKind": "published-release",
+    "coreArchiveSha256": "a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211",
+    "coreExecutableSha256": hashlib.sha256(Path(os.environ["DOCWEN_TEST_BINARY"]).read_bytes()).hexdigest(),
+}
+if os.environ.get("DOCWEN_SOURCE_CORE_SHA"):
+    source = json.loads(Path(os.environ["DOCWEN_SOURCE_CORE_IDENTITY"]).read_text())
+    if (source["kind"] != "source-checkout-not-release-bundle" or source["repository"] != "ZHYX91/docwen"
+            or source["commit"] != os.environ["DOCWEN_SOURCE_CORE_SHA"]
+            or source["launcherSha256"] != core_identity["coreExecutableSha256"]):
+        raise ValueError("Source Core identity does not match the executable being installed")
+    core_identity = {"core": source["version"], "coreKind": source["kind"],
+                     "coreExecutableSha256": source["launcherSha256"], "coreSource": source}
+    (evidence / "SOURCE_CORE.json").write_text(json.dumps(source, indent=2) + "\n")
 (evidence / "builds.json").write_text(json.dumps({
     "host": os.environ.get("OBSIDIAN_TEST_VERSION"),
-    "core": "0.24.1",
-    "coreArchiveSha256": "473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e",
+    **core_identity,
     "builds": builds,
 }, indent=2) + "\n")
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
@@ -106,6 +119,11 @@ ids = [build["id"] for build in builds]
     "SUMMARY:Chrono Host ICS 317592\nEND:VEVENT\nEND:VCALENDAR\n"
 )
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
+    "schemaVersion": 22,
+    # Start the selection workflow empty; an unversioned partial settings file
+    # otherwise exercises legacy CN/SG migration instead of choosing a region.
+    "calendarExtensions": [],
+    "holidayRegions": [],
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
 
@@ -126,8 +144,10 @@ assets.mkdir()
     "| Table witness | Value |\n| --- | --- |\n| Ordered row | first |\n\n"
     "Before image witness.\n\n"
     "![[assets/witness.png]]\n\n"
-    "After image witness.\n"
+    "After image witness.\n\n"
+    "\\![[Wiki navigation target]]\n"
 )
+(vault / "Wiki navigation target.md").write_text("# Wiki navigation target\n\nNavigation-only fixture.\n")
 (vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")
 (profile / "obsidian.json").write_text(json.dumps({
     "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},
