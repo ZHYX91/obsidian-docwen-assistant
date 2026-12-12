@@ -40,3 +40,26 @@ it.each(["Progress 100%", "翻译稿 60%", "100%25", "Section%2Fpart", "Topic%23
     expect(test.readBinary).not.toHaveBeenCalled();
   },
 );
+
+it.each(["missing", "metadata"])("reports Wiki navigation %s without blaming an image", async issue => {
+  const test = await host(["[[Note]]"]);
+  test.request(0, "[[Note]]", "Note", "wiki_navigation", "wiki", issue === "missing");
+  await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { linkIssue: issue } });
+  expect(test.readBinary).not.toHaveBeenCalled();
+});
+
+it.each(["wiki_navigation", "image"])("rejects a changed %s resolution even when both files stay registered", async kind => {
+  const navigation = kind === "wiki_navigation";
+  const token = navigation ? "[[Note]]" : "![[a.png]]";
+  const name = navigation ? "Note.md" : "a.png";
+  const test = await host([token]);
+  const first = await test.add("first/" + name);
+  const second = await test.add("second/" + name);
+  test.request(0, token, navigation ? "Note" : name, kind);
+  test.resolve.mockReturnValue(first);
+  const snapshot = await test.run();
+  test.resolve.mockReturnValue(second);
+  const details = navigation ? { linkIssue: "metadata" } : { imageIssue: "metadata" };
+  await expect(snapshot.check(test.controller.signal)).rejects.toMatchObject({ code: "vault_input_invalid", details });
+  expect(() => snapshot.assertCurrent()).toThrow();
+});

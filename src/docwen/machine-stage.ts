@@ -6,6 +6,7 @@ import { Transform } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import { TextDecoder } from "node:util";
 
+import type { FileUsers } from "./machine-recovery";
 import { LocalCliError } from "./errors";
 import type { ValidatedArtifactBundle } from "./machine-client";
 import { fileIdentity, isSafePortableFilenameSegment, regularFileIdentity, sameFileIdentity, samePath, sha256File } from "./output-integrity";
@@ -27,24 +28,21 @@ export class MachineStage implements Stage {
   private copyId?: string;
   private rootId?: string;
 
-  constructor(readonly root: string) {}
+  constructor(readonly root: string, private readonly files: FileUsers) {}
 
-  async checkEmpty(signal: AbortSignal): Promise<void> {
+  checkEmpty(signal: AbortSignal): Promise<void> {
+    return this.files.track(this.verifyEmpty(signal));
+  }
+
+  private async verifyEmpty(signal: AbortSignal): Promise<void> {
     signal.throwIfAborted();
     this.rootId ??= await directory(this.root);
     if (this.rootId !== await directory(this.root) || (await readdir(this.root)).length) throw invalid();
     signal.throwIfAborted();
   }
 
-  private pending?: Promise<Capture>;
-
-  async drain(): Promise<void> {
-    await this.pending?.catch(() => undefined);
-  }
-
   capture(locator: string, bytes: number, signal: AbortSignal): Promise<Capture> {
-    this.pending = this.copy(locator, bytes, signal);
-    return this.pending;
+    return this.files.track(this.copy(locator, bytes, signal));
   }
 
   private async copy(locator: string, bytes: number, signal: AbortSignal): Promise<Capture> {

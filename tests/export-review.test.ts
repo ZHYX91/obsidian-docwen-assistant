@@ -139,6 +139,17 @@ describe("export summary", () => {
 });
 
 describe("export review ownership", () => {
+  it("uses only a matching in-session scheme label without making another query", () => {
+    const input = request({ supportedOptions: ["add_numbering", "numbering_scheme"], addNumbering: "scheme.academic" });
+    const effective = { add_numbering: true, numbering_scheme: "scheme.academic" };
+    for (const id of ["scheme.academic", "scheme.other"]) {
+      const rows = buildExportSummary(input, "text/markdown", { scheme: { id, name: "学术编号" } }, effective);
+      const scheme = rows.find(row => row.label === t("settingsAddNumbering"));
+      expect(scheme?.value).toBe(id === effective.numbering_scheme ? "学术编号" : "scheme.academic");
+      expect(scheme?.resolveValue).toBeUndefined();
+    }
+  });
+
   it("shows the current scheme name as text while preserving the submitted ID", async () => {
     const { confirmExport } = await import("../src/host/export-review");
     const input = request({ supportedOptions: ["add_numbering", "numbering_scheme"], addNumbering: "scheme.academic" });

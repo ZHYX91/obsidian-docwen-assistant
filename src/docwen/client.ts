@@ -27,6 +27,8 @@ import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
 
 import { LocalCliError } from "./errors";
+import { afterRelease, retained } from "./machine-recovery";
+import { guardWorkspace } from "./retained-workspace";
 import {
   admittedSourceFormat, CONVERSION_MEDIA_TYPES, mediaTypeForPath, sourceFormatForExtension, UNKNOWN_SOURCE_FORMAT,
   type ConvertTarget, type FileInspection, type SourceFormat,
@@ -222,6 +224,7 @@ export type InspectionShutdownStatus = "settled" | "cleanup_failed" | "deadline_
 type InspectionDirectory = {
   readonly directory: string;
   readonly snapshot: string;
+  retained?: boolean;
   identity: BigIntStats | null;
   snapshotIdentity: BigIntStats | null;
 };
@@ -258,7 +261,7 @@ export class DocWenClient {
 
   private async retryInspectionCleanup(): Promise<"settled" | "cleanup_failed"> {
     await Promise.allSettled(this.pendingInspections);
-    await Promise.allSettled([...this.inspectionDirectories].map(owner => this.removeInspectionDirectory(owner)));
+    await Promise.allSettled([...this.inspectionDirectories].filter(owner => !owner.retained).map(owner => this.removeInspectionDirectory(owner)));
     return this.inspectionDirectories.size === 0 ? "settled" : "cleanup_failed";
   }
 
@@ -316,6 +319,16 @@ export class DocWenClient {
       }
       result = await this.inspectSnapshot(snapshot, signal, captured);
     } catch (error) {
+      if (retained(error)) {
+        owner.retained = true;
+        afterRelease(error, () => {
+          void this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
+            owner.retained = false;
+            recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+          });
+        });
+        throw error;
+      }
       await this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
         recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
       });
@@ -549,18 +562,20 @@ export class DocWenClient {
   private async withTaskStaging<T extends { warnings: OperationWarning[] }>(
     body: (stagingRoot: string) => Promise<T>,
   ): Promise<T> {
-    const stagingRoot = await mkdtemp(path.join(tmpdir(), "docwen-assistant-machine-"));
+    const stagingRoot = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-machine-"));
+    const { retain, remove } = guardWorkspace(stagingRoot, "task_cleanup_failed");
     let result: T;
     try {
       result = await body(await realpath(await mkdtemp(path.join(stagingRoot, "service-"))));
     } catch (error) {
-      await rm(stagingRoot, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+      if (retain(error)) throw error;
+      await remove().catch((cleanupError: unknown) => {
         recordFailureWarning(error, operationWarning("task_cleanup_failed", cleanupError));
       });
       throw error;
     }
     try {
-      await rm(stagingRoot, { recursive: true, force: true });
+      await remove();
     } catch (error) {
       result.warnings.push(operationWarning("task_cleanup_failed", error));
     }

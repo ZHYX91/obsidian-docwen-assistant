@@ -161,7 +161,7 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
       sha256: bytes => sha256(Buffer.from(bytes)),
     });
     const review = vi.fn(async () => true);
-    const resolve = vi.fn(async () => ({ items: [], inputs: [], hashes: [], check: async () => {} }));
+    const resolve = vi.fn(async () => ({ items: [], inputs: [], hashes: [], check: async () => {}, assertCurrent: () => {} }));
     const conversion = client.convert({
       sourceInput,
       inputs: [sourceInput],

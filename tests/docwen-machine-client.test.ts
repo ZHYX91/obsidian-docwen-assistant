@@ -1231,6 +1231,35 @@ describe("DocWenMachineClient", () => {
     }
   });
 
+  it.each(["cancel", "timeout"])("reports %s while host work is stuck and releases only after the callback stops", async reason => {
+    serverState.protocolMinor = 1;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    let done!: () => void;
+    const held = new Promise<void>(resolve => { done = resolve; });
+    const controller = new AbortController();
+    const operation = client.runMarkdownExport(async () => {
+      if (reason === "cancel") controller.abort();
+      await held;
+    }, controller.signal);
+    try {
+      const failed = expect(operation).rejects.toMatchObject({
+        code: "cli_cleanup_failed", details: { primaryCode: reason === "cancel" ? "cli_cancelled" : "cli_timeout", callbacksPending: true },
+      });
+      await vi.advanceTimersByTimeAsync(reason === "cancel" ? 500 : 601_000);
+      await failed;
+      await expect(client.query("health/check", {})).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+      expect(spawnMock).toHaveBeenCalledOnce();
+    } finally {
+      done();
+      vi.useRealTimers();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    serverState.protocolMinor = 0;
+    await expect(client.query("health/check", {})).resolves.toMatchObject({ all_ok: true });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
   it("reports native cleanup failure after the bounded owner-close wait", async () => {
     serverState.holdCatalog = true;
     const child = new FakeChild();
@@ -1249,6 +1278,8 @@ describe("DocWenMachineClient", () => {
     }));
     await expect(client.shutdownSessions()).resolves.toBe("cleanup_failed");
     child.emit("close", 0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.shutdownSessions()).toBeNull();
     client.dispose();
   });
 

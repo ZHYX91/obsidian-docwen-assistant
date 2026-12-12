@@ -27,6 +27,7 @@ import { t } from "../i18n";
 import type { PluginSettings } from "../settings-model";
 import { pickItem, type PickerItem } from "../utils/suggest-modal";
 import { ActionRunner } from "./action-runner";
+import { buildConversionMachineOptions } from "../docwen/task-options";
 import { buildExportSummary, type ExportResourceLabels } from "./export-summary";
 import {
   buildHeadingMergeOptions,
@@ -241,11 +242,10 @@ export class ExportActions {
       };
       if (markdownToWord) {
         if (settings.proofreadOnConvert) request.checks = buildProofreadChecks(settings);
-        const initial = buildExportSummary(request, mediaType, { template: labels.template });
+        const initial = buildConversionMachineOptions(request, mediaType);
         prepared = await prepareMarkdown(this.app, files, group, sourceInput, signal, assertSelection,
-          async (plan, images, warnings, active) => {
-            const rows = plan.effective_options
-              ? buildExportSummary(request, mediaType, { template: labels.template }, plan.effective_options) : initial;
+          async (plan, images, warnings, active, scheme) => {
+            const rows = buildExportSummary(request, mediaType, { template: labels.template, scheme }, plan.effective_options ?? initial);
             assertSelection();
             // Do not queue a new process while the pending plan owns the Windows queue.
             if (files.length > 1) {

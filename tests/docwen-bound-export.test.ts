@@ -28,7 +28,8 @@ async function scenario(mode = "ok", note?: string) {
     const navigation = note && index === 0;
     const kind = navigation ? "wiki_navigation" : "image";
     const file = await fixture.add("note" + index + "/" + target + (navigation ? ".md" : ""));
-    if (navigation) fixture.resolve.mockReturnValueOnce(file);
+    if (navigation) fixture.resolve.mockImplementation((name, from) =>
+      name === target ? file : fixture.registry.get(path.posix.join(path.posix.dirname(from), name)));
     fixture.request(index, token, target, kind);
     const end = start + [...token].length;
     requests.push({
@@ -55,6 +56,10 @@ async function scenario(mode = "ok", note?: string) {
       server: { name: "DocWen", version: "1.0.0" }, artifact_bundle_schema: "docwen.artifact_bundle.v3",
       methods, features: { progress: true, cancellation: true }, max_concurrent_tasks: 1,
     });
+    if (method === "resource/list") {
+      expect(params).toEqual({ kind: "numbering-schemes", locale: "en_US" });
+      return reply({ kind: "numbering-schemes", resources: [{ id: "gongwen_standard", name: "Official headings", description: "" }] });
+    }
     if (method === "capability/list") {
       const result = structuredClone(catalog.result);
       if (mode === "missing") result.capabilities.pop();
@@ -110,7 +115,7 @@ async function scenario(mode = "ok", note?: string) {
   const create = vi.spyOn(MachineOwner, "create").mockReturnValue({
     stdout, stderr, exit, write, ready: Promise.resolve(), endInput: stop, terminate: stop, confirmStopped: async () => true,
   } as unknown as MachineOwner);
-  const client = new DocWenClient(new DocWenMachineClient(() => "fixture", () => "en"));
+  const client = new DocWenClient(new DocWenMachineClient(() => "fixture", () => "en_US"));
   const file = path.join(fixture.root, "combined.md");
   writeFileSync(file, tokens.join("\n\n"));
   const review = vi.fn(async () => {
@@ -119,6 +124,7 @@ async function scenario(mode = "ok", note?: string) {
   });
   const run = () => client.convert({
     target: "docx", template: sample.consumption.template_id, outputDirectory: fixture.root,
+    ...(mode === "scheme" ? { addNumbering: "gongwen_standard" } : {}),
     inputs: [{ role: "source", logicalPath: "combined.md", path: file, kind: "document", mediaType: "text/markdown" }],
     markdown: {
       parts: fixture.parts, review,
@@ -199,3 +205,11 @@ it.each(["Progress 100%", "翻译稿 60%", "No%2Ffolder"])(
     });
   },
 );
+
+it("gets the explicit numbering scheme name inside the existing 2.1 session", async () => {
+  const test = await scenario("scheme");
+  await test.run();
+  expect(test.review).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(),
+    expect.objectContaining({ id: "gongwen_standard", name: "Official headings" }));
+  expect(test.create).toHaveBeenCalledOnce();
+});

@@ -72,6 +72,7 @@ export function diagnosticDetails(value: unknown, errorCode?: string): Record<st
   if (systemCode) details.systemCode = systemCode;
   const primarySystemCode = diagnosticCode(read("primarySystemCode"));
   if (primarySystemCode) details.primarySystemCode = primarySystemCode;
+  if (read("callbacksPending") === true) details.callbacksPending = true;
   const cleanupState = read("cleanupState");
   if (cleanupState === "unconfirmed" || cleanupState === "confirmed") details.cleanupState = cleanupState;
   const unconfirmedEvidenceCount = read("unconfirmedEvidenceCount");

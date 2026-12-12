@@ -22,6 +22,20 @@ describe("resource authorization follows analysis", () => {
     expect(test.resolve).not.toHaveBeenCalled();
   });
 
+  it.each([[1, 10], [0, 8], [0, 11], [2, 6]])("rejects an exact match accompanied by an overlapping [%i,%i) record", async (start, end) => {
+    const test = await host(["![a][ref]\n\n[ref]: assets/a.png"]);
+    await test.add("note0/assets/a.png");
+    const record = test.request(0, "![a][ref]", "assets/a.png", "image", "full");
+    const stale = structuredClone(record);
+    stale.position.start.offset = start;
+    stale.position.end.offset = end;
+    stale.link = "old.png";
+    test.caches.get(test.files[0])!.embeds.push(stale);
+    await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid" });
+    expect(test.resolve).not.toHaveBeenCalled();
+    expect(test.readBinary).not.toHaveBeenCalled();
+  });
+
   it.each(["changed", "displaced", "conflict"])("rejects %s definition metadata", async mode => {
     const test = await host(["![a][ref]\n\n[ref]: assets/a.png"]);
     await test.add("note0/assets/a.png");

@@ -11,6 +11,7 @@ export interface ExportSummaryRow {
 export interface ExportResourceLabels {
   readonly template?: Pick<TemplateItem, "id" | "name" | "origin">;
   readonly optimization?: { id: string; name: string };
+  readonly scheme?: { id: string; name: string };
   readonly numberingSchemeName?: (id: string, signal: AbortSignal) => Promise<string | undefined>;
 }
 
@@ -18,7 +19,7 @@ export interface ExportResourceLabels {
 export function buildExportSummary(
   request: ConvertRequest,
   mediaType: string,
-  { template, optimization, numberingSchemeName }: ExportResourceLabels = {},
+  { template, optimization, scheme: selected, numberingSchemeName }: ExportResourceLabels = {},
   effectiveOptions?: Record<string, unknown>,
 ): ExportSummaryRow[] {
   // Resource bindings are validated by the client, not displayed as settings.
@@ -42,9 +43,10 @@ export function buildExportSummary(
   add("remove_numbering", "settingsCleanNumbering", t(options.remove_numbering ? "settingsNumberingRemove" : "settingsNumberingKeep"));
   if (options.add_numbering !== undefined) {
     const scheme = typeof options.numbering_scheme === "string" ? options.numbering_scheme : undefined;
+    const display = selected && selected.id === scheme ? selected.name : undefined;
     rows.push({
       label: t("settingsAddNumbering"),
-      value: options.add_numbering ? scheme ?? t("settingsNumberingDefault") : t("settingsNumberingNone"),
+      value: options.add_numbering ? display ?? scheme ?? t("settingsNumberingDefault") : t("settingsNumberingNone"),
       ...(options.add_numbering && scheme && numberingSchemeName
         ? { resolveValue: (signal: AbortSignal) => numberingSchemeName(scheme, signal) } : {}),
     });

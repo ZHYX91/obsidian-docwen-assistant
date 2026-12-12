@@ -25,7 +25,8 @@ import { MAX_MESSAGE_BYTES, MachineError, supportsCapability, withMachine, type 
   type JsonObject as WireObject, type Params, type ReadMethod, type Session } from "@zhyx91/docwen-machine-client";
 import { clearTimeout as cancelTimeout, setTimeout as scheduleTimeout } from "node:timers";
 import packageJson from "../../package.json";
-import { isUnconfirmedCleanupFailure, LocalCliError, RemoteMachineError } from "./errors";
+import { FileUsers, MachineReservations, retainOwner } from "./machine-recovery";
+import { LocalCliError, RemoteMachineError } from "./errors";
 import type { DocWenProcessCoordinator } from "./process-coordinator";
 import type { DocWenLaunchTarget } from "./process-launch";
 import { MachineOwner } from "./machine-owner";
@@ -155,7 +156,7 @@ async function readSession(session: Session, method: ReadMethod, params: JsonObj
 export class DocWenMachineClient {
   private readonly pendingRequests = new Set<Promise<void>>();
   private disposed = false;
-  private blockedCleanupError: LocalCliError | null = null;
+  private readonly reservations = new MachineReservations();
   private readonly shutdown = new AbortController();
 
   constructor(
@@ -190,8 +191,7 @@ export class DocWenMachineClient {
     signal?: AbortSignal,
     timeoutMs = 10 * 60_000,
   ): Promise<MachineTaskCompleted> {
-    let stage: MachineStage | undefined;
-    return this.withSession(signal, timeoutMs, async (session, active, lengths) => {
+    return this.withSession(signal, timeoutMs, async (session, active, lengths, files) => {
       let catalog: readonly Capability[] | undefined;
       const query: MachineQuery = async (method, params) => {
         if (method === "capability/list") {
@@ -210,7 +210,7 @@ export class DocWenMachineClient {
       for (const input of request.inputs) {
         if (input.media_type === "text/markdown") lengths.set(input.input_id, await verifyInput(input, active));
       }
-      stage = new MachineStage(request.output.staging_root.path);
+      const stage = new MachineStage(request.output.staging_root.path, files);
       const plan = await session.plan({ capability, inputs: request.inputs, options: request.options as WireObject }, stage);
       // A host command authorizes this operation only. Never auto-confirm a new service requirement.
       if (plan.requires_confirmation) throw new LocalCliError("cli_input_invalid", "The DocWen plan requires confirmation.");
@@ -219,7 +219,7 @@ export class DocWenMachineClient {
         taskId: result.bundle.task_id, plan, metrics: result.metrics,
         bundle: stage.result(result), diagnostics: [...result.diagnostics],
       };
-    }).finally(() => stage?.drain());
+    });
   }
 
   runMarkdownExport<T>(work: Work<T>, signal?: AbortSignal): Promise<T> {
@@ -235,14 +235,14 @@ export class DocWenMachineClient {
   shutdownSessions(timeoutMs = 10_000): Promise<MachineShutdownStatus> | null {
     this.stopSessions();
     if (this.pendingRequests.size === 0) {
-      return this.blockedCleanupError ? Promise.resolve("cleanup_failed") : null;
+      return this.reservations.held ? Promise.resolve("cleanup_failed") : null;
     }
     let timer: ReturnType<typeof scheduleTimeout> | undefined;
     const deadline = new Promise<"deadline_exceeded">((resolve) => {
       timer = scheduleTimeout(() => resolve("deadline_exceeded"), timeoutMs);
     });
     const settled = Promise.all(this.pendingRequests).then((): MachineShutdownStatus =>
-      this.blockedCleanupError ? "cleanup_failed" : "settled");
+      this.reservations.held ? "cleanup_failed" : "settled");
     return Promise.race([settled, deadline]).finally(() => cancelTimeout(timer));
   }
 
@@ -269,7 +269,7 @@ export class DocWenMachineClient {
     try {
       return await (this.processCoordinator ? this.processCoordinator.run(run, [signal, this.shutdown.signal], timeoutMs) : run());
     } catch (error) {
-      if (isUnconfirmedCleanupFailure(error)) this.blockedCleanupError ??= error;
+      this.reservations.hold(error);
       throw error;
     } finally {
       this.pendingRequests.delete(settled);
@@ -280,7 +280,7 @@ export class DocWenMachineClient {
   private async withUncoordinatedSession<T>(
     signal: AbortSignal | undefined, timeoutMs: number, deadline: number, body: Work<T>, view: "2.0" | "2.1",
   ): Promise<T> {
-    if (this.blockedCleanupError) throw this.blockedCleanupError;
+    this.reservations.assertAvailable();
     const active = signal ? AbortSignal.any([signal, this.shutdown.signal]) : this.shutdown.signal;
     const client = { name: CLIENT_NAME, version: CLIENT_VERSION };
     const minimumProductVersion = process.platform === "win32" ? WINDOWS_MINIMUM_DOCWEN_VERSION : MINIMUM_DOCWEN_VERSION;
@@ -289,7 +289,7 @@ export class DocWenMachineClient {
     let owner: MachineOwner | undefined;
     let hostFailure: unknown;
     let lifetime!: AbortSignal;
-    let hostWork: Promise<T> | undefined;
+    const files = new FileUsers();
     const lengths = new Map<string, number>();
     try {
       return await withMachine({
@@ -318,7 +318,7 @@ export class DocWenMachineClient {
         sourceLength: (input) => lengths.get(input.input_id) ?? NaN,
         recheck: async ({ inputs }, check) => {
           try {
-            for (const input of inputs) await verifyInput(input, check);
+            for (const input of inputs) await files.track(verifyInput(input, check));
           } catch {
             hostFailure = new LocalCliError("cli_input_invalid", "Unable to revalidate DocWen inputs.");
             throw hostFailure;
@@ -326,8 +326,7 @@ export class DocWenMachineClient {
         },
       }, async (session) => {
         try {
-          hostWork = body(session, lifetime, lengths);
-          return await hostWork;
+          return await files.track(body(session, lifetime, lengths, files));
         }
         catch (error) {
           if (!(error instanceof MachineError)) hostFailure = error;
@@ -335,20 +334,27 @@ export class DocWenMachineClient {
         }
       });
     } catch (error) {
-      if (view === "2.1") await hostWork?.catch(() => undefined);
       if (!(error instanceof MachineError)) throw error;
       const primary = (["cancelled", "timeout"].includes(error.category) ? undefined : owner?.failure) ?? (hostFailure instanceof Error && ["startup", "host"].includes(error.category)
         ? hostFailure : translate(error, timeoutMs, { client, sentProtocol: { ...MACHINE_PROTOCOL, minor: view === "2.1" ? 1 : 0 }, minimumProductVersion, expectedProductVersion, actualProductVersion }));
       // A host stream can fail while the client installs observers, before a close report exists.
-      if (owner && !error.close && !await owner.releaseBeforeHandoff(FORCE_KILL_WAIT_MS)) throw owner.cleanupFailure(primary);
-      if (owner && error.close && !error.close.stopped) throw owner.cleanupFailure(primary);
+      if (owner) {
+        const stopped = error.close?.stopped ?? await owner.releaseBeforeHandoff(FORCE_KILL_WAIT_MS);
+        if (stopped) await files.settleBriefly();
+        if (!stopped || files.busy) {
+          const failure = owner.cleanupFailure(primary);
+          if (files.busy) failure.details.callbacksPending = true;
+          const proof = stopped ? Promise.resolve(true) : owner.confirmStopped(new AbortController().signal);
+          throw retainOwner(failure, proof, files);
+        }
+      }
       if (error.code === "abnormal_exit" && primary instanceof LocalCliError) primary.details.exitCode = owner?.status?.code;
       throw primary;
     }
   }
 }
 
-type Work<T> = (session: Session, active: AbortSignal, lengths: Map<string, number>) => Promise<T>;
+type Work<T> = (session: Session, active: AbortSignal, lengths: Map<string, number>, files: FileUsers) => Promise<T>;
 
 function translate(error: MachineError, timeoutMs: number, identity: JsonObject): Error {
   const { code, category, phase, negotiation } = error;

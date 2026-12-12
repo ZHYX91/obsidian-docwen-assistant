@@ -20,6 +20,7 @@ import type {
   MachineTaskRequest,
   ValidatedArtifactBundle,
 } from "../src/docwen";
+import { FileUsers, retainOwner } from "../src/docwen/machine-recovery";
 import { getFailureWarnings } from "../src/docwen/operation-outcome";
 
 const roots: string[] = [];
@@ -666,18 +667,73 @@ describe("DocWenClient Machine semantics", () => {
     client.dispose();
   });
 
-  it("preserves a native inspection failure while removing its temporary copy", async () => {
+  it.each(["unchanged", "replaced"])("retains a task tree and rechecks its identity before late cleanup (%s)", async mode => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    await writeFile(input, "# title\n", "utf8");
+    let release!: (confirmed: boolean) => void;
+    const stopped = new Promise<boolean>(resolve => { release = resolve; });
+    const failure = retainOwner(new LocalCliError("cli_cleanup_failed", "Unconfirmed."), stopped, new FileUsers());
+    let directory = "";
+    const client = new DocWenClient(machine(vi.fn(), vi.fn(async (request: MachineTaskRequest) => {
+      directory = path.dirname(request.output.staging_root.path);
+      roots.push(directory);
+      await writeFile(path.join(request.output.staging_root.path, "partial"), "owned");
+      throw failure;
+    })));
+    await expect(client.numberMarkdown(input, path.join(root, "result.md"), "add", "gongwen_standard")).rejects.toBe(failure);
+    expect(await readdir(directory)).toHaveLength(1);
+    if (mode === "replaced") {
+      const moved = directory + "-moved";
+      await rename(directory, moved);
+      roots.push(moved);
+      await mkdir(directory);
+      await writeFile(path.join(directory, "foreign"), "keep");
+    }
+    release(true);
+    if (mode === "replaced") {
+      await vi.waitFor(() => expect(getFailureWarnings(failure)).toContainEqual(expect.objectContaining({ code: "task_cleanup_failed" })));
+      expect(await readFile(path.join(directory, "foreign"), "utf8")).toBe("keep");
+    } else {
+      await vi.waitFor(async () => { await expect(lstat(directory)).rejects.toMatchObject({ code: "ENOENT" }); });
+    }
+  });
+
+  it("never treats lost ownership as a late exit on retry or shutdown", async () => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "note.md");
+    await writeFile(input, "# retained\n");
+    const failure = retainOwner(new LocalCliError("cli_cleanup_failed", "Lost."), Promise.resolve(false), new FileUsers());
+    let snapshot = "";
+    const client = new DocWenClient(machine(vi.fn(async (_method, params: { input: { locator: { path: string } } }) => {
+      snapshot = params.input.locator.path;
+      roots.push(path.dirname(snapshot));
+      throw failure;
+    })));
+    await expect(client.inspect(input)).rejects.toBe(failure);
+    await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
+    await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
+    expect(await readFile(snapshot, "utf8")).toBe("# retained\n");
+  });
+
+  it("keeps inspection bytes through shutdown until the original owner confirms late exit", async () => {
     const root = await temporaryRoot();
     const input = path.join(root, "note.md");
     await writeFile(input, "# note\n", "utf8");
-    const failure = new LocalCliError("cli_cleanup_failed", "Synthetic unconfirmed process cleanup.");
+    let release!: (confirmed: boolean) => void;
+    const stopped = new Promise<boolean>(resolve => { release = resolve; });
+    const failure = retainOwner(new LocalCliError("cli_cleanup_failed", "Synthetic unconfirmed process cleanup."), stopped, new FileUsers());
     let snapshot = "";
     const client = new DocWenClient(machine(vi.fn(async (_method, params: { input: { locator: { path: string } } }) => {
       snapshot = params.input.locator.path;
       throw failure;
     })));
     await expect(client.inspect(input)).rejects.toBe(failure);
-    await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" });
+    roots.push(path.dirname(snapshot));
+    await expect(client.shutdownInspections()).resolves.toBe("cleanup_failed");
+    expect(await readFile(snapshot, "utf8")).toBe("# note\n");
+    release(true);
+    await vi.waitFor(async () => { await expect(lstat(path.dirname(snapshot))).rejects.toMatchObject({ code: "ENOENT" }); });
     expect(client.shutdownInspections()).toBeNull();
   });
 

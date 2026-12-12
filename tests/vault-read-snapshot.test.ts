@@ -1,11 +1,41 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { FileUsers, retainOwner } from "../src/docwen/machine-recovery";
+import { LocalCliError } from "../src/docwen/errors";
 
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class TFile {} }));
 
 describe("VaultReadSnapshot", () => {
+  it.each(["snapshot", "numbering"])("retains the %s workspace while either the process or callback is unfinished", async kind => {
+    const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
+    const { VaultWriteTransaction } = await import("../src/host/vault-write-transaction");
+    const file = { path: "Note.md", extension: "md" };
+    const app = { workspace: { getLeavesOfType: () => [] }, vault: {
+      getFileByPath: () => file, readBinary: async () => new TextEncoder().encode("# note").buffer,
+    } };
+    const files = new FileUsers();
+    let release!: () => void;
+    files.track(new Promise<void>(resolve => { release = resolve; }));
+    let stopped!: (confirmed: boolean) => void;
+    const failure = retainOwner(new LocalCliError("cli_cleanup_failed", "Waiting."), new Promise(resolve => { stopped = resolve; }), files);
+    let input = "";
+    const work = async (path: string) => { input = path; throw failure; };
+    const signal = new AbortController().signal;
+    const operation = kind === "numbering"
+      ? new VaultWriteTransaction(app as never).run(file as never, work, signal)
+      : new VaultReadSnapshot(app as never).run(file as never, signal, snapshot => work(snapshot.inputPath));
+    await expect(operation).rejects.toBe(failure);
+    expect(await readFile(input, "utf8")).toBe("# note");
+    stopped(true);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(await readFile(input, "utf8")).toBe("# note");
+    release();
+    await vi.waitFor(async () => { await expect(lstat(dirname(input))).rejects.toMatchObject({ code: "ENOENT" }); });
+  });
+
   it.each(["unchanged", "text", "mode"])("publishes the displayed Reading view only while its %s state is current", async (change) => {
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
     const file = { path: "Reading.md", extension: "md" };

@@ -45,25 +45,65 @@ function parseTarget(raw: string, wiki: boolean) {
   return { pathname, decoded: decoded.join("/"), ambiguous: decoded.some(part => /[/?#%]/u.test(part)) };
 }
 
+function referenceIndex(records: readonly ReferenceCache[] = []) {
+  const originals = new Set<string>();
+  const groups = new Map<string, ReferenceCache>();
+  const starts: number[] = [];
+  const ends: number[] = [];
+  const conflicts = new Set<string>();
+  for (const item of records) {
+    const start = item.position.start.offset;
+    const end = item.position.end.offset;
+    if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end) invalid();
+    originals.add(item.original);
+    const key = String(start) + ":" + end;
+    const previous = groups.get(key);
+    if (previous) {
+      if (previous.original !== item.original || previous.link !== item.link) conflicts.add(key);
+      continue;
+    }
+    groups.set(key, item);
+    starts.push(start);
+    ends.push(end);
+  }
+  starts.sort((a, b) => a - b);
+  ends.sort((a, b) => a - b);
+  function before(values: number[], limit: number): number {
+    let low = 0, high = values.length;
+    while (low < high) {
+      const middle = Math.floor((low + high) / 2);
+      if (values[middle] < limit) low = middle + 1;
+      else high = middle;
+    }
+    return low;
+  }
+  return (start: number, end: number, mark: string) => {
+    const key = String(start) + ":" + end;
+    const exact = groups.get(key);
+    // Count distinct intervals intersecting [start,end), including enclosing spans.
+    const overlaps = before(starts, end) - before(ends, start + 1);
+    if (conflicts.has(key) || overlaps !== (exact ? 1 : 0)
+      || (exact ? exact.original !== mark : originals.has(mark))) invalid();
+    return exact;
+  };
+}
+
 function targetFile(
   app: App, source: TFile, request: MarkdownResourceRequest, mark: string,
-  start: number, end: number, records: readonly ReferenceCache[],
+  start: number, end: number, lookup: ReturnType<typeof referenceIndex>,
 ): TFile {
-  const exact = records.filter(item => item.position.start.offset === start && item.position.end.offset === end);
+  const record = lookup(start, end, mark);
   const wiki = request.syntax === "wiki";
   const { decoded, ambiguous, pathname } = parseTarget(request.target, wiki);
   const relative = path.posix.join(path.posix.dirname(source.path), decoded);
   if (relative === ".." || relative.startsWith("../") || relative.startsWith("/")) invalid();
-  if (!exact.length) {
+  if (!record) {
     // A missing host record can only be replaced by an exact, explicit, source-relative file.
-    if (request.syntax === "wiki" || ambiguous || !pathname.includes("/") || pathname !== request.target
-      || records.some(item => item.original === mark || (item.position.end.offset > start && item.position.start.offset < end))) invalid();
+    if (request.syntax === "wiki" || ambiguous || !pathname.includes("/") || pathname !== request.target) invalid();
     const file = app.vault.getFileByPath(relative);
     if (!(file instanceof TFile) || file.path !== relative) invalid("missing");
     return file;
   }
-  const record = exact[0];
-  if (exact.some(item => item.original !== mark || item.link !== record.link)) invalid();
   const cachePath = wiki ? pathname : record.link.split(/[?#]/u, 1)[0];
   if (wiki) {
     if (record.link !== request.target) invalid();
@@ -137,6 +177,7 @@ export async function bindMarkdownResources(
   const resources = new Map<TFile, Resource>();
   const bindings: MarkdownBinding[] = [];
   const targets = new Map<TFile, string>();
+  const recheck: Array<() => void> = [];
   const vault = app.vault.getName();
   const bySegment = new Map<string, MarkdownResourceRequest[]>();
   for (const item of analysis.requests) {
@@ -152,12 +193,39 @@ export async function bindMarkdownResources(
     const spans = toUtf16Ranges(part, requests.map(({ range }) => ({
       start: range.start - segment.range.start, end: range.end - segment.range.start,
     })));
-    const cache = app.metadataCache.getFileCache(source);
+    const resolve = () => {
+      const cache = app.metadataCache.getFileCache(source);
+      let links: ReturnType<typeof referenceIndex> | undefined;
+      let embeds: ReturnType<typeof referenceIndex> | undefined;
+      return requests.map((request, n) => {
+        const { start, end } = spans[n];
+        const navigation = request.kind === "wiki_navigation";
+        try {
+          const records = navigation
+            ? links ??= referenceIndex(cache?.links)
+            : embeds ??= referenceIndex(cache?.embeds);
+          return targetFile(app, source, request, part.text.slice(start, end), start, end, records);
+        } catch (error) {
+          if (navigation && error instanceof VaultWriteError && error.code === "vault_input_invalid") {
+            throw new VaultWriteError("vault_input_invalid", "Wiki navigation cannot be resolved.", {
+              linkIssue: error.details.imageIssue === "missing" ? "missing" : "metadata",
+            });
+          }
+          throw error;
+        }
+      });
+    };
+    const resolved = resolve();
+    recheck.push(() => {
+      const changed = resolve().findIndex((file, n) => file !== resolved[n]);
+      if (changed >= 0) {
+        throw new VaultWriteError("vault_input_invalid", "Markdown target resolution changed.",
+          requests[changed].kind === "wiki_navigation" ? { linkIssue: "metadata" } : { imageIssue: "metadata" });
+      }
+    });
     for (const [n, request] of requests.entries()) {
       const { id, kind, target } = request;
-      const { start, end } = spans[n];
-      const records = kind === "wiki_navigation" ? cache?.links : cache?.embeds;
-      const file = targetFile(app, source, request, part.text.slice(start, end), start, end, records ?? []);
+      const file = resolved[n];
       const registered = logicalPathFor(file.path);
       assertRegistered(app, file, registered);
       targets.set(file, registered);
@@ -189,7 +257,7 @@ export async function bindMarkdownResources(
     }
   }
   if (bindings.length !== analysis.requests.length) invalid();
-  const assertCurrent = () => {
+  const assertFiles = () => {
     if (vault !== app.vault.getName()) invalid();
     for (const [file, registered] of targets) assertRegistered(app, file, registered);
     for (const { file, revision } of resources.values()) {
@@ -198,12 +266,17 @@ export async function bindMarkdownResources(
       }
     }
   };
+  const assertCurrent = () => {
+    assertFiles();
+    for (const verify of recheck) verify();
+  };
   const check = async (active: AbortSignal) => {
+    active.throwIfAborted();
     assertCurrent();
     let remaining = MAX_EMBEDDED_RESOURCE_BYTES;
     const inspected: Awaited<ReturnType<typeof inspectImage>>[] = [];
     for (const resource of resources.values()) inspected.push(await inspectImage(app, resource, remaining, active));
-    assertCurrent();
+    assertFiles();
     for (const item of inspected) {
       const { resource } = item;
       const bytes = await readImage(app, item, remaining, active);

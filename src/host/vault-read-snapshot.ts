@@ -4,7 +4,8 @@ import { digest } from "../docwen/bound-export";
 import { logicalPathFor } from "./declared-markdown-snapshot";
 import { operationWarning, recordFailureWarning, type Completed, type OperationWarning } from "../docwen/operation-outcome";
 import { createHash } from "node:crypto";
-import { rm, writeFile } from "node:fs/promises";
+import { writeFile } from "node:fs/promises";
+import { guardWorkspace } from "../docwen/retained-workspace";
 import { createVaultWorkspace } from "./vault-workspace";
 import * as path from "node:path";
 
@@ -138,6 +139,7 @@ export class VaultReadSnapshot {
       return committed;
     };
     const workspace = await createVaultWorkspace("snapshot");
+    const { retain, remove } = guardWorkspace(workspace, "input_cleanup_failed");
     const extension = path.extname(originalPath) || ".bin";
     let result: T;
     try {
@@ -181,14 +183,15 @@ export class VaultReadSnapshot {
       // conflict after an output was already committed successfully.
       if (!published) await assertCurrent();
     } catch (primaryError) {
-      await rm(workspace, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+      if (retain(primaryError)) throw primaryError;
+      await remove().catch((cleanupError: unknown) => {
         recordFailureWarning(primaryError, operationWarning("input_cleanup_failed", cleanupError));
       });
       throw primaryError;
     }
     const warnings: OperationWarning[] = [];
     try {
-      await rm(workspace, { recursive: true, force: true });
+      await remove();
     } catch (cleanupError) {
       warnings.push(operationWarning("input_cleanup_failed", cleanupError));
     }
