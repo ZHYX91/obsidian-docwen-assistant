@@ -29,6 +29,8 @@ Windows can detect the Store installation through the `docwen.exe` alias. For a 
 
 When updating manually, replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` to preserve your settings; delete it only if you want to reset them. Keep the folder name `docwen-assistant`.
 
+Startup leaves settings untouched. Before saving changes to older settings, Assistant verifies a recovery copy on this device for this vault. If saving is blocked, keep the current file and follow the [recovery steps](https://github.com/ZHYX91/obsidian-docwen-assistant/blob/main/docs/architecture.md#settings-upgrades-and-recovery).
+
 ## Features
 
 - Open the active Obsidian file in DocWen or activate the DocWen window.

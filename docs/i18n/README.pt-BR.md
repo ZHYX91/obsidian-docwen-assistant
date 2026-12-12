@@ -29,6 +29,8 @@ No Windows, a instalação da Store é detectada pelo alias `docwen.exe`. Para a
 
 Na atualização manual, substitua apenas `main.js`, `manifest.json` e `styles.css`. Mantenha `data.json` para preservar suas configurações; apague-o somente para redefini-las. Mantenha o nome de pasta `docwen-assistant`.
 
+A inicialização mantém as configurações intactas. Antes de salvar alterações nas configurações antigas pela primeira vez, o Assistant verifica uma cópia de recuperação deste cofre no dispositivo. Se não conseguir salvar, mantenha o arquivo atual e siga as [instruções de recuperação](../architecture.md#settings-upgrades-and-recovery).
+
 ## Recursos
 
 O plugin abre arquivos no DocWen, exporta Word/Excel/Markdown para um destino escolhido, gerencia numeração de títulos Markdown, revisa Markdown e oferece **Verificar conexão com o DocWen**.

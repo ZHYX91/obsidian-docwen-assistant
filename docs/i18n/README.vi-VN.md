@@ -29,6 +29,8 @@ Trên Windows, bản Store được nhận diện qua bí danh `docwen.exe`. Khi
 
 Khi cập nhật thủ công, chỉ thay `main.js`, `manifest.json` và `styles.css`. Giữ `data.json` để giữ thiết lập; chỉ xóa khi muốn đặt lại. Giữ tên thư mục là `docwen-assistant`.
 
+Khi khởi động, Assistant giữ nguyên cài đặt. Trước khi lưu thay đổi đối với cài đặt cũ lần đầu, Assistant kiểm tra bản sao khôi phục cho kho hiện tại trên thiết bị này. Nếu không lưu được, hãy giữ nguyên tệp hiện tại và làm theo [hướng dẫn khôi phục](../architecture.md#settings-upgrades-and-recovery).
+
 ## Tính năng
 
 Plugin mở tệp trong DocWen, xuất Word/Excel/Markdown vào thư mục đích đã chọn, thêm hoặc xóa số thứ tự tiêu đề Markdown, soát lỗi Markdown và chạy lệnh **Kiểm tra kết nối DocWen**.

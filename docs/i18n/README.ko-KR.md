@@ -29,6 +29,8 @@ Windows Store 버전은 `docwen.exe` 별칭으로 자동 감지합니다. 수동
 
 수동 업데이트에서는 `main.js`, `manifest.json`, `styles.css`만 교체하세요. 설정을 유지하려면 `data.json`을 보관하고, 초기화할 때만 삭제합니다. 폴더 이름은 `docwen-assistant`로 유지하세요.
 
+시작할 때 설정을 변경하지 않습니다. 이전 설정의 변경 사항을 처음 저장하기 전에 현재 보관함의 복구용 사본을 이 기기에 저장하고 확인합니다. 저장할 수 없으면 기존 파일을 유지하고 [복구 절차](../architecture.md#settings-upgrades-and-recovery)를 따르세요.
+
 ## 기능
 
 DocWen에서 파일 열기, 출력 폴더를 선택하는 Word/Excel/Markdown 변환, Markdown 제목 번호 추가·제거, 교정 및 **DocWen 연결 확인** 명령을 제공합니다.

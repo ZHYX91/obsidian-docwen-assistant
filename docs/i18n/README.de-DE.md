@@ -29,6 +29,8 @@ Unter Windows erkennt das Plugin die Store-Installation über den Alias `docwen.
 
 Ersetzen Sie bei manuellen Updates nur `main.js`, `manifest.json` und `styles.css`. Behalten Sie `data.json`, damit Ihre Einstellungen erhalten bleiben; löschen Sie die Datei nur zum Zurücksetzen. Der Ordnername bleibt `docwen-assistant`.
 
+Beim Start bleiben Ihre Einstellungen unverändert. Vor dem ersten Speichern geänderter älterer Einstellungen prüft Assistant eine lokale Sicherung für diesen Vault. Falls das Speichern blockiert ist, behalten Sie die vorhandene Datei und folgen Sie der [Anleitung zur Wiederherstellung](../architecture.md#settings-upgrades-and-recovery).
+
 ## Funktionen
 
 Die Erweiterung öffnet Dateien in DocWen, exportiert Word/Excel/Markdown mit einem ausdrücklich gewählten Ziel, verwaltet Markdown-Überschriftennummern, prüft Markdown und bietet die Funktion **DocWen-Verbindung prüfen** an.

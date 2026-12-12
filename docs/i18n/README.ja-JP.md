@@ -29,6 +29,8 @@ Windows の Store 版は `docwen.exe` エイリアスを使って自動検出さ
 
 手動更新では `main.js`、`manifest.json`、`styles.css` のみ置き換えます。設定を残すには `data.json` を保持し、リセットしたい場合だけ削除してください。フォルダー名は `docwen-assistant` のままにします。
 
+起動時に設定は書き換わりません。旧版の設定への変更を初めて保存する前に、現在の保管庫の復元用コピーをこの端末に保存し、検証します。保存できない場合は元のファイルを残し、[復元手順](../architecture.md#settings-upgrades-and-recovery)を確認してください。
+
 ## 機能
 
 DocWen でのファイル表示、出力先を明示した Word／Excel／Markdown 変換、Markdown 見出し番号の追加・削除、校正、**DocWen 接続を確認**コマンドを利用できます。
