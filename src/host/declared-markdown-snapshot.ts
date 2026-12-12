@@ -124,13 +124,60 @@ function navigationIndex(cache: CachedMetadata | null, text: string, first: bool
   };
 }
 
+function referenceId(value: string): string {
+  return value.trim().replace(/\s+/gu, " ").toLowerCase().toUpperCase();
+}
+
+function definitionIndex(cache: CachedMetadata | null) {
+  const ids = new Set<string>();
+  const repeated = new Set<string>();
+  const lookup = referenceIndex((cache?.referenceLinks ?? []).map(({ id, link, position }) => {
+    const original = referenceId(id);
+    if (ids.has(original)) repeated.add(original);
+    ids.add(original);
+    return { original, link, position };
+  }));
+  return ({ start, end, id }: { start: number; end: number; id: string }) => {
+    if (repeated.has(id)) invalid();
+    return lookup(start, end, id);
+  };
+}
+
+// Core and the client have already verified the definition and its destination.
+// Compare only the label inside that slice. Never discover a definition by name.
+function requestPositions(part: VerifiedText, requests: MarkdownResourceRequest[], base: number) {
+  const ranges = requests.map(item => item.range);
+  const definitions = new Map<number, number>();
+  for (const { definition_range: range, target_range: target } of requests) {
+    if (!range || definitions.has(range.start)) continue;
+    definitions.set(range.start, ranges.length);
+    ranges.push(range, target);
+  }
+  const spans = toUtf16Ranges(part, ranges.map(({ start, end }) => ({ start: start - base, end: end - base })));
+  const labels = new Map<number, { start: number; end: number; id: string }>();
+  for (const [offset, n] of definitions) {
+    const { start, end } = spans[n];
+    const prefix = part.text.slice(start, spans[n + 1].start);
+    const open = prefix.indexOf("[");
+    const close = prefix.lastIndexOf("]:");
+    if (open < 0 || close <= open + 1) invalid();
+    const id = referenceId(prefix.slice(open + 1, close));
+    if (!id) invalid();
+    labels.set(offset, { start, end, id });
+  }
+  return requests.map(({ definition_range: range }, n) => ({
+    ...spans[n], definition: range && labels.get(range.start),
+  }));
+}
+
 function targetFile(
-  app: App, source: TFile, request: MarkdownResourceRequest, record: Reference | undefined,
+  app: App, source: TFile, request: MarkdownResourceRequest, occurrence?: Reference, definition?: Reference,
 ): TFile {
   const wiki = request.syntax === "wiki";
   const { decoded, ambiguous, pathname } = parseTarget(request.target, wiki);
   const relative = path.posix.join(path.posix.dirname(source.path), decoded);
   if (relative === ".." || relative.startsWith("../") || relative.startsWith("/")) invalid();
+  const record = occurrence ?? definition;
   if (!record) {
     // A missing host record can only be replaced by an exact, explicit, source-relative file.
     if (request.syntax === "wiki" || ambiguous || !pathname.includes("/") || pathname !== request.target) invalid();
@@ -143,8 +190,10 @@ function targetFile(
     if (record.link !== request.target) invalid();
   } else {
     const canonical = (value: string) => value.replace(/%[a-f\d]{2}/giu, triplet => triplet.toUpperCase());
-    if (canonical(record.link) !== canonical(request.target)
-      && (ambiguous || record.link !== decoded || request.target !== pathname)) invalid();
+    for (const cached of [occurrence, definition]) {
+      if (cached && canonical(cached.link) !== canonical(request.target)
+        && (ambiguous || cached.link !== decoded || request.target !== pathname)) invalid();
+    }
   }
   const linkpath = wiki || ambiguous ? cachePath : decoded;
   const file = app.metadataCache.getFirstLinkpathDest(linkpath, source.path);
@@ -224,23 +273,23 @@ export async function bindMarkdownResources(
     if (!requests?.length) continue;
     const source = files[index];
     const part = parts[index];
-    const spans = toUtf16Ranges(part, requests.map(({ range }) => ({
-      start: range.start - segment.range.start, end: range.end - segment.range.start,
-    })));
+    const spans = requestPositions(part, requests, segment.range.start);
     const resolve = () => {
       const cache = app.metadataCache.getFileCache(source);
       let links: ReturnType<typeof navigationIndex> | undefined;
       let embeds: ReturnType<typeof referenceIndex> | undefined;
+      let definitions: ReturnType<typeof definitionIndex> | undefined;
       return requests.map((request, n) => {
-        const { start, end } = spans[n];
+        const { start, end, definition } = spans[n];
         const navigation = request.kind === "wiki_navigation";
         try {
           const records = navigation
             ? links ??= navigationIndex(cache, part.text, index === 0)
             : embeds ??= referenceIndex(cache?.embeds);
           const record = records(start, end, part.text.slice(start, end));
-          const file = targetFile(app, source, request, record);
-          return { file, property: record && "key" in record ? record.key : undefined };
+          const declared = definition && (definitions ??= definitionIndex(cache))(definition);
+          const file = targetFile(app, source, request, record, declared);
+          return { file, property: record && "key" in record ? record.key : undefined, definition: declared?.link };
         } catch (error) {
           if (navigation && error instanceof VaultWriteError && error.code === "vault_input_invalid") {
             throw new VaultWriteError("vault_input_invalid", "Wiki navigation cannot be resolved.", {
@@ -253,8 +302,8 @@ export async function bindMarkdownResources(
     };
     const resolved = resolve();
     recheck.push(() => {
-      const changed = resolve().findIndex(({ file, property }, n) =>
-        file !== resolved[n].file || property !== resolved[n].property);
+      const changed = resolve().findIndex(({ file, property, definition }, n) =>
+        file !== resolved[n].file || property !== resolved[n].property || definition !== resolved[n].definition);
       if (changed >= 0) {
         throw new VaultWriteError("vault_input_invalid", "Markdown target resolution changed.",
           requests[changed].kind === "wiki_navigation" ? { linkIssue: "metadata" } : { imageIssue: "metadata" });
@@ -313,7 +362,7 @@ export async function bindMarkdownResources(
     let remaining = MAX_EMBEDDED_RESOURCE_BYTES;
     const inspected: Awaited<ReturnType<typeof inspectImage>>[] = [];
     for (const resource of resources.values()) inspected.push(await inspectImage(app, resource, remaining, active));
-    assertFiles();
+    if (inspected.length) assertCurrent();
     for (const item of inspected) {
       const { resource } = item;
       const bytes = await readImage(app, item, remaining, active);

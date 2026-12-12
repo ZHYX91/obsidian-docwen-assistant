@@ -22,7 +22,7 @@ export async function host(texts: string[]) {
   const workspace = await mkdtemp(path.join(root, "input-"));
   const controller = new AbortController();
   const registry = new Map<string, TFile>();
-  const caches = new Map<TFile, Pick<CachedMetadata, "frontmatterLinks" | "frontmatterPosition"> & { links: ReferenceCache[]; embeds: ReferenceCache[] }>();
+  const caches = new Map<TFile, Pick<CachedMetadata, "frontmatterLinks" | "frontmatterPosition" | "referenceLinks"> & { links: ReferenceCache[]; embeds: ReferenceCache[] }>();
   const add = async (name: string, bytes: Buffer = png) => {
     const file = Object.assign(new TFile(), {
       path: name, extension: name.split(".").at(-1)!, stat: { ctime: 1, mtime: 1, size: bytes.length },
@@ -56,7 +56,16 @@ export async function host(texts: string[]) {
   const request = (index: number, token: string, target: string, kind = "image", syntax = "wiki", cached = true, offset = texts[index].indexOf(token)) => {
     if (offset < 0) throw new Error("Test source lacks the intended token");
     const start = [...texts[index].slice(0, offset)].length + segments[index].range.start;
+    const reference = ["full", "collapsed", "shortcut"].includes(syntax);
+    const definition = reference ? texts[index].lastIndexOf("[ref]: ") : -1;
+    if (reference && definition < 0) throw new Error("Test source lacks the intended definition");
+    const definitionStart = reference ? [...texts[index].slice(0, definition)].length + segments[index].range.start : 0;
+    const destination = definitionStart + "[ref]: ".length;
     requests.push({
+      ...(reference ? {
+        definition_range: { start: definitionStart, end: destination + [...target].length },
+        target_range: { start: destination, end: destination + [...target].length },
+      } : {}),
       kind, syntax, target, id: "r" + (requests.length + 1), segment_id: segments[index].id,
       range: { start, end: start + [...token].length },
     } as MarkdownResourceRequest);
