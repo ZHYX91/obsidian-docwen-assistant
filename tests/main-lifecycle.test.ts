@@ -282,8 +282,8 @@ describe("DocWenPlugin lifecycle", () => {
     const gui = new Promise<void>((resolve) => { closeGui = resolve; });
     const background = vi.fn(async () => ({ allOk: true, productVersion: "0.24.1", checks: [] }));
     const runtime = plugin as unknown as Record<string, unknown>;
-    runtime.guiConnectionMonitor = { getStatus: () => ({ state: "unchecked" }), check: () => gui, reset: () => undefined };
-    runtime.connectionMonitor = { getStatus: () => ({ state: "unchecked" }), check: background, reset: () => undefined };
+    runtime.guiConnectionMonitor = { shutdown: () => null, getStatus: () => ({ state: "unchecked" }), check: () => gui, reset: () => undefined };
+    runtime.connectionMonitor = { shutdown: () => null, getStatus: () => ({ state: "unchecked" }), check: background, reset: () => undefined };
     const checking = plugin.checkDocWenConnectionSilently();
     await Promise.resolve();
     expect(background).not.toHaveBeenCalled();
@@ -302,8 +302,8 @@ describe("DocWenPlugin lifecycle", () => {
       complete = () => resolve({ allOk: true, productVersion: "0.24.1", checks: [] });
     });
     const runtime = plugin as unknown as Record<string, unknown>;
-    runtime.guiConnectionMonitor = { getStatus: () => ({ state: "connected" }), reset: vi.fn() };
-    runtime.connectionMonitor = { getStatus: () => ({ state: "checking" }), check: () => pending, reset: vi.fn() };
+    runtime.guiConnectionMonitor = { shutdown: () => null, getStatus: () => ({ state: "connected" }), reset: vi.fn() };
+    runtime.connectionMonitor = { shutdown: () => null, getStatus: () => ({ state: "checking" }), check: () => pending, reset: vi.fn() };
     const refreshed = vi.fn();
     const checking = plugin.checkDocWenConnectionSilently().then(refreshed);
     await Promise.resolve();
@@ -322,8 +322,8 @@ describe("DocWenPlugin lifecycle", () => {
     const gui = new Promise<void>(resolve => { closeGui = resolve; });
     const machine = vi.fn(async () => undefined);
     const runtime = plugin as unknown as Record<string, unknown>;
-    runtime.guiConnectionMonitor = { getStatus: () => ({ state: "unchecked" }), check: () => gui, reset: vi.fn() };
-    runtime.connectionMonitor = { getStatus: () => ({ state: "unchecked" }), check: machine, reset: vi.fn() };
+    runtime.guiConnectionMonitor = { shutdown: () => null, getStatus: () => ({ state: "unchecked" }), check: () => gui, reset: vi.fn() };
+    runtime.connectionMonitor = { shutdown: () => null, getStatus: () => ({ state: "unchecked" }), check: machine, reset: vi.fn() };
     const checking = plugin.checkDocWenConnectionSilently();
     if (action === "reset") plugin.resetDocWenRuntime();
     else plugin.onunload();

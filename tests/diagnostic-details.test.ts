@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { diagnosticCode, diagnosticDetails } from "../src/actions/diagnostic-details";
 
 describe("shareable diagnostic facts", () => {
+  it.each(["confirmed", "unconfirmed"])("preserves %s Linux cleanup evidence without owner output", cleanupState => {
+    const facts = { cleanupState, ownershipState: "linux_supervisor", primaryCode: "cli_cancelled" };
+    expect(diagnosticDetails({ ...facts, ownerOutput: "/private/path" })).toEqual(facts);
+    expect(diagnosticDetails({ cleanupState: "other", ownershipState: "secret" })).toEqual({});
+  });
+
   it("rejects malformed or private strings even under allowed field names", () => {
     expect(diagnosticDetails({
       actualProductVersion: "0.12.0 secret", expectedProductVersion: "C:\\Users\\private",

@@ -30,7 +30,8 @@ export function diagnosticDetails(value: unknown, errorCode?: string): Record<st
       details[key] = phase;
     }
   }
-  if (read("ownershipState") === "windows_job") details.ownershipState = "windows_job";
+  const ownership = read("ownershipState");
+  if (ownership === "windows_job" || ownership === "linux_supervisor") details.ownershipState = ownership;
   if (read("ownerComponent") === "DocWenCLI") details.ownerComponent = "DocWenCLI";
   if (
     incompatibility === "machine_protocol"
@@ -68,7 +69,7 @@ export function diagnosticDetails(value: unknown, errorCode?: string): Record<st
   const primarySystemCode = diagnosticCode(read("primarySystemCode"));
   if (primarySystemCode) details.primarySystemCode = primarySystemCode;
   const cleanupState = read("cleanupState");
-  if (cleanupState === "unconfirmed") details.cleanupState = cleanupState;
+  if (cleanupState === "unconfirmed" || cleanupState === "confirmed") details.cleanupState = cleanupState;
   const unconfirmedEvidenceCount = read("unconfirmedEvidenceCount");
   if (typeof unconfirmedEvidenceCount === "number" && Number.isSafeInteger(unconfirmedEvidenceCount) && unconfirmedEvidenceCount >= 0) {
     details.unconfirmedEvidenceCount = unconfirmedEvidenceCount;

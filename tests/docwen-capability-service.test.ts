@@ -513,6 +513,59 @@ describe("DocWenCapabilityService", () => {
     expect(inspect).toHaveBeenCalledTimes(1);
   });
 
+  it("omits superseded queued navigation but keeps visible previews and explicit menu requests", async () => {
+    const first = deferred<ReturnType<typeof inspection>>();
+    const inspect = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(inspection());
+    const service = new DocWenCapabilityService({
+      inspect, runtimeCapabilities: vi.fn().mockResolvedValue(projection()),
+    } as unknown as DocWenClient);
+    const pending = ["A.md", "B.md", "C.md", "D.md", "E.md"].map(path => service.preload(path, "if-needed"));
+    const closed = new AbortController();
+    const obsolete = service.previewFile("B.md", closed.signal, false);
+    closed.abort();
+    await expect(obsolete).rejects.toMatchObject({ name: "AbortError" });
+    const popout = service.previewFile("C.md", new AbortController().signal, false);
+    expect(service.preload("D.md")).toBe(pending[3]);
+    first.resolve(inspection());
+    await Promise.all(pending);
+    expect(await popout).toBe(service.peek("C.md"));
+    expect(service.peek("B.md")).toBeNull();
+    expect(inspect.mock.calls.map(call => call[0])).toEqual(["A.md", "C.md", "D.md", "E.md"]);
+  });
+
+  it("discards an edited navigation without interrupting the running owner or caching stale data", async () => {
+    const first = deferred<ReturnType<typeof inspection>>();
+    const inspect = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(inspection({ contentSha256: "b".repeat(64) }));
+    const service = new DocWenCapabilityService({
+      inspect, runtimeCapabilities: vi.fn().mockResolvedValue(projection()),
+    } as unknown as DocWenClient);
+    const original = service.preload("A.md", "if-needed");
+    const stale = expect(service.previewFile("A.md", new AbortController().signal, true)).rejects.toMatchObject({ name: "AbortError" });
+    service.invalidate("A.md", "edit");
+    const replacement = service.preload("A.md", "if-needed");
+    expect(inspect.mock.calls[0][1].aborted).toBe(false);
+    expect(inspect).toHaveBeenCalledOnce();
+    first.resolve(inspection());
+    await Promise.all([original, stale, replacement]);
+    expect(service.peek("A.md")).toMatchObject({ inspection: { contentSha256: "b".repeat(64) } });
+  });
+
+  it.each(["dispose", "delete"])("still cancels an edited navigation on %s", async reason => {
+    const first = deferred<ReturnType<typeof inspection>>();
+    const inspect = vi.fn().mockReturnValueOnce(first.promise);
+    const service = new DocWenCapabilityService({
+      inspect, runtimeCapabilities: vi.fn().mockResolvedValue(projection()),
+    } as unknown as DocWenClient);
+    const navigation = service.preload("A.md", "if-needed");
+    service.invalidate("A.md", "edit");
+    if (reason === "dispose") service.dispose();
+    else service.invalidate("A.md");
+    expect(inspect.mock.calls[0][1].aborted).toBe(true);
+    first.resolve(inspection());
+    await navigation;
+    expect(service.peek("A.md")).toBeNull();
+  });
+
   it("de-duplicates a pending preload for the same path", async () => {
     const pendingInspection = deferred<ReturnType<typeof inspection>>();
     const client = {

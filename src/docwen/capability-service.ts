@@ -46,6 +46,9 @@ export function bindAcceptedDetectedSource(
 }
 
 type PreloadRequest = {
+  readonly filePath: string;
+  navigation: boolean;
+  waiters: number;
   readonly controller: AbortController;
   readonly generation: number;
   readonly promise: Promise<void>;
@@ -65,6 +68,8 @@ export class DocWenCapabilityService {
   private readonly inFlightProjections = new Set<ProjectionRequest>();
   private readonly fileCache = new Map<string, FileCapability | Error>();
   private readonly preloadRequests = new Map<string, PreloadRequest>();
+  private latestNavigation?: string;
+  private running?: PreloadRequest;
   private preloadTail: Promise<void> | null = null;
 
   constructor(private readonly client: DocWenClient) {}
@@ -240,7 +245,12 @@ export class DocWenCapabilityService {
     const pending = this.preloadRequests.get(filePath);
     if (pending) {
       // Closing a preview releases this caller. The preload still owns inspection and its cache entry.
-      await waitForDiscovery(pending.promise, signal);
+      pending.waiters++;
+      try {
+        await waitForDiscovery(pending.promise, signal);
+      } finally {
+        pending.waiters--;
+      }
       signal.throwIfAborted();
       pending.controller.signal.throwIfAborted();
     }
@@ -251,8 +261,13 @@ export class DocWenCapabilityService {
   }
 
   preload(filePath: string, mode: "refresh" | "if-needed" = "refresh"): Promise<void> {
+    const navigation = mode === "if-needed";
+    if (navigation) this.latestNavigation = filePath;
     const existing = this.preloadRequests.get(filePath);
-    if (existing && this.isCurrentPreload(filePath, existing)) return existing.promise;
+    if (existing && this.isCurrentPreload(filePath, existing)) {
+      if (!navigation) existing.navigation = false;
+      return existing.promise;
+    }
     if (mode === "if-needed") {
       const cached = this.peek(filePath);
       if (cached && !(cached instanceof Error)) return Promise.resolve();
@@ -260,12 +275,24 @@ export class DocWenCapabilityService {
 
     const controller = new AbortController();
     const generation = this.generation;
-    let request!: PreloadRequest;
+    const request: PreloadRequest = {
+      filePath, controller, generation, navigation, waiters: 0,
+      get promise() { return promise; },
+    };
     const inspect = async (): Promise<FileCapability> => {
+      // Skip obsolete navigation before opening a process. Visible previews and
+      // explicit menu requests still own their place in the serial queue.
+      if (request.navigation && !request.waiters && this.latestNavigation !== filePath) controller.abort();
       if (controller.signal.aborted || generation !== this.generation) {
         throw new LocalCliError("cli_cancelled", "Superseded background inspection.");
       }
-      return this.discoverFile(filePath, controller.signal, "watchers");
+      this.running = request;
+      try {
+        return await this.discoverFile(filePath, controller.signal, "watchers");
+      } finally {
+        this.running = undefined;
+        if (this.preloadRequests.get(filePath) !== request) controller.abort();
+      }
     };
     const promise = (this.preloadTail ? this.preloadTail.then(inspect) : inspect()).then(
       (capability) => {
@@ -280,23 +307,27 @@ export class DocWenCapabilityService {
       if (this.preloadRequests.get(filePath) === request) this.preloadRequests.delete(filePath);
       if (this.preloadTail === promise) this.preloadTail = null;
     });
-    request = { controller, generation, promise };
     this.preloadRequests.set(filePath, request);
     this.preloadTail = promise;
     return promise;
   }
 
-  invalidate(filePath?: string): void {
+  invalidate(filePath?: string, reason?: "edit"): void {
     if (filePath) {
       const request = this.preloadRequests.get(filePath);
       this.preloadRequests.delete(filePath);
       this.fileCache.delete(filePath);
-      request?.controller.abort();
+      // Edits invalidate the result immediately. Let a running read-only navigation
+      // finish normally instead of force-stopping the owner on every save.
+      if (reason !== "edit" || !request?.navigation || this.running !== request) request?.controller.abort();
+      if (reason !== "edit" && this.running?.filePath === filePath) this.running.controller.abort();
       return;
     }
+    this.latestNavigation = undefined;
     const requests = [...this.preloadRequests.values()];
     this.preloadRequests.clear();
     this.fileCache.clear();
+    this.running?.controller.abort();
     for (const request of requests) request.controller.abort();
   }
 

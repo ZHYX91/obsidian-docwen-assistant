@@ -110,6 +110,17 @@ export async function runAssistantOutputHostProbes(app, { outputDirectory, histo
       const fileRow = await until(() => explorer.view.containerEl.querySelector(
         '.nav-file-title[data-path="' + fixtureName + '"]') ?? explorer.view.containerEl.querySelector(
         '[data-path="' + fixtureName + '"] .nav-file-title'), "DOCX in real file explorer");
+      const discovery = () => {
+        const service = app.plugins.plugins["docwen-assistant"]?.capabilities;
+        // No paths, cached content, error text or operation arguments in the evidence.
+        return {
+          pending: service?.preloadRequests?.size,
+          running: Boolean(service?.running),
+          previewWaiters: service?.running?.waiters,
+          navigation: service?.running?.navigation,
+        };
+      };
+      const beforeMenu = discovery();
       await click(fileRow, "right");
       if (!menuItem([...convertLabels, ...moreLabels])) {
         await click(await until(() => menuItem(["DocWen"]), "DocWen submenu"), "hover");
@@ -120,7 +131,11 @@ export async function runAssistantOutputHostProbes(app, { outputDirectory, histo
       let choseExport = false;
       let choseOptimization = false;
       const summary = await until(() => {
-        if (win.desktopFolderError) throw new Error(win.desktopFolderError);
+        if (win.desktopFolderError) {
+          throw new Error(win.desktopFolderError + " " + JSON.stringify({
+            beforeMenu, atFailure: discovery(), choseExport, choseOptimization,
+          }));
+        }
         const options = [...doc.querySelectorAll(".suggestion-item")];
         const exportItem = options.find(item => convertLabels.some(label => item.textContent.includes(label)));
         if (exportItem && !choseExport) { choseExport = true; exportItem.click(); }

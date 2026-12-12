@@ -963,6 +963,8 @@ async function chooseNativeFolder(directory, format, target) {
       const summary = {
         code: code(diagnostic.code), phase: code(diagnostic.details?.phase),
         systemCode: code(diagnostic.details?.systemCode),
+        primaryCode: code(diagnostic.details?.primaryCode), primaryPhase: code(diagnostic.details?.primaryPhase),
+        cleanupState: code(diagnostic.details?.cleanupState), ownershipState: code(diagnostic.details?.ownershipState),
         warnings: Array.isArray(diagnostic.warnings) ? diagnostic.warnings.map(item => code(item?.code)).filter(Boolean) : [],
       };
       throw new Error("DocWen stopped before the " + format + " folder dialog: " + JSON.stringify(summary));

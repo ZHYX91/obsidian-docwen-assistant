@@ -358,7 +358,7 @@ export default class DocWenPlugin extends Plugin {
       for (const view of views) view.refreshCurrentContent();
       const filePath = resolveAbsoluteFilePath(this.app.vault, file);
       if (!filePath) return;
-      this.capabilities.invalidate(filePath);
+      this.capabilities.invalidate(filePath, "edit");
       if (views.length === 0 && file !== this.app.workspace.getActiveFile()) return;
 
       const previousTimer = modifiedPreloadTimers.get(file);
