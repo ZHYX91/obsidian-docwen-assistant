@@ -526,9 +526,13 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const holidayRegion = await until(() => chronoSettings.containerEl.querySelector(
     '[data-chrono-settings-control="holiday-region-0"]',
   ), "Chrono first holiday-region selector");
+  holidayRegion.scrollIntoView({ block: "center" });
+  await screenshot("chrono-first-holiday-region-before", chronoSettings.containerEl.ownerDocument);
   holidayRegion.value = "cn";
   holidayRegion.dispatchEvent(new Event("change", { bubbles: true }));
   await until(() => chronoPlugin.settings.holidayRegions.includes("cn"), "saved Mainland China holiday selection");
+  await paint(chronoSettings.containerEl.ownerDocument);
+  await screenshot("chrono-first-holiday-region-after", chronoSettings.containerEl.ownerDocument);
   await closeSettings();
   checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
@@ -794,7 +798,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     ["number-wiki", app => globalThis.runNumberWikiHostProbes(app, { screenshot, paint, closeSettings })],
     ["folder-contents-writes", app => globalThis.runFolderContentsWriteHostProbes(app, { screenshot, paint })],
     ["structural-cell-writes", app => globalThis.runStructuralCellWriteHostProbes(app, { screenshot, paint })],
-    ["graph-tables", globalThis.runGraphTableHostProbes],
+    ["graph-tables", app => globalThis.runGraphTableHostProbes(app, { screenshot, paint })],
     ["structural-owned-html", app => globalThis.runStructuralOwnedHtmlHostProbes(app, { screenshot, paint })],
   ]) {
     try {

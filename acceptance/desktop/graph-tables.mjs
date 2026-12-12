@@ -5,8 +5,7 @@
  * dispatch trusted Control+V keyDown/keyUp (modifiers: 2, key: "v", code: "KeyV",
  * windowsVirtualKeyCode: 86). No plugin internals or fake Vault are used.
  */
-export async function runGraphTableHostProbes() {
-  const app = globalThis.app;
+export async function runGraphTableHostProbes(app, { screenshot, paint }) {
   const checks = [];
   const failures = [];
   const pause = ms => new Promise(resolve => window.setTimeout(resolve, ms));
@@ -70,6 +69,8 @@ export async function runGraphTableHostProbes() {
     check(fit && !fit.disabled, "graph fit control unavailable");
     fit.click();
     check(graph.view.contentEl.getBoundingClientRect().width > 0, "graph view is not rendered");
+    await paint(graph.view.contentEl.ownerDocument);
+    await screenshot("folder-node-graph", graph.view.contentEl.ownerDocument);
   });
   await run("Folder Nodes: set an image as the node visual through the real Contents album menu", async () => {
     const image = await app.vault.create(root + "/menu-cover.svg",
