@@ -167,10 +167,11 @@ describe("numbering output contract", () => {
           const entries = [{ artifact_id: artifact.artifact_id, ordinal: 0,
             role: fixture === "supplementary" ? "supplementary" : "primary", preferred: fixture !== "not-preferred" }];
           if (fixture === "extra-resource" || fixture === "extra-document" || relatedResource) {
-            const extra = relatedResource ? `${nodeRoot}/extra.md` : "extra.md";
+            const extra = relatedResource ? `${nodeRoot}/extra.txt` : "extra.md";
             await writeFile(path.join(stagingRoot, extra), bytes);
             artifacts.push({ ...artifact, artifact_id: "artifact.2", locator: extra, logical_path: extra,
-              suggested_name: "extra.md", kind: fixture === "extra-document" ? "document" : "resource" });
+              suggested_name: path.posix.basename(extra), media_type: relatedResource ? "text/plain" : artifact.media_type,
+              kind: fixture === "extra-document" ? "document" : "resource" });
             if (!relatedResource) {
               entries.push({ artifact_id: "artifact.2", ordinal: 1, preferred: false,
                 role: fixture === "extra-document" ? "primary" : "supplementary" });
@@ -192,7 +193,8 @@ describe("numbering output contract", () => {
         async (input, output, _sha256, signal) =>
           (await client.numberMarkdown(input, output, "add", "gongwen_standard", signal)).warnings,
         new AbortController().signal)).rejects.toMatchObject({ code: "cli_integrity_error" });
-      expect(validated).toBe(1);
+      // A rootless Markdown node fails Bundle validation. The other graphs reach numbering checks.
+      expect(validated).toBe(fixture === "node-without-root" ? 0 : 1);
       expect(host.content()).toBe(host.original);
       expect(host.editor.transaction).not.toHaveBeenCalled();
       expect(host.view.requestSave).not.toHaveBeenCalled();

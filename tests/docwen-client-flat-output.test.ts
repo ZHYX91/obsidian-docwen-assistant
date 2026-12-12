@@ -167,19 +167,22 @@ describe("public conversion client flat output", () => {
     const f = await fixture("md", (raw) => {
       raw.layout_schema = "docwen.document_node.v1";
       const artifacts = raw.artifacts as Array<Record<string, unknown>>;
-      artifacts[0]!.logical_path = `node/${String(artifacts[0]!.suggested_name)}`;
+      artifacts[0]!.logical_path = "node/node.md";
+      artifacts[0]!.suggested_name = "node.md";
     });
     const result = await f.client.convert(f.request);
     expect(result.resultDirectory).toBe(path.join(f.output, "node"));
+    expect(result.output).toBe(path.join(f.output, "node/node.md"));
     expect(await readFile(result.output, "utf8")).toBe("converted");
     expect(await readdir(f.output)).toEqual(["node"]);
   });
 
-  it.each(["media type", "logical filename"])("rejects a grouped result whose preferred %s does not match the requested format", async (change) => {
+  it.each(["media type", "logical filename", "node name"])("rejects a grouped result with an invalid preferred %s", async (change) => {
     const f = await fixture("md", (raw) => {
       raw.layout_schema = "docwen.document_node.v1";
       const [artifact] = raw.artifacts as Array<{ logical_path: string; suggested_name: string; media_type: string }>;
-      artifact.logical_path = `node/${change === "logical filename" ? "report.txt" : artifact.suggested_name}`;
+      artifact.suggested_name = change === "logical filename" ? "node.txt" : "node.md";
+      artifact.logical_path = `${change === "node name" ? "other" : "node"}/${artifact.suggested_name}`;
       if (change === "media type") artifact.media_type = "text/plain";
     });
     const publish = vi.fn();
@@ -197,7 +200,8 @@ describe("public conversion client flat output", () => {
     const f = await fixture("md", (raw) => {
       raw.layout_schema = "docwen.document_node.v1";
       const artifacts = raw.artifacts as Array<Record<string, unknown>>;
-      artifacts[0]!.logical_path = "node/main.md";
+      artifacts[0]!.logical_path = "node/node.md";
+      artifacts[0]!.suggested_name = "node.md";
       artifacts.push(
         { ...artifacts[0], artifact_id: "attachment", locator: "attachment.md", logical_path: "node/attachment/attachment.md", suggested_name: "attachment.md" },
         { ...artifacts[0], artifact_id: "main-image", kind: "resource", media_type: "image/png", locator: "main.png", logical_path: "node/image.png", suggested_name: "image.png" },
@@ -210,7 +214,7 @@ describe("public conversion client flat output", () => {
       ];
     });
     const result = await f.client.convert(f.request);
-    expect(result.outputs).toEqual([path.join(f.output, "node/main.md"), path.join(f.output, "node/attachment/attachment.md")]);
+    expect(result.outputs).toEqual([path.join(f.output, "node/node.md"), path.join(f.output, "node/attachment/attachment.md")]);
     expect(await readFile(path.join(f.output, "node/image.png"), "utf8")).toBe("main-image");
     expect(await readFile(path.join(f.output, "node/attachment/image.png"), "utf8")).toBe("attachment-image");
     expect(await readdir(f.output)).toEqual(["node"]);
