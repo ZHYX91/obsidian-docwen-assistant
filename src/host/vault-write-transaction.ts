@@ -1,7 +1,8 @@
 import { readEditorInput, readVaultInput, validateMarkdownInput } from "./vault-input";
 import { operationWarning, recordFailureWarning, type Completed, type OperationWarning } from "../docwen/operation-outcome";
 import { createHash } from "node:crypto";
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
+import { guardWorkspace } from "../docwen/retained-workspace";
 import { createVaultWorkspace } from "./vault-workspace";
 import * as path from "node:path";
 import { TextDecoder } from "node:util";
@@ -257,6 +258,7 @@ async function withIsolatedMarkdown(
   signal: AbortSignal,
 ): Promise<Completed<string>> {
   const workspace = await createVaultWorkspace("numbering");
+  const { retain, remove } = guardWorkspace(workspace, "input_cleanup_failed");
   const extension = path.extname(originalPath) || ".bin";
   const inputPath = path.join(workspace, `input${extension}`);
   const outputPath = path.join(workspace, "output.md");
@@ -271,15 +273,16 @@ async function withIsolatedMarkdown(
     output = decodeNumberingMarkdown(bytes, "output");
   } catch (primaryError) {
     for (const warning of warnings) recordFailureWarning(primaryError, warning);
+    if (retain(primaryError)) throw primaryError;
     try {
-      await rm(workspace, { recursive: true, force: true });
+      await remove();
     } catch (cleanupError) {
       recordFailureWarning(primaryError, operationWarning("input_cleanup_failed", cleanupError));
     }
     throw primaryError;
   }
   try {
-    await rm(workspace, { recursive: true, force: true });
+    await remove();
   } catch (cleanupError) {
     warnings.push(operationWarning("input_cleanup_failed", cleanupError));
   }

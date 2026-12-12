@@ -1,3 +1,6 @@
+import { boundCapabilities, runBoundExport, type MarkdownExport } from "./bound-export";
+import { createHash } from "node:crypto";
+import { parseProofreadReport, PROOFREAD_REPORT_LIMIT_BYTES, verifyProofreadSource } from "@zhyx91/docwen-machine-client";
 import {
   type FileIdentity,
   preferredArtifact,
@@ -7,24 +10,31 @@ import {
   samePath,
   sha256File,
   throwIfAborted,
+  isErrno,
 } from "./output-integrity";
+import { constants as fsConstants, lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import {
+  copyFile,
   lstat,
   mkdtemp,
   realpath,
   rm,
+  rmdir,
 } from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
+import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
 
 import { LocalCliError } from "./errors";
+import { afterRelease, retained } from "./machine-recovery";
+import { guardWorkspace } from "./retained-workspace";
 import {
   admittedSourceFormat, CONVERSION_MEDIA_TYPES, mediaTypeForPath, sourceFormatForExtension, UNKNOWN_SOURCE_FORMAT,
   type ConvertTarget, type FileInspection, type SourceFormat,
 } from "./formats";
 import { buildConversionMachineOptions, proofreadOptions } from "./task-options";
-import { isJsonObject } from "./machine-framing";
+import { isJsonObject } from "./machine-client";
 import { selectConversionCapability } from "./conversion-selection";
 import { atomicCommitBundle } from "./output-files";
 import { operationWarning, recordFailureWarning, type OperationWarning } from "./operation-outcome";
@@ -34,6 +44,7 @@ import {
   type JsonObject,
   type MachineCapability,
   type MachineInputHandle,
+  type MachineShutdownStatus,
   type MachineTaskCompleted,
   type ValidatedArtifactBundle,
   type ValidatedBundleArtifact,
@@ -53,18 +64,11 @@ export function assertInputCount(count: number): void {
   }
 }
 
-export const PROOFREAD_REPORT_LIMIT_BYTES = 16 * 1024 * 1024;
+export { PROOFREAD_REPORT_LIMIT_BYTES };
 
 export type ProofreadCheck = "typo" | "symbol" | "punct" | "sensitive" | "all" | "none";
 
-export interface MarkdownResourceBindings {
-  readonly authored_sha256: string;
-  readonly images: readonly { readonly authored_token: string; readonly logical_path: string }[];
-  readonly wiki_links?: readonly { readonly authored_token: string; readonly href: string }[];
-}
-
 export interface ConvertOptions {
-  markdownResourceBindings?: MarkdownResourceBindings;
   target: ConvertTarget;
   template?: string;
   optimization?: string;
@@ -90,6 +94,7 @@ export interface ConvertOptions {
 }
 
 export interface ConvertRequest extends ConvertOptions {
+  markdown?: MarkdownExport;
   inputs: readonly TaskInput[];
   /** Original user-selected input used only for inspection and route selection. */
   sourceInput?: TaskInput;
@@ -206,6 +211,7 @@ export interface RuntimeSource {
 export interface RuntimeCapabilityProjection {
   contractId: "docwen.machine.v2";
   capabilities: MachineCapability[];
+  markdownWordUpgrade?: Pick<MachineCapability, "capability_id" | "operation" | "input_shape" | "output_media_types">;
 }
 
 export interface HealthReport {
@@ -214,11 +220,50 @@ export interface HealthReport {
   checks: Array<{ id: string; status: string; message?: string }>;
 }
 
+export type InspectionShutdownStatus = "settled" | "cleanup_failed" | "deadline_exceeded";
+
+type InspectionDirectory = {
+  readonly directory: string;
+  readonly snapshot: string;
+  retained?: boolean;
+  identity: BigIntStats | null;
+  snapshotIdentity: BigIntStats | null;
+};
+
 export class DocWenClient {
+  private readonly inspectionShutdown = new AbortController();
+  private readonly pendingInspections = new Set<Promise<FileInspection>>();
+  private readonly inspectionDirectories = new Set<InspectionDirectory>();
+  private inspectionSettling: Promise<"settled" | "cleanup_failed"> | null = null;
+
   constructor(readonly machine: DocWenMachineClient) {}
 
-  dispose(): void {
+  dispose(): Promise<InspectionShutdownStatus> | null {
+    const settling = this.inspectionShutdown.signal.aborted ? null : this.shutdownInspections();
     this.machine.dispose();
+    return settling;
+  }
+
+  shutdownMachineSessions(timeoutMs?: number): Promise<MachineShutdownStatus> | null {
+    return this.machine.shutdownSessions(timeoutMs);
+  }
+
+  /** Stop admitting temporary copies and allow host quit to wait for their cleanup. */
+  shutdownInspections(timeoutMs = 10_000): Promise<InspectionShutdownStatus> | null {
+    this.inspectionShutdown.abort();
+    if (this.pendingInspections.size === 0 && this.inspectionDirectories.size === 0) return null;
+    this.inspectionSettling ??= this.retryInspectionCleanup().finally(() => { this.inspectionSettling = null; });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"deadline_exceeded">((resolve) => {
+      timer = setTimeout(() => resolve("deadline_exceeded"), timeoutMs);
+    });
+    return Promise.race([this.inspectionSettling, deadline]).finally(() => clearTimeout(timer));
+  }
+
+  private async retryInspectionCleanup(): Promise<"settled" | "cleanup_failed"> {
+    await Promise.allSettled(this.pendingInspections);
+    await Promise.allSettled([...this.inspectionDirectories].filter(owner => !owner.retained).map(owner => this.removeInspectionDirectory(owner)));
+    return this.inspectionDirectories.size === 0 ? "settled" : "cleanup_failed";
   }
 
   async doctor(signal?: AbortSignal): Promise<HealthReport> {
@@ -238,8 +283,91 @@ export class DocWenClient {
   }
 
   async inspect(input: InputReference, signal?: AbortSignal): Promise<FileInspection> {
-    const source = typeof input === "string" ? sourceTaskInput(input, "document") : input;
-    const handle = await inputHandle(source, "input.inspect", await inspectInputFile(source), signal);
+    if (typeof input !== "string") return this.inspectSnapshot(input, signal);
+    const ownedSignal = signal ? AbortSignal.any([signal, this.inspectionShutdown.signal]) : this.inspectionShutdown.signal;
+    throwIfAborted(ownedSignal);
+    const request = this.inspectTemporaryCopy(input, ownedSignal);
+    this.pendingInspections.add(request);
+    try {
+      return await request;
+    } finally {
+      this.pendingInspections.delete(request);
+    }
+  }
+
+  private async inspectTemporaryCopy(input: string, signal: AbortSignal): Promise<FileInspection> {
+    const source = sourceTaskInput(input, "document");
+    const selected = await inspectInputFile(source);
+    throwIfAborted(signal);
+    const directory = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-inspect-"));
+    const owner: InspectionDirectory = {
+      directory, snapshot: path.join(directory, "input" + path.extname(input)), identity: null, snapshotIdentity: null,
+    };
+    this.inspectionDirectories.add(owner);
+    let result: FileInspection;
+    try {
+      owner.identity = lstatSync(directory, { bigint: true });
+      if (!owner.identity.isDirectory() || !samePath(realpathSync(directory), directory)) throw inspectionOwnershipChanged();
+      const snapshot = { ...source, path: owner.snapshot };
+      throwIfAborted(signal);
+      await copyFile(selected.absolutePath, snapshot.path, fsConstants.COPYFILE_EXCL);
+      owner.snapshotIdentity = lstatSync(snapshot.path, { bigint: true });
+      throwIfAborted(signal);
+      assertInputUnchanged(selected, await inspectInputFile(source));
+      const captured = await inspectInputFile(snapshot);
+      if (captured.identity.size !== selected.identity.size) {
+        throw new LocalCliError("cli_input_invalid", "DocWen inspection could not copy the selected file.");
+      }
+      result = await this.inspectSnapshot(snapshot, signal, captured);
+    } catch (error) {
+      if (retained(error)) {
+        owner.retained = true;
+        afterRelease(error, () => {
+          void this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
+            owner.retained = false;
+            recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+          });
+        });
+        throw error;
+      }
+      await this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
+        recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+      });
+      throw error;
+    }
+    try {
+      await this.removeInspectionDirectory(owner);
+    } catch (cleanupError) {
+      const error = new LocalCliError("cli_cleanup_failed", "The temporary inspection copy could not be removed.", {
+        cleanupState: "confirmed",
+      });
+      throw recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+    }
+    return result;
+  }
+
+  private async removeInspectionDirectory(owner: InspectionDirectory): Promise<void> {
+    if (ownedInspectionDirectoryExists(owner)) {
+      const file = lstatSync(owner.snapshot, { bigint: true, throwIfNoEntry: false });
+      if (file) {
+        if (!file.isFile() || !matchesInspectionIdentity(owner.snapshotIdentity, file)) throw inspectionOwnershipChanged();
+        await rm(owner.snapshot, { force: true });
+      }
+      if (ownedInspectionDirectoryExists(owner)) {
+        await rmdir(owner.directory).catch((error: unknown) => {
+          if (!isErrno(error, "ENOENT")) throw error;
+        });
+      }
+    }
+    this.inspectionDirectories.delete(owner);
+  }
+
+  private async inspectSnapshot(
+    source: TaskInput,
+    signal?: AbortSignal,
+    inspected?: InputFileInspection,
+  ): Promise<FileInspection> {
+    const handle = await inputHandle(source, "input.inspect", inspected ?? await inspectInputFile(source), signal);
     const result = await this.machine.query("file/inspect", { input: handle }, signal);
     return normalizeFileInspection(result);
   }
@@ -247,11 +375,29 @@ export class DocWenClient {
   async runtimeCapabilities(signal?: AbortSignal): Promise<RuntimeCapabilityProjection> {
     const result = await this.machine.query("capability/list", {}, signal);
     const capabilities = objectArray(result.capabilities, "capability/list.capabilities").map(normalizeCapability);
-    return { contractId: "docwen.machine.v2", capabilities };
+    const projection: RuntimeCapabilityProjection = { contractId: "docwen.machine.v2", capabilities };
+    if (isJsonObject(result.markdownWordUpgrade)) {
+      const { capability_id, operation, input_shape, output_media_types } = normalizeCapability(result.markdownWordUpgrade);
+      projection.markdownWordUpgrade = { capability_id, operation, input_shape, output_media_types };
+    }
+    return projection;
+  }
+
+  async combinedWordTemplates(signal?: AbortSignal) {
+    return this.machine.queryMarkdown(async session => {
+      const { convert } = await boundCapabilities(session);
+      const result = await session.query("resource/list", { kind: "templates", target: "docx", locale: this.machine.locale() });
+      const items = this.templateItems(this.resourceItems(result, "templates"), "docx");
+      return { items, capability: normalizeCapability(convert) };
+    }, signal);
   }
 
   async templates(target?: string, signal?: AbortSignal): Promise<TemplateItem[]> {
     const resources = await this.listResources("templates", target, signal);
+    return this.templateItems(resources, target);
+  }
+
+  private templateItems(resources: JsonObject[], target?: string): TemplateItem[] {
     const ids = new Set<string>();
     const defaults = new Set<string>();
     return resources.map((item) => {
@@ -308,7 +454,9 @@ export class DocWenClient {
     const inspectionHandle = await inputHandle(source, "input.inspect", await inspectInputFile(source), signal);
     return this.withTaskStaging(async (stagingRoot) => {
       let capabilityId = "";
-      const result = await this.machine.runTask(async (query) => {
+      const result = request.markdown
+        ? await runBoundExport(this.machine, request, request.markdown, stagingRoot, taskRequest, signal)
+        : await this.machine.runTask(async (query) => {
         const inspection = normalizeFileInspection(await query("file/inspect", { input: inspectionHandle }));
         const prepared = await taskRequest("", request.inputs, stagingRoot, {}, signal);
         const capabilities = request.selectedCapability
@@ -324,7 +472,7 @@ export class DocWenClient {
         return prepared;
       }, signal);
       if (
-        capabilityId === "convert.markdown.to_docx"
+        request.markdown || capabilityId === "convert.markdown.to_docx"
         || capabilityId === "convert.markdown_source.to_docx"
       ) requireSingleDocx(result.bundle);
       const outputs = await atomicCommitConversion(result.bundle, destination, request.target, signal, request.publish);
@@ -354,6 +502,8 @@ export class DocWenClient {
         proofreadOptions(checks),
         signal,
       );
+      const handle = request.inputs[0];
+      const snapshot = await proofreadSnapshot(handle, signal);
       const result = await this.machine.runTask(
         request,
         signal,
@@ -368,17 +518,17 @@ export class DocWenClient {
           limit: PROOFREAD_REPORT_LIMIT_BYTES,
         });
       }
-      let reportValue: unknown;
       try {
-        reportValue = JSON.parse(await readValidatedArtifactText(artifact, signal));
+        const effective = { ...request.options, ...asObject(result.plan.effective_options) };
+        const checks = Object.fromEntries(Object.entries(effective)
+          .filter(([key]) => key.startsWith("enable_"))
+          .map(([key, value]) => [key.slice("enable_".length), value]));
+        const report = parseProofreadReport(await readValidatedArtifact(artifact, signal), snapshot, checks);
+        return { file: report.file, issues: [...report.issues], warnings: [], producerVersion: result.bundle.producer.product_version };
       } catch (error) {
         if (error instanceof LocalCliError) throw error;
-        throw new LocalCliError("cli_integrity_error", "Proofreading returned invalid JSON.", {
-          cause: errorMessage(error),
-        });
+        throw new LocalCliError("cli_integrity_error", "Proofreading report does not match its source or enabled checks.");
       }
-      const report = parseReport(reportValue, request.inputs[0].sha256);
-      return { ...report, producerVersion: result.bundle.producer.product_version };
     });
   }
 
@@ -422,6 +572,10 @@ export class DocWenClient {
       { kind, locale: this.machine.locale(), ...(target ? { target } : {}) },
       signal,
     );
+    return this.resourceItems(result, kind);
+  }
+
+  private resourceItems(result: JsonObject, kind: string): JsonObject[] {
     if (result.kind !== kind || Object.keys(result).some((key) => !["kind", "resources"].includes(key))) {
       throw invalidResponse("resource/list.kind");
     }
@@ -431,24 +585,45 @@ export class DocWenClient {
   private async withTaskStaging<T extends { warnings: OperationWarning[] }>(
     body: (stagingRoot: string) => Promise<T>,
   ): Promise<T> {
-    const stagingRoot = await mkdtemp(path.join(tmpdir(), "docwen-assistant-machine-"));
+    const stagingRoot = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-machine-"));
+    const { retain, remove } = guardWorkspace(stagingRoot, "task_cleanup_failed");
     let result: T;
     try {
-      result = await body(stagingRoot);
+      result = await body(await realpath(await mkdtemp(path.join(stagingRoot, "service-"))));
     } catch (error) {
-      await rm(stagingRoot, { recursive: true, force: true }).catch((cleanupError: unknown) => {
+      if (retain(error)) throw error;
+      await remove().catch((cleanupError: unknown) => {
         recordFailureWarning(error, operationWarning("task_cleanup_failed", cleanupError));
       });
       throw error;
     }
     try {
-      await rm(stagingRoot, { recursive: true, force: true });
+      await remove();
     } catch (error) {
       result.warnings.push(operationWarning("task_cleanup_failed", error));
     }
     return result;
   }
 
+}
+
+function matchesInspectionIdentity(expected: BigIntStats | null, current: BigIntStats): boolean {
+  return expected !== null && expected.dev === current.dev && expected.ino === current.ino
+    && expected.birthtimeNs === current.birthtimeNs;
+}
+
+function ownedInspectionDirectoryExists(owner: InspectionDirectory): boolean {
+  const current = lstatSync(owner.directory, { bigint: true, throwIfNoEntry: false });
+  if (!current) return false;
+  if (!current.isDirectory() || !matchesInspectionIdentity(owner.identity, current)
+    || !samePath(realpathSync(owner.directory), owner.directory)) throw inspectionOwnershipChanged();
+  return true;
+}
+
+function inspectionOwnershipChanged(): LocalCliError {
+  return new LocalCliError("cli_cleanup_failed", "The temporary inspection directory or its contents changed.", {
+    cleanupState: "confirmed",
+  });
 }
 
 async function validateNumberingOutput(bundle: ValidatedArtifactBundle, signal?: AbortSignal): Promise<void> {
@@ -598,15 +773,7 @@ async function inputHandle(
     const logicalPath = normalizeLogicalPath(input.logicalPath);
     const digest = await sha256File(inspected.absolutePath, inspected.identity.size, signal);
     throwIfAborted(signal);
-    const finalInspection = await inspectInputFile(input);
-    if (
-      !sameFileIdentity(inspected.identity, finalInspection.identity)
-      || !samePath(inspected.canonicalPath, finalInspection.canonicalPath)
-    ) {
-      throw new LocalCliError("cli_input_invalid", "DocWen input changed while its handle was prepared.", {
-        filePath: inspected.absolutePath,
-      });
-    }
+    assertInputUnchanged(inspected, await inspectInputFile(input));
     return {
       input_id: inputId,
       locator: { kind: "local_path", path: inspected.absolutePath },
@@ -622,6 +789,14 @@ async function inputHandle(
     throw new LocalCliError("cli_input_invalid", "Unable to read the DocWen input file.", {
       filePath: inspected.absolutePath,
       cause: errorMessage(error),
+    });
+  }
+}
+
+function assertInputUnchanged(initial: InputFileInspection, current: InputFileInspection): void {
+  if (!sameFileIdentity(initial.identity, current.identity) || !samePath(initial.canonicalPath, current.canonicalPath)) {
+    throw new LocalCliError("cli_input_invalid", "DocWen input changed while its handle was prepared.", {
+      filePath: initial.absolutePath,
     });
   }
 }
@@ -729,130 +904,19 @@ function hasExactKeys(value: JsonObject, expected: readonly string[]): boolean {
   return keys.length === expected.length && keys.every((key) => expected.includes(key));
 }
 
-function parseReport(value: unknown, expectedSourceSha256: string): Omit<ValidateReport, "producerVersion"> {
-  if (!isJsonObject(value)) throw invalidResponse("proofread report");
-  const expectedRootKeys = new Set([
-    "schema",
-    "file",
-    "source",
-    "location_contract",
-    "checks_enabled",
-    "issues",
-    "summary",
-  ]);
-  if (Object.keys(value).some((key) => !expectedRootKeys.has(key)) || Object.keys(value).length !== expectedRootKeys.size) {
-    throw invalidResponse("proofread report fields");
+async function proofreadSnapshot(input: MachineInputHandle, signal?: AbortSignal) {
+  try {
+    throwIfAborted(signal);
+    const raw = Buffer.alloc(input.size_bytes);
+    await sha256File(input.locator.path, raw.length, signal, (chunk, offset) => chunk.copy(raw, offset));
+    return await verifyProofreadSource(input, raw, {
+      signal, maxBytes: INPUT_HANDLE_LIMITS.fileBytes,
+      sha256: (bytes) => createHash("sha256").update(bytes).digest("hex"),
+    });
+  } catch {
+    throwIfAborted(signal);
+    throw new LocalCliError("cli_input_invalid", "Unable to verify the proofreading source.");
   }
-  if (value.schema !== "docwen.proofread_report.v2") throw invalidResponse("proofread report schema");
-  const source = asObject(value.source);
-  if (
-    Object.keys(source).length !== 3
-    || source.content_sha256 !== expectedSourceSha256
-    || source.encoding !== "utf-8"
-    || source.decode_errors !== "replace"
-  ) {
-    throw invalidResponse("proofread report source");
-  }
-  const location = asObject(value.location_contract);
-  if (
-    location.id !== "docwen.proofread-text-range"
-    || location.version !== 1
-    || location.coordinate_system !== "unicode_code_point"
-    || location.offset_base !== 0
-    || location.line_base !== 0
-    || location.column_base !== 0
-    || location.range_end !== "exclusive"
-  ) {
-    throw invalidResponse("proofread report location_contract");
-  }
-  const checks = asObject(value.checks_enabled);
-  const checkKeys = ["symbol_pairing", "symbol_correction", "typos_rule", "sensitive_word"];
-  if (
-    Object.keys(checks).length !== checkKeys.length
-    || checkKeys.some((key) => typeof checks[key] !== "boolean")
-  ) {
-    throw invalidResponse("proofread report checks_enabled");
-  }
-  const summary = asObject(value.summary);
-  if (Object.values(summary).some((count) => !Number.isSafeInteger(count) || (count as number) < 1)) {
-    throw invalidResponse("proofread report summary");
-  }
-  const rawIssues = objectArray(value.issues, "proofread report issues");
-  return {
-    file: requiredStringValue(value.file, "proofread report file"),
-    issues: rawIssues.map(parseProofreadIssue),
-    warnings: [],
-  };
-}
-
-function parseProofreadIssue(item: JsonObject): ProofreadIssue {
-  const allowedKeys = new Set([
-    "range",
-    "matched_text",
-    "error_text",
-    "suggestion",
-    "error_type",
-    "source",
-    "rule_key",
-    "fix",
-  ]);
-  if (Object.keys(item).some((key) => !allowedKeys.has(key))) throw invalidResponse("proofread issue fields");
-  const range = asObject(item.range);
-  if (Object.keys(range).length !== 2 || !("start" in range) || !("end" in range)) {
-    throw invalidResponse("proofread issue range");
-  }
-  const start = parseProofreadPosition(range.start, "proofread issue range.start");
-  const end = parseProofreadPosition(range.end, "proofread issue range.end");
-  if (
-    end.offset <= start.offset
-    || end.line < start.line
-    || (end.line === start.line && end.column <= start.column)
-  ) {
-    throw invalidResponse("proofread issue range");
-  }
-  const matchedText = requiredStringValue(item.matched_text, "proofread issue matched_text");
-  const errorText = requiredTextValue(item.error_text, "proofread issue error_text");
-  if (errorText !== matchedText) throw invalidResponse("proofread issue error_text");
-  const issue: ProofreadIssue = {
-    range: { start, end },
-    matched_text: matchedText,
-    error_text: errorText,
-    suggestion: requiredTextValue(item.suggestion, "proofread issue suggestion"),
-    error_type: requiredTextValue(item.error_type, "proofread issue error_type"),
-    source: requiredStringValue(item.source, "proofread issue source"),
-    rule_key: requiredStringValue(item.rule_key, "proofread issue rule_key"),
-  };
-  if (item.fix !== undefined) {
-    const fix = asObject(item.fix);
-    if (
-      Object.keys(fix).some((key) => !["kind", "replacement", "applicable"].includes(key))
-      || fix.kind !== "replace_text"
-      || fix.applicable !== true
-    ) {
-      throw invalidResponse("proofread issue fix");
-    }
-    issue.fix = {
-      kind: "replace_text",
-      replacement: requiredTextValue(fix.replacement, "proofread issue fix.replacement"),
-      applicable: true,
-    };
-  }
-  return issue;
-}
-
-function parseProofreadPosition(value: unknown, field: string): ProofreadPosition {
-  const position = asObject(value);
-  if (
-    Object.keys(position).length !== 3
-    || Object.keys(position).some((key) => !["offset", "line", "column"].includes(key))
-  ) {
-    throw invalidResponse(field);
-  }
-  return {
-    offset: requiredInteger(position.offset, `${field}.offset`),
-    line: requiredInteger(position.line, `${field}.line`),
-    column: requiredInteger(position.column, `${field}.column`),
-  };
 }
 
 function normalizeCapability(item: JsonObject): MachineCapability {
@@ -923,10 +987,10 @@ function normalizeCapability(item: JsonObject): MachineCapability {
   };
 }
 
-async function readValidatedArtifactText(
+async function readValidatedArtifact(
   artifact: ValidatedBundleArtifact,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<Buffer> {
   try {
     throwIfAborted(signal);
     // The caller caps the declared size before allocating. Verification also checks every chunk.
@@ -934,7 +998,7 @@ async function readValidatedArtifactText(
     await verifyArtifactIdentity(artifact, artifact.absolutePath, true, signal, (chunk, offset) => {
       chunk.copy(bytes, offset);
     });
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    return bytes;
   } catch (error) {
     throwIfAborted(signal);
     if (error instanceof LocalCliError && error.code === "cli_integrity_error") throw error;
@@ -976,11 +1040,6 @@ function requiredStringValue(value: unknown, field: string): string {
   const text = stringValue(value);
   if (!text) throw invalidResponse(field);
   return text;
-}
-
-function requiredTextValue(value: unknown, field: string): string {
-  if (typeof value !== "string") throw invalidResponse(field);
-  return value;
 }
 
 function requiredInteger(value: unknown, field: string): number {

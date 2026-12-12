@@ -1,4 +1,4 @@
-name: Linux packaged Core acceptance
+name: Historical Core package compatibility
 
 on:
   workflow_dispatch:
@@ -8,6 +8,11 @@ on:
       - scripts/run-docwen-package-acceptance.mjs
       - tests/docwen-machine-integration.test.ts
       - tests/export-detected-package-integration.test.ts
+      - tests/docwen-package-acceptance-script.test.ts
+      - src/docwen/**
+      - src/host/markdown-selection.ts
+      - src/host/declared-markdown-snapshot.ts
+      - package*.json
       - acceptance/fixtures/Formats/**
       - acceptance/desktop/projects.json
 
@@ -16,13 +21,32 @@ permissions:
 
 jobs:
   package-acceptance:
-    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            version: "0.17.0"
+            archive: DocWenCLI-0.17.0-linux-x64.tar.gz
+            sha256: 6b1325a10077f27b66f3bc9ae99d5a9a75c8b194cbda1ca11e6e7ac943277a00
+          - os: ubuntu-24.04
+            version: "0.24.2"
+            archive: DocWenCLI-0.24.2-linux-x64.tar.gz
+            sha256: a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211
+          - os: windows-2022
+            version: "0.23.0"
+            archive: DocWen-windows-x64.zip
+            sha256: 8ffbadae6bb0ea0758d4a1f2d2aad8b0dbb98906f8ca2cb446e06c5e9a337e50
+          - os: windows-2022
+            version: "0.24.2"
+            archive: DocWen-windows-x64.zip
+            sha256: 6bee58291744b122eb8b3a0a3a177c45c4b74b6267328b12f38aa3714b6885fc
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     env:
-      DOCWEN_TEST_VERSION: 0.24.1
-      ARCHIVE_SHA256: 473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e
-      DOCWEN_TEST_SHA256: 0a29a5ea4da2f364af0400cd237b60e8796297bd300a42e3af18a8b08a7ada54
-      DOCWEN_TEST_SIZE_BYTES: 21247760
+      DOCWEN_TEST_VERSION: ${{ matrix.version }}
+      ARCHIVE_NAME: ${{ matrix.archive }}
+      ARCHIVE_SHA256: ${{ matrix.sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -32,19 +56,36 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - name: Install the consumer toolchain
+        shell: bash
         run: |
           npm install --global "$(node -p 'require("./package.json").packageManager')"
           npm ci
-      - name: Verify and unpack the pinned public Linux CLI
-        shell: bash
+      - name: Verify the public release archive and bind its CLI identity
+        shell: pwsh
         run: |
-          set -euo pipefail
-          cd "$RUNNER_TEMP"
-          package="DocWenCLI-${DOCWEN_TEST_VERSION}-linux-x64"
-          curl --fail --location --retry 3 --output "$package.tar.gz" \
-            "https://github.com/ZHYX91/docwen/releases/download/$DOCWEN_TEST_VERSION/$package.tar.gz"
-          echo "$ARCHIVE_SHA256  $package.tar.gz" | sha256sum --check --strict
-          tar -xzf "$package.tar.gz"
-          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/$package/DocWenCLI" >> "$GITHUB_ENV"
-      - name: Exercise the native owner and real Machine conversions
-        run: npm run acceptance:docwen-package
+          $archive = Join-Path $env:RUNNER_TEMP $env:ARCHIVE_NAME
+          $root = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP historical-core)
+          $uri = "https://github.com/ZHYX91/docwen/releases/download/$env:DOCWEN_TEST_VERSION/$env:ARCHIVE_NAME"
+          Invoke-WebRequest -Uri $uri -OutFile $archive -MaximumRetryCount 3
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ARCHIVE_SHA256) {
+            throw "Unexpected release archive digest"
+          }
+          if ($IsWindows) {
+            # Windows tar can skip UTF-8 ZIP members under the runner's active code page.
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $root.FullName, [System.Text.Encoding]::UTF8)
+          } else {
+            tar -xf $archive -C $root.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Release extraction failed" }
+          }
+          $name = if ($IsWindows) { "DocWenCLI.exe" } else { "DocWenCLI" }
+          $cli = @(Get-ChildItem -LiteralPath $root.FullName -File -Recurse -Filter $name)
+          if ($cli.Count -ne 1) { throw "Expected a single CLI in the verified package" }
+          $hash = (Get-FileHash -LiteralPath $cli[0].FullName -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($IsLinux -and $env:DOCWEN_TEST_VERSION -eq "0.24.2" -and
+              ($hash -ne "b000290cc7225a037b26c67f1d385ec7e6f7b41e11e443490d4df7f0bfb70212" -or
+               $cli[0].Length -ne 21256944)) { throw "Unexpected pinned Linux CLI identity" }
+          "DOCWEN_TEST_BINARY=$($cli[0].FullName)" >> $env:GITHUB_ENV
+          "DOCWEN_TEST_SHA256=$hash" >> $env:GITHUB_ENV
+          "DOCWEN_TEST_SIZE_BYTES=$($cli[0].Length)" >> $env:GITHUB_ENV
+      - name: Exercise Machine 2.0 and require an explicit upgrade for Markdown to Word
+        run: npm run acceptance:docwen-package -- --historical-upgrade

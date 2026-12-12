@@ -281,8 +281,14 @@ describe("ActionRunner", () => {
     },
   );
 
-  it("opens the connection card's Technical details with an expanded redacted snapshot", async () => {
+  it.each([
+    ["cli_timeout", { timeoutMs: 1500, path: "/private/path" }, "1500"],
+    ["cli_health_failed", { checks: [{ id: "config.load", status: "error", message: "/private/path" }] }, "config.load"],
+  ] as const)("opens expanded, redacted %s details in the connection card and Doctor notice", async (code, details, expected) => {
     const { configureConnectionActions } = await import("../src/settings-connection");
+    const { ActionRunner } = await import("../src/actions/action-runner");
+    const { LocalCliError } = await import("../src/docwen");
+    const { OperationCoordinator } = await import("../src/runtime/operation-coordinator");
     const { DEFAULT_SETTINGS } = await import("../src/settings-model");
     const { t } = await import("../src/i18n");
     const controls = new Map<string, () => void>();
@@ -303,17 +309,25 @@ describe("ActionRunner", () => {
       getSettingsCompatibility: () => ({ status: "compatible" }),
       getGuiConnectionStatus: () => ({ state: "unchecked" }),
       getDocWenConnectionStatus: () => ({
-        state: "error", code: "cli_timeout", details: { timeoutMs: 1500, path: "/private/path" },
+        state: "error", code, details,
       }),
     };
     configureConnectionActions(setting as never, plugin as never, vi.fn());
     controls.get(t("dialogDetails"))!();
-    expect(state.modals).toHaveLength(1);
-    const disclosure = state.modals[0].contentEl.children.find((entry) => entry.open);
-    expect(disclosure).toBeDefined();
-    expect(allText(disclosure!)).toContain("cli_timeout");
-    expect(allText(disclosure!)).toContain("1500");
-    expect(allText(disclosure!)).not.toContain("/private/path");
+    new ActionRunner({} as never, new OperationCoordinator()).presentFailure(
+      "noticeDoctorFailed", new LocalCliError(code, "private diagnostic", details),
+    );
+    state.noticeActions[0]();
+    expect(state.modals).toHaveLength(2);
+    for (const modal of state.modals) {
+      const disclosure = modal.contentEl.children.find((entry) => entry.open);
+      expect(disclosure).toBeDefined();
+      const text = allText(disclosure!);
+      expect(text).toContain(code);
+      expect(text).toContain(expected);
+      if (code === "cli_health_failed") expect(text).toContain('"status": "fail"');
+      expect(text).not.toContain("/private/path");
+    }
   });
 
   it.each(["cli_path_not_configured", "cli_invalid_envelope"] as const)(
@@ -394,6 +408,30 @@ describe("ActionRunner", () => {
     expect(Object.keys(copied.details)).toHaveLength(6);
     expect(state.copied[0]).not.toContain(secret);
     expect(details.cause).toBe(secret);
+  });
+
+  it.each([
+    ["metadata", "Wait for Obsidian to update its index"],
+    ["missing", "Could not find the target of an internal link"],
+  ])("explains internal link %s without naming the file or reporting an image", async (linkIssue, message) => {
+    const { VaultWriteError } = await import("../src/host/vault-write-transaction");
+    const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");
+    const error = new VaultWriteError("vault_input_invalid", "private/note.md", { linkIssue, target: "private/note.md" });
+    expect(getErrorMessage(error, true)).toContain(message);
+    expect(getErrorMessage(error, true)).not.toMatch(/private|image/iu);
+    expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
+  });
+
+  it.each([
+    ["source", "32 MiB", "Split the note"],
+    ["images", "6,000,000 bytes", "Compress the images"],
+  ])("shows the specific Word %s budget even in combined exports", async (exportLimit, limit, action) => {
+    const { VaultWriteError } = await import("../src/host/vault-write-transaction");
+    const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");
+    const error = new VaultWriteError("vault_input_invalid", "private/note.md", { exportLimit, combine: true });
+    expect(getErrorMessage(error)).toContain(limit);
+    expect(getErrorMessage(error)).toContain(action);
+    expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
   });
 
   it("shows an image name locally while keeping the copyable diagnostics redacted", async () => {
@@ -582,3 +620,23 @@ function findByText(element: FakeElement, value: string): FakeElement | undefine
   }
   return undefined;
 }
+
+it.each(["zh-cn", "zh-tw", "en", "de", "fr", "ru", "pt", "ja", "ko", "es", "vi", "ar"])(
+  "keeps the 2.1 upgrade and combined conflict guidance local in %s", async locale => {
+    const { LocalCliError, RemoteMachineError } = await import("../src/docwen");
+    const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");
+    const { t } = await import("../src/i18n");
+    initI18n(locale);
+    const upgrade = new LocalCliError("cli_incompatible_version", "", { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } });
+    expect(getErrorMessage(upgrade)).toBe(t("errorBoundExportUnavailable"));
+    expect(getErrorMessage(upgrade)).toContain("2.1");
+    const positions = ["private/note.md:7:3"];
+    const error = new RemoteMachineError("invalid_request", "segment_duplicate_tag", "", false, { positions }, {
+      source: { input_id: "source", sha256: "1".repeat(64), encoding: "utf-8",
+        coordinate_system: "unicode_code_point", offset_base: 0, range_end: "exclusive" },
+      locations: [{ segment_id: "s1", range: { start: 0, end: 1 } }],
+    });
+    expect(getErrorMessage(error, true)).toBe(t("errorCombineDuplicate") + "\n" + positions[0]);
+    expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
+  },
+);

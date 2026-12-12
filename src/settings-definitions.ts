@@ -90,7 +90,7 @@ export function getSettingsPages(
         dropdown("ocrPlacement", t("settingsOcrPlacement"), t("settingsOcrPlacementDesc"), {
           image_md: t("settingsOcrPlacementImageMd"),
           main_md: t("settingsOcrPlacementMainMd"),
-        }, () => !context.settings.enableOcr),
+        }, () => !context.settings.enableOcr || context.settings.imageMode === "base64"),
         number("renderDpi", t("settingsRenderDpi"), t("settingsRenderDpiDesc"), 72, 600),
         dropdown("tableMergeStrategy", t("settingsTableMergeStrategy"), t("settingsTableMergeStrategyDesc"), {
           fill: t("settingsTableMergeStrategyFill"),

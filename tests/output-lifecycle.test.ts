@@ -10,11 +10,18 @@ import { atomicCommitBundle } from "../src/docwen/output-files";
 import { getFailureWarnings } from "../src/docwen/operation-outcome";
 import { VaultWriteTransaction } from "../src/host/vault-write-transaction";
 
-const faults = vi.hoisted(() => ({ remove: null as RegExp | null }));
+const faults = vi.hoisted(() => ({
+  remove: null as RegExp | null,
+  beforeLink: null as ((source: string, destination: string) => Promise<void>) | null,
+}));
 vi.mock("node:fs/promises", async (load) => {
   const actual = await load<typeof import("node:fs/promises")>();
   return {
     ...actual,
+    link: async (...args: Parameters<typeof actual.link>) => {
+      await faults.beforeLink?.(String(args[0]), String(args[1]));
+      return actual.link(...args);
+    },
     rm: async (...args: Parameters<typeof actual.rm>) => {
       if (faults.remove?.test(String(args[0]))) {
         throw Object.assign(new Error("private-path-and-document-content-must-not-leak"), { code: "EACCES" });
@@ -28,6 +35,7 @@ vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class T
 const roots: string[] = [];
 afterEach(async () => {
   faults.remove = null;
+  faults.beforeLink = null;
   for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true });
 });
 
@@ -134,6 +142,41 @@ describe("publication and cleanup boundaries", () => {
     const backup = (await readdir(f.output)).find((name) => name.endsWith(".bak"))!;
     expect(await readFile(path.join(f.output, backup), "utf8")).toBe("external change");
     expect(result.warnings[0]).toMatchObject({ code: "output_cleanup_failed", detailCode: "cli_integrity_error" });
+  });
+
+  it("rechecks the prepared file after the last awaited output-directory check", async () => {
+    const f = await fixture();
+    let checks = 0;
+    const checkParent = async () => {
+      checks += 1;
+      if (checks !== 2) return;
+      const stageName = (await readdir(f.output)).find((name) => name.endsWith(".new"))!;
+      const stage = path.join(f.output, stageName);
+      await rm(stage);
+      await writeFile(stage, "replacement during parent check", { flag: "wx" });
+    };
+
+    await expect(atomicCommitBundle(f.bundle, f.target, false, undefined, undefined, checkParent))
+      .rejects.toMatchObject({ code: "cli_commit_failed" });
+    const [stageName] = await readdir(f.output);
+    expect(stageName).toMatch(/\.new$/u);
+    expect(await readFile(path.join(f.output, stageName), "utf8")).toBe("replacement during parent check");
+  });
+
+  it("rejects a link to a replaced prepared file and preserves the foreign entries", async () => {
+    const f = await fixture();
+    let stage = "";
+    faults.beforeLink = async (source, destination) => {
+      expect(destination).toBe(f.target);
+      stage = source;
+      await rm(source);
+      await writeFile(source, "replacement before link", { flag: "wx" });
+    };
+
+    await expect(atomicCommitBundle(f.bundle, f.target, false))
+      .rejects.toMatchObject({ code: "cli_commit_failed", details: { outputState: "unconfirmed" } });
+    expect(await readFile(f.target, "utf8")).toBe("replacement before link");
+    expect(await readFile(stage, "utf8")).toBe("replacement before link");
   });
 
   it.each(["after", "pending", "twice"])("retains one publication when a host callback fails %s commit", async (when) => {

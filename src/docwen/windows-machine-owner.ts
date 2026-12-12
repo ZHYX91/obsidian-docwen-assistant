@@ -23,10 +23,10 @@ export function windowsMachineOwnerDetails(phase: WindowsMachineOwnerPhase, erro
   };
 }
 
-export async function spawnWindowsOwnedMachineProcess(
+export function spawnWindowsOwnedMachineProcess(
   target: DocWenLaunchTarget,
   assertStartAllowed: () => void = () => undefined,
-): Promise<ChildProcessWithoutNullStreams> {
+): ChildProcessWithoutNullStreams {
   assertStartAllowed();
   if (target.mode === "automatic") {
     const localAppData = process.env.LOCALAPPDATA;

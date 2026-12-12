@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DocWenClient, type ConvertRequest, type ConvertTarget } from "../src/docwen/client";
 import { LocalCliError } from "../src/docwen/errors";
-import { validateArtifactBundle, type DocWenMachineClient, type MachineCapability, type MachineTaskRequest } from "../src/docwen/machine-client";
+import { validateArtifactBundle } from "./machine-fixtures";
+import { type DocWenMachineClient, type MachineCapability, type MachineTaskRequest } from "../src/docwen/machine-client";
 import * as integrity from "../src/docwen/output-integrity";
 
 const roots: string[] = [];
@@ -91,19 +93,10 @@ describe("public conversion client flat output", () => {
 
   it("does not replace an external file created after the last absence check", async () => {
     const f = await fixture("docx");
-    const original = integrity.regularFileIdentity;
-    let preparedChecks = 0;
-    vi.spyOn(integrity, "regularFileIdentity").mockImplementation(async (file) => {
-      const result = await original(file);
-      if (path.basename(file).endsWith(".new")) {
-        // The publisher's second identity read follows its final target absence check.
-        preparedChecks += 1;
-        if (preparedChecks === 2) await writeFile(f.target, "external bytes");
-      }
-      return result;
+    f.request.publish = async (_target, commit) => commit(() => {
+      writeFileSync(f.target, "external bytes", { flag: "wx" });
     });
     await expect(f.client.convert(f.request)).rejects.toMatchObject({ code: "cli_commit_failed" });
-    expect(preparedChecks).toBeGreaterThanOrEqual(2);
     expect(await readFile(f.target, "utf8")).toBe("external bytes");
     expect(await readdir(f.output)).toEqual([path.basename(f.target)]);
   });
@@ -174,19 +167,41 @@ describe("public conversion client flat output", () => {
     const f = await fixture("md", (raw) => {
       raw.layout_schema = "docwen.document_node.v1";
       const artifacts = raw.artifacts as Array<Record<string, unknown>>;
-      artifacts[0]!.logical_path = `node/${String(artifacts[0]!.suggested_name)}`;
+      artifacts[0]!.logical_path = "node/node.md";
+      artifacts[0]!.suggested_name = "node.md";
     });
     const result = await f.client.convert(f.request);
     expect(result.resultDirectory).toBe(path.join(f.output, "node"));
+    expect(result.output).toBe(path.join(f.output, "node/node.md"));
     expect(await readFile(result.output, "utf8")).toBe("converted");
     expect(await readdir(f.output)).toEqual(["node"]);
+  });
+
+  it.each(["media type", "logical filename", "node name"])("rejects a grouped result with an invalid preferred %s", async (change) => {
+    const f = await fixture("md", (raw) => {
+      raw.layout_schema = "docwen.document_node.v1";
+      const [artifact] = raw.artifacts as Array<{ logical_path: string; suggested_name: string; media_type: string }>;
+      artifact.suggested_name = change === "logical filename" ? "node.txt" : "node.md";
+      artifact.logical_path = `${change === "node name" ? "other" : "node"}/${artifact.suggested_name}`;
+      if (change === "media type") artifact.media_type = "text/plain";
+    });
+    const publish = vi.fn();
+    f.request.publish = async (_target, commit) => {
+      publish();
+      return commit();
+    };
+
+    await expect(f.client.convert(f.request)).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(publish).not.toHaveBeenCalled();
+    expect(await readdir(f.output)).toEqual([]);
   });
 
   it("preserves an attachment and each document's independently owned resources", async () => {
     const f = await fixture("md", (raw) => {
       raw.layout_schema = "docwen.document_node.v1";
       const artifacts = raw.artifacts as Array<Record<string, unknown>>;
-      artifacts[0]!.logical_path = "node/main.md";
+      artifacts[0]!.logical_path = "node/node.md";
+      artifacts[0]!.suggested_name = "node.md";
       artifacts.push(
         { ...artifacts[0], artifact_id: "attachment", locator: "attachment.md", logical_path: "node/attachment/attachment.md", suggested_name: "attachment.md" },
         { ...artifacts[0], artifact_id: "main-image", kind: "resource", media_type: "image/png", locator: "main.png", logical_path: "node/image.png", suggested_name: "image.png" },
@@ -199,7 +214,7 @@ describe("public conversion client flat output", () => {
       ];
     });
     const result = await f.client.convert(f.request);
-    expect(result.outputs).toEqual([path.join(f.output, "node/main.md"), path.join(f.output, "node/attachment/attachment.md")]);
+    expect(result.outputs).toEqual([path.join(f.output, "node/node.md"), path.join(f.output, "node/attachment/attachment.md")]);
     expect(await readFile(path.join(f.output, "node/image.png"), "utf8")).toBe("main-image");
     expect(await readFile(path.join(f.output, "node/attachment/image.png"), "utf8")).toBe("attachment-image");
     expect(await readdir(f.output)).toEqual(["node"]);

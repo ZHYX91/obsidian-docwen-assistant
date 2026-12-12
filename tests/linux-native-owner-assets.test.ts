@@ -1,3 +1,5 @@
+import { EventEmitter } from "node:events";
+import { Duplex, PassThrough } from "node:stream";
 import { createHash } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
@@ -5,11 +7,13 @@ const effects = vi.hoisted(() => ({ image: vi.fn(), spawn: vi.fn(), readChildren
 vi.mock("node:fs", async (original) => ({
   ...await original<typeof import("node:fs")>(),
   mkdtempSync: effects.image,
+  openSync: () => 10, closeSync: vi.fn(), writeFileSync: vi.fn(), unlinkSync: vi.fn(), rmdirSync: vi.fn(),
   readFileSync: effects.readChildren,
 }));
 vi.mock("node:child_process", () => ({ spawn: effects.spawn }));
 
 import { linuxOwnerPayload } from "../src/docwen/linux-native-owner";
+import { MachineOwner } from "../src/docwen/machine-owner";
 import { DocWenMachineClient } from "../src/docwen/machine-client";
 
 const host = {
@@ -69,6 +73,70 @@ describe("architecture-bound Linux Machine assets", () => {
       } finally {
         await client.dispose();
       }
+    },
+  );
+});
+
+function gatedOwner() {
+  Object.defineProperty(process, "platform", { value: "linux", configurable: true });
+  Object.defineProperty(process, "arch", { value: "x64", configurable: true });
+  effects.image.mockReturnValueOnce("/tmp/fake-image");
+  const sent: string[] = [];
+  const control = new Duplex({
+    read() {},
+    write(chunk: Buffer, _encoding, callback) { sent.push(chunk.toString()); callback(); },
+  });
+  const child = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), stdio: [null, null, null, control], pid: 100,
+  });
+  effects.spawn.mockReturnValueOnce(child);
+  const controller = new AbortController();
+  const owner = MachineOwner.create("/fake/DocWenCLI", () => {}, controller.signal);
+  return { sent, owner, control, child, controller };
+}
+
+describe("Linux owner startup gate", () => {
+  it("waits for a full startup record before announcing readiness", async () => {
+    const { owner, control, child, sent } = gatedOwner();
+    const ready = vi.fn();
+    void owner.ready.then(ready);
+    control.emit("data", Buffer.from("DWO1 REA"));
+    await Promise.resolve();
+    expect(ready).not.toHaveBeenCalled();
+    expect(sent).toEqual([]);
+    control.emit("data", Buffer.from("DY 0\n"));
+    await owner.ready;
+    expect(sent).toEqual(["A"]);
+    control.emit("data", Buffer.from("DWO1 DONE 0\n"));
+    child.emit("close", 0, null);
+    await expect(owner.confirmStopped(new AbortController().signal)).resolves.toBe(true);
+  });
+
+  it("withholds START when cancellation precedes READY and still requires both exit facts", async () => {
+    const { owner, control, child, sent, controller } = gatedOwner();
+    controller.abort();
+    control.emit("data", Buffer.from("DWO1 READY 0\nDWO1 DONE 125\n"));
+    await expect(owner.ready).rejects.toMatchObject({ code: "cli_spawn_failed" });
+    expect(sent).toEqual([]);
+    const stopped = vi.fn();
+    const confirmation = owner.confirmStopped(new AbortController().signal).then(stopped);
+    await Promise.resolve();
+    expect(stopped).not.toHaveBeenCalled();
+    child.emit("close", 125, null);
+    await confirmation;
+    expect(stopped).toHaveBeenCalledWith(true);
+  });
+
+  it.each([["", "missing_done"], ["DWO1 UNCONFIRMED 4\n", "unconfirmed_4"], ["private data\n", "invalid_status"]])(
+    "rejects missing and failed cleanup evidence with only a safe status (%s)", async (terminal, ownerStatus) => {
+      const { owner, control, child, controller } = gatedOwner();
+      controller.abort();
+      control.emit("data", Buffer.from("DWO1 READY 0\n" + terminal));
+      child.emit("close", 125, null);
+      await expect(owner.confirmStopped(new AbortController().signal)).rejects.toThrow();
+      expect(owner.cleanupFailure(new Error()).details).toEqual({
+        ownerStatus, ownershipState: "linux_supervisor", cleanupState: "unconfirmed",
+      });
     },
   );
 });

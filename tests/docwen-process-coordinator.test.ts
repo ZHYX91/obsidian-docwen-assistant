@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
+import { FileUsers, retainOwner, retained } from "../src/docwen/machine-recovery";
 import { LocalCliError } from "../src/docwen/errors";
 
 function deferred() {
@@ -38,8 +39,38 @@ describe("DocWen Store process coordination", () => {
       { status: "rejected", reason: error },
       { status: "rejected", reason: error },
     ]);
-    await expect(coordinator.run(launch, [], 1000)).rejects.toBe(error);
+    await expect(coordinator.run(launch, [], 1000)).rejects.toMatchObject({ code: error.code, details: error.details });
     expect(launch).not.toHaveBeenCalled();
+  });
+
+  it("does not lend a recovery handle to queued launches, then reopens after original confirmation", async () => {
+    const coordinator = new DocWenProcessCoordinator();
+    const stopped = deferred();
+    const error = retainOwner(new LocalCliError("cli_cleanup_failed", "Unconfirmed."), stopped.promise.then(() => true), new FileUsers());
+    const launch = vi.fn(async () => "recovered");
+    const failed = coordinator.run(async () => { throw error; }, [], 1000);
+    const queued = coordinator.run(launch, [], 1000).catch(value => value);
+    await expect(failed).rejects.toBe(error);
+    expect(retained(await queued)).toBe(false);
+    expect(launch).not.toHaveBeenCalled();
+    stopped.resolve();
+    await new Promise(resolve => setImmediate(resolve));
+    await expect(coordinator.run(launch, [], 1000)).resolves.toBe("recovered");
+    expect(launch).toHaveBeenCalledOnce();
+  });
+
+  it("starts the next owner after a failed operation with confirmed process cleanup", async () => {
+    const coordinator = new DocWenProcessCoordinator();
+    const closing = deferred();
+    const error = new LocalCliError("cli_cleanup_failed", "Normal close failed, process exit confirmed.", { cleanupState: "confirmed" });
+    const first = coordinator.run(async () => { await closing.promise; throw error; }, [], 1000);
+    const launch = vi.fn(async () => "next owner");
+    const next = coordinator.run(launch, [], 1000);
+    const failed = expect(first).rejects.toBe(error);
+    closing.resolve();
+    await failed;
+    await expect(next).resolves.toBe("next owner");
+    expect(launch).toHaveBeenCalledOnce();
   });
 
   it("queues discovery and capability preload until GUI activation closes", async () => {

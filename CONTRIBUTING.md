@@ -2,12 +2,15 @@
 
 Thank you for helping improve DocWen Assistant. Changes must preserve its local, explicit-target, fail-closed boundary unless a canonical product decision changes that contract.
 
-## Before opening a change
+## Questions, reports and suggestions
 
-- Use issue forms for reproducible bugs and focused feature proposals.
-- Report vulnerabilities through [SECURITY.md](SECURITY.md), not a public issue.
+- Use [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) for questions, bug reports and suggestions.
+- Send vulnerabilities and sensitive security concerns only through [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new). See [SECURITY.md](SECURITY.md) for scope.
 - Remove private note text, Vault and executable paths, CLI logs, credentials, and unrelated settings from examples.
-- Keep a change focused and identify any remaining package, host, or manual evidence gap.
+
+Only the repository owner and invited collaborators may submit pull requests. Other contributors can describe a proposed change in an issue. The development instructions below are for the owner and invited collaborators.
+
+Preserve existing author credits and license notices when updating or moving files.
 
 ## Development setup
 
@@ -42,7 +45,7 @@ Contributing a branch does not authorize pushing a tag, creating a GitHub Releas
 
 ## Lint dependency maintenance
 
-Caller-scoped overrides keep minimatch at 11.0.4 in the development dependency tree.
+Caller-scoped overrides keep minimatch at 11.0.10 in the development dependency tree.
 `npm ci` runs `scripts/prepare-lint-dependencies.mjs` to adapt the legacy callers to its
 named exports and `Minimatch.match` API. The script accepts only reviewed package versions
 and exact source fragments; it fails if upstream changes invalidate a patch. Review and

@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { OperationWarning } from "../src/docwen/operation-outcome";
 
 const state = vi.hoisted(() => ({
   notices: [] as string[],
   updateResults: vi.fn(),
+  afterSnapshot: vi.fn<() => OperationWarning[]>(),
 }));
 
 vi.mock("obsidian", () => ({ TFile: class TFile {}, Modal: class {} }));
@@ -24,8 +26,8 @@ vi.mock("../src/host/vault-read-snapshot", () => ({
         proofreadSourceDigest: () => string;
         publish: <U>(commit: () => Promise<U>) => Promise<U>;
       }) => Promise<T>,
-    ): Promise<{ value: T; warnings: [] }> {
-      return { value: await work({ inputs: [{ path: "D:\\Temp\\source.md" }], contentSha256: "a".repeat(64), proofreadSourceDigest: () => "a".repeat(64), publish: async (commit) => commit() }), warnings: [] };
+    ): Promise<{ value: T; warnings: OperationWarning[] }> {
+      return { value: await work({ inputs: [{ path: "D:\\Temp\\source.md" }], contentSha256: "a".repeat(64), proofreadSourceDigest: () => "a".repeat(64), publish: async (commit) => commit() }), warnings: state.afterSnapshot() };
     }
   },
 }));
@@ -38,6 +40,7 @@ describe("ProofreadActions", () => {
   beforeEach(() => {
     state.notices.length = 0;
     state.updateResults.mockReset();
+    state.afterSnapshot.mockReset().mockReturnValue([]);
   });
 
   it("runs the captured file in the activated view through the shared entry", async () => {
@@ -67,7 +70,8 @@ describe("ProofreadActions", () => {
     expect(state.updateResults).not.toHaveBeenCalled();
   });
 
-  it("labels results with the Vault file name instead of the temporary snapshot name", async () => {
+  it.each(["open", "during snapshot cleanup", "during Core cleanup"])(
+    "keeps report identity and cleanup warnings (sidebar: %s)", async (viewState) => {
     const { ProofreadActions } = await import("../src/actions/proofread-actions");
     const signal = new AbortController().signal;
     const runner = {
@@ -86,11 +90,20 @@ describe("ProofreadActions", () => {
     };
     const capabilities = { requireAction: vi.fn().mockResolvedValue({ admittedFormat: { binding: "original" } }) };
     const issues = [{ rule_key: "spacing" }];
+    let current = true;
+    const warning = {
+      code: viewState === "during Core cleanup" ? "task_cleanup_failed" : "input_cleanup_failed",
+      phase: "cleanup",
+    } as const;
     const docwen = {
-      validate: vi.fn().mockResolvedValue({
-        file: "source.md",
-        producerVersion: "0.24.1",
-        issues, warnings: [],
+      validate: vi.fn(async () => {
+        if (viewState === "during Core cleanup") current = false;
+        return {
+          file: "source.md",
+          producerVersion: "0.24.1",
+          issues,
+          warnings: viewState === "during Core cleanup" ? [warning] : [],
+        };
       }),
     };
     const actions = new ProofreadActions(
@@ -108,7 +121,13 @@ describe("ProofreadActions", () => {
     );
     const file = { name: "Proofread example.md", path: "Examples/Proofread example.md" };
 
-    const ownOperation = vi.fn(() => () => true);
+    if (viewState === "during snapshot cleanup") {
+      state.afterSnapshot.mockImplementationOnce(() => {
+        current = false;
+        return [warning];
+      });
+    }
+    const ownOperation = vi.fn(() => () => current);
     const environment = { key: "rules-and-target", coreVersion: null, coreVersionRevision: 0 };
     await actions.run(file as never, { captureLifetime: () => () => true, ownOperation, getReportEnvironment: () => environment, updateResults: state.updateResults } as never);
     expect(ownOperation).toHaveBeenCalledWith(expect.objectContaining({ signal }), file);
@@ -123,13 +142,16 @@ describe("ProofreadActions", () => {
       ["all"],
       signal,
     );
-    expect(state.updateResults).toHaveBeenCalledWith(
-      issues,
-      file,
-      "a".repeat(64),
-      "0.24.1",
-      environment,
-    );
-    expect(state.notices).toEqual(["noticeProofreadSuccess:1"]);
+    if (viewState === "during Core cleanup") {
+      expect(state.updateResults).not.toHaveBeenCalled();
+    } else {
+      expect(state.updateResults).toHaveBeenCalledWith(issues, file, "a".repeat(64), "0.24.1", environment);
+    }
+    if (viewState !== "open") {
+      expect(state.notices).toEqual([]);
+      expect(runner.presentWarnings).toHaveBeenCalledExactlyOnceWith([warning], "", "cancelled");
+    } else {
+      expect(state.notices).toEqual(["noticeProofreadSuccess:1"]);
+    }
   });
 });

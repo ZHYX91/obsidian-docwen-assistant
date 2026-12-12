@@ -2,7 +2,7 @@
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Español](README.es-ES.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru-RU.md) · [Tiếng Việt](README.vi-VN.md) · [العربية](README.ar.md)
 
-DocWen Assistant 將 Obsidian 連接到本機 [DocWen](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.zh-TW.md)。需要 Windows 或 Linux、Obsidian 1.12.7 以上及 DocWen 0.23.0 (Windows) / 0.17.0 (Linux) 或更新的穩定版本。
+DocWen Assistant 將 Obsidian 連接到本機安裝的 [DocWen · 博文簡記](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.zh-TW.md)。需要 Windows 或 Linux、Obsidian 1.12.7 以上及 DocWen 0.23.0 (Windows) / 0.17.0 (Linux) 或更新的穩定版本。
 
 > **必須安裝 DocWen 本體。** 請從 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安裝相容版本，或完整解壓縮 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 提供的 ZIP 可攜版。
 
@@ -11,6 +11,8 @@ DocWen Assistant 將 Obsidian 連接到本機 [DocWen](https://github.com/ZHYX91
 需要 Windows 或 Linux 桌面版 Obsidian 1.12.7 以上版本。Linux 上的所有匯出都需要 x64，以及能安全建立結果的檔案系統；只匯出一份 Word 或 Excel 檔案也一樣。
 
 Windows 商店版可透過 `docwen.exe` 別名自動偵測。手動連線時，可選擇解壓縮後的資料夾或執行檔：Windows 選 `DocWen.exe` / `DocWenCLI.exe` 其中之一，Linux 選 `DocWen` / `DocWenCLI` 其中之一。連線檢查若提示升級，請更新 DocWen 後重試。仍可單獨開啟 DocWen 桌面程式。
+
+**將 Markdown 匯出為 Word 需要支援 Machine 2.1 的博文簡記。** 即使通過連線檢查，仍可能需要更新。看到提示後，請更新博文簡記再試。
 
 ## 安裝
 
@@ -27,9 +29,11 @@ Windows 商店版可透過 `docwen.exe` 別名自動偵測。手動連線時，�
 
 手動更新時只替換 `main.js`、`manifest.json` 和 `styles.css`。保留 `data.json` 才能保留設定；只有想重設設定時才刪除。外掛資料夾名稱保持為 `docwen-assistant`。
 
+啟動時不會改寫設定。首次儲存舊版設定的變更前，助手會在本機為目前的儲存庫保留並驗證復原副本。若無法儲存，請保留原檔並依照[復原步驟](../architecture.zh-CN.md#设置升级与恢复)處理。
+
 ## 功能
 
-- 在 DocWen 開啟目前檔案或啟動 DocWen 視窗；
+- 在博文簡記中開啟目前檔案，或切換至已開啟的視窗。
 - 匯出 Word、Excel、Markdown，並明確選擇輸出資料夾；
 - 新增或移除 Markdown 標題編號；
 - 在 Obsidian 側邊欄校對 Markdown；
@@ -43,16 +47,20 @@ Windows 商店版可透過 `docwen.exe` 別名自動偵測。手動連線時，�
 
 側欄在同一頁中將操作放在上方、校對放在下方：
 
-- **操作**：顯示目前檔案與 DocWen 支援的匯出格式，並提供**開啟 DocWen**和**在 DocWen 中開啟**。空間足夠時按鈕分兩欄排列，窄側欄自動改為一欄。沒有本機檔案時停用檔案操作，仍可開啟 DocWen。
+- **操作**會列出可用的匯出格式，並提供**開啟博文簡記**和**在博文簡記中開啟**。寬側欄顯示兩欄按鈕，窄側欄顯示一欄。沒有本機檔案時，仍可開啟博文簡記。
 - **校對**：跟隨目前的 Markdown 筆記。按下**開始校對**或**重新校對**執行檢查；執行時同一位置提供取消按鈕，排序按鈕位於旁邊。其他檔案類型不能校對。
 
 切換筆記只更新顯示，不會自動開始校對。目前正文（包括尚未儲存的編輯）與已知校對設定仍一致時，側欄會還原已有結果；否則提示尚未校對或需要重新校對。另一篇筆記延遲傳回的結果不會覆蓋目前筆記的顯示。
 
 最近結果保存在目前 Vault 有容量限制的記憶體快取中。關閉並重新開啟側欄可以還原；重新載入插件或重新啟動 Obsidian 後清空，不寫入筆記或 `data.json`。關閉側欄會取消它正在執行的校對。如果在 Assistant 外部修改 DocWen 的詞庫或設定，請按下**重新校對**；這些變化不一定能自動偵測。
 
-在檔案上按右鍵，開啟 **DocWen** 子選單，即可查看這個檔案可用的匯出、校對和標題編號功能。若要檢查連線，請在命令面板選「檢查 DocWen 連線」。也可以從這裡單獨啟動 DocWen。
+在檔案上按右鍵，開啟 **DocWen** 子選單，即可查看這個檔案可用的匯出、校對和標題編號功能。若要檢查連線，請在命令面板選「檢查 DocWen 連線」。也可以選擇「啟動 DocWen · 博文簡記」單獨開啟桌面應用程式。
 
 若出現範本或轉換預設選項，先完成選擇，再指定輸出目錄。確認來源檔案、格式、儲存位置和本次選項後，按下**匯出**。確認視窗使用本次工作已取得的設定，取消不會開始轉換。DocWen 傳回單一 DOCX 或 XLSX 時，直接儲存在所選目錄；Markdown 和組合輸出仍使用獨立結果資料夾，保留圖片與附件。完成後可在通知中選擇**開啟結果資料夾**，既有檔案與資料夾不會被覆寫；此操作會開啟輸出所在的資料夾。
+
+在檔案清單中選取多篇 Markdown 筆記，按右鍵選擇「**將選取的筆記合併匯出為 Word**」，再選擇範本和輸出資料夾。單篇和合併匯出都會先由博文簡記分析原文，列出範本需要的圖片和連結。助手核對引用後，請檢查合併順序、外部圖片數量和匯出警告。確認後，博文簡記會產生一個 DOCX 檔案。
+
+合併順序由 Obsidian 提供。如需調整，請取消後重新選取筆記。範本欄位只取自第一篇筆記。如需保留各篇筆記的欄位，請分別匯出。
 
 ## 螢幕截圖
 
@@ -104,7 +112,9 @@ Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能
 
 ## 隱私與安全性
 
-文件留在你的電腦上。外掛將所選檔案的暫存副本交給本機 DocWen；若筆記有唯一對應的編輯器，也會包含尚未儲存的文字。只處理筆記明確引用的圖片，不會掃描 Vault 尋找無關檔案，也不會上傳文件。
+文件留在你的電腦上。匯出、校對和標題編號時，外掛會將所選檔案的暫存副本交給本機 DocWen。若筆記只在一個對應的編輯器中開啟，副本也會包含尚未儲存的文字。只處理筆記明確引用的圖片，不會掃描 Vault 尋找無關檔案，也不會上傳文件。
+
+查詢可用的匯出格式時，外掛會檢查已儲存檔案的暫存副本。選擇**在博文簡記中開啟**時，外掛會將原始檔案的本機路徑交給桌面應用程式。
 
 匯出寫入你選擇的目錄，校對不修改筆記。標題編號只有在原筆記仍位於原路徑且正文未變時才寫回；處理期間若重新命名或替換了筆記，請對目前筆記重新執行。外掛設定不儲存商店套件安裝路徑。開發者可參閱[整合說明](../cli-integration.md)。
 
@@ -138,12 +148,10 @@ Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能
 
 在 Obsidian 內需要協助時，開啟**一般 → 說明**，選擇**使用指南**或**回報問題**。
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a)：使用和設定問題。
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas)：尚待討論的功能與工作流程想法。
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell)：技巧、工作流程和參考實作。
-- 可重現的 Obsidian 整合錯誤和明確功能建議請使用結構化的 [DocWen Assistant Issue 表單](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)；
-- Obsidian 以外的轉換、OCR、校對或 CLI 行為請提交到 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)；
-- 安全性漏洞請依照儲存庫的[安全性政策](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy)私下回報。
+- 使用疑問、錯誤回報和建議請提交至 [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)。
+- Obsidian 以外的轉換、OCR、校對或 CLI 行為請提交到 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)。
+- 漏洞和敏感安全問題僅透過 [GitHub 私密漏洞回報表單](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new)提交。
+- 僅儲存庫擁有者和受邀協作者可提交提取要求（PR）。
 
 公開發布前請移除私人文件內容、檔案和 Vault 路徑、CLI 記錄、執行檔位置及認證資訊。
 

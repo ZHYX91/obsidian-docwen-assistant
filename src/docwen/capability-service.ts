@@ -1,5 +1,5 @@
-import { isJsonObject } from "./machine-framing";
-import { LocalCliError } from "./errors";
+import { isJsonObject } from "./machine-client";
+import { isUnconfirmedCleanupFailure, LocalCliError, requireMarkdownUpgrade } from "./errors";
 import { admittedSourceFormat, CONVERSION_MEDIA_TYPES, type AdmittedSourceFormat, type ConvertTarget, type FileInspection } from "./formats";
 import type {
   DocWenClient,
@@ -10,6 +10,7 @@ import type {
   TaskInput,
 } from "./client";
 import type { MachineCapability } from "./machine-client";
+import { getFailureWarnings, recordFailureWarning } from "./operation-outcome";
 
 const MAX_CACHED_FILES = 128;
 const MARKDOWN_TO_DOCX_CAPABILITY_ID = "convert.markdown.to_docx";
@@ -19,6 +20,7 @@ export interface FileCapability {
   readonly inspection: FileInspection;
   readonly admittedFormat: AdmittedSourceFormat;
   readonly source: RuntimeSource;
+  readonly markdownWordUpgrade?: true;
   readonly machineCapabilities: readonly MachineCapability[];
 }
 
@@ -44,35 +46,69 @@ export function bindAcceptedDetectedSource(
   return { ...source, kind: slots[0].kind, mediaType: inspection.mediaType };
 }
 
-type ProjectionRequest = {
-  readonly generation: number;
-  readonly promise: Promise<RuntimeCapabilityProjection>;
-};
-
 type PreloadRequest = {
+  readonly filePath: string;
+  navigation: boolean;
+  waiters: number;
   readonly controller: AbortController;
   readonly generation: number;
   readonly promise: Promise<void>;
 };
 
+type ProjectionRequest = {
+  readonly controller: AbortController;
+  readonly promise: Promise<RuntimeCapabilityProjection>;
+  activeActions: number;
+  watchers: number;
+};
+
 /** Consumer-owned projection of Machine capabilities for one inspected file. */
 export class DocWenCapabilityService {
   private generation = 0;
-  private projectionController = new AbortController();
   private projectionRequest: ProjectionRequest | null = null;
+  private readonly inFlightProjections = new Set<ProjectionRequest>();
   private readonly fileCache = new Map<string, FileCapability | Error>();
   private readonly preloadRequests = new Map<string, PreloadRequest>();
+  private latestNavigation?: string;
+  private running?: PreloadRequest;
   private preloadTail: Promise<void> | null = null;
 
   constructor(private readonly client: DocWenClient) {}
 
-  async forFile(input: TaskInput | string, signal?: AbortSignal): Promise<FileCapability> {
+  forFile(input: TaskInput | string, signal?: AbortSignal): Promise<FileCapability> {
+    return this.discoverFile(input, signal, "activeActions");
+  }
+
+  private async discoverFile(
+    input: TaskInput | string,
+    signal: AbortSignal | undefined,
+    consumer: "activeActions" | "watchers",
+  ): Promise<FileCapability> {
+    signal?.throwIfAborted();
     const generation = this.generation;
-    const [inspection, projection] = await Promise.all([
-      this.client.inspect(input, signal),
-      this.projection(),
-    ]);
-    if (generation !== this.generation) {
+    const inspectionController = new AbortController();
+    const inspectionSignal = signal
+      ? AbortSignal.any([signal, inspectionController.signal]) : inspectionController.signal;
+    const inspectionRequest = this.client.inspect(input, inspectionSignal);
+    const request = this.projection();
+    request[consumer]++;
+    const [inspection, projection] = await waitForDiscovery(
+      Promise.all([inspectionRequest, request.promise]), signal,
+    ).finally(() => {
+      request[consumer]--;
+      this.abortUnusedProjection(request);
+    }).catch(async (error: unknown) => {
+      // Release shared discovery first, then finish cleanup of this caller's inspection.
+      inspectionController.abort(error);
+      await inspectionRequest.catch((failure: unknown) => {
+        if (failure === error) return;
+        // Unconfirmed process ownership takes priority over a discovery error.
+        if (failure !== inspectionSignal.reason && isUnconfirmedCleanupFailure(failure)) throw failure;
+        for (const warning of getFailureWarnings(failure)) recordFailureWarning(error, warning);
+      });
+      throw error;
+    });
+    if (generation !== this.generation || (consumer === "watchers" && this.projectionRequest !== request)) {
       throw new LocalCliError("cli_cancelled", "DocWen capabilities changed during discovery.");
     }
     const admittedFormat = admittedSourceFormat(inspection, typeof input === "string" ? undefined : input.mediaType);
@@ -80,15 +116,13 @@ export class DocWenCapabilityService {
     const machineCapabilities = projection.capabilities.filter((capability) =>
       capabilitySupportsSourceMediaType(capability, mediaType)
       && capability.availability !== "unavailable");
-    if (machineCapabilities.length === 0) {
-      throw new LocalCliError(
-        "cli_capability_unavailable",
-        "DocWen does not expose a Machine capability for the inspected media type.",
-        { mediaType },
-      );
-    }
     const routes = machineCapabilities.map(toRuntimeRoute).filter((route): route is RuntimeRoute => route !== null);
+    const advisory = projection.markdownWordUpgrade;
+    const markdownWordUpgrade = advisory?.capability_id === MARKDOWN_SOURCE_TO_DOCX_CAPABILITY_ID
+      && inspection.supportedActions.includes("convert") && mediaType === CONVERSION_MEDIA_TYPES.md
+      && isCurrentSourceMarkdownToDocxCapability(advisory);
     return {
+      ...(markdownWordUpgrade ? { markdownWordUpgrade: true } : {}),
       inspection,
       admittedFormat,
       machineCapabilities,
@@ -104,10 +138,11 @@ export class DocWenCapabilityService {
   async requireAction(input: TaskInput | string, action: string, signal?: AbortSignal): Promise<FileCapability> {
     const capability = await this.forFile(input, signal);
     if (!this.supportsAction(capability, action)) {
+      if (action === "convert" && capability.markdownWordUpgrade) requireMarkdownUpgrade();
       throw new LocalCliError(
-        "cli_invalid_envelope",
+        "cli_capability_unavailable",
         `DocWen does not advertise ${action} for this file through Machine v2.`,
-        { action, supportedActions: capability.inspection.supportedActions },
+        { action, mediaType: capability.admittedFormat.mediaType, supportedActions: capability.inspection.supportedActions },
       );
     }
     return capability;
@@ -141,13 +176,23 @@ export class DocWenCapabilityService {
   requireConversionRoute(capability: FileCapability, target: ConvertTarget, optimizationId?: string): RuntimeRoute {
     const route = this.findConversionRoute(capability, target, optimizationId);
     if (!route) {
+      if (target === "docx" && optimizationId === undefined && capability.markdownWordUpgrade) requireMarkdownUpgrade();
       throw new LocalCliError(
-        "cli_invalid_envelope",
-        `DocWen does not advertise a Machine conversion capability to ${target} for this file.`,
+        "cli_capability_unavailable",
+        `DocWen does not advertise a usable Machine conversion capability to ${target} for this file.`,
         { source: capability.source.id, target, optimizationId },
       );
     }
     return route;
+  }
+
+  async combinedWord(signal: AbortSignal) {
+    const { items, capability } = await this.client.combinedWordTemplates(signal);
+    const route = toRuntimeRoute(capability);
+    if (!route?.available || route.target !== "docx" || route.source !== CONVERSION_MEDIA_TYPES.md
+      || !route.options.includes("template_name") || !route.options.includes("source_segments")
+      || !route.options.includes("resource_bindings")) requireMarkdownUpgrade();
+    return { items, route };
   }
 
   requireTaskInputs(route: RuntimeRoute, inputs: readonly TaskInput[]): void {
@@ -211,22 +256,17 @@ export class DocWenCapabilityService {
     return cached;
   }
 
-  /** Sidebar discovery may share a file-open inspection; actions always inspect their own input. */
+  /** Sidebar and file-menu previews may share discovery. Commands always inspect their own input. */
   async previewFile(filePath: string, signal: AbortSignal, refresh: boolean): Promise<FileCapability> {
     signal.throwIfAborted();
     const pending = this.preloadRequests.get(filePath);
     if (pending) {
-      // Closing the panel releases this caller. Navigation still owns the inspection and its cache entry.
-      let abort!: () => void;
-      const cancelled = new Promise<never>((_, reject) => {
-        abort = () => reject(signal.reason instanceof Error ? signal.reason
-          : new LocalCliError("cli_cancelled", "Sidebar discovery was cancelled."));
-        signal.addEventListener("abort", abort, { once: true });
-      });
+      // Closing a preview releases this caller. The preload still owns inspection and its cache entry.
+      pending.waiters++;
       try {
-        await Promise.race([pending.promise, cancelled]);
+        await waitForDiscovery(pending.promise, signal);
       } finally {
-        signal.removeEventListener("abort", abort);
+        pending.waiters--;
       }
       signal.throwIfAborted();
       pending.controller.signal.throwIfAborted();
@@ -234,12 +274,17 @@ export class DocWenCapabilityService {
     const cached = this.peek(filePath);
     if (pending && cached instanceof Error) throw cached;
     if ((!refresh || pending) && cached && !(cached instanceof Error)) return cached;
-    return this.forFile(filePath, signal);
+    return this.discoverFile(filePath, signal, "watchers");
   }
 
   preload(filePath: string, mode: "refresh" | "if-needed" = "refresh"): Promise<void> {
+    const navigation = mode === "if-needed";
+    if (navigation) this.latestNavigation = filePath;
     const existing = this.preloadRequests.get(filePath);
-    if (existing && this.isCurrentPreload(filePath, existing)) return existing.promise;
+    if (existing && this.isCurrentPreload(filePath, existing)) {
+      if (!navigation) existing.navigation = false;
+      return existing.promise;
+    }
     if (mode === "if-needed") {
       const cached = this.peek(filePath);
       if (cached && !(cached instanceof Error)) return Promise.resolve();
@@ -247,12 +292,24 @@ export class DocWenCapabilityService {
 
     const controller = new AbortController();
     const generation = this.generation;
-    let request!: PreloadRequest;
+    const request: PreloadRequest = {
+      filePath, controller, generation, navigation, waiters: 0,
+      get promise() { return promise; },
+    };
     const inspect = async (): Promise<FileCapability> => {
+      // Skip obsolete navigation before opening a process. Visible previews and
+      // explicit menu requests still own their place in the serial queue.
+      if (request.navigation && !request.waiters && this.latestNavigation !== filePath) controller.abort();
       if (controller.signal.aborted || generation !== this.generation) {
         throw new LocalCliError("cli_cancelled", "Superseded background inspection.");
       }
-      return this.forFile(filePath, controller.signal);
+      this.running = request;
+      try {
+        return await this.discoverFile(filePath, controller.signal, "watchers");
+      } finally {
+        this.running = undefined;
+        if (this.preloadRequests.get(filePath) !== request) controller.abort();
+      }
     };
     const promise = (this.preloadTail ? this.preloadTail.then(inspect) : inspect()).then(
       (capability) => {
@@ -267,53 +324,70 @@ export class DocWenCapabilityService {
       if (this.preloadRequests.get(filePath) === request) this.preloadRequests.delete(filePath);
       if (this.preloadTail === promise) this.preloadTail = null;
     });
-    request = { controller, generation, promise };
     this.preloadRequests.set(filePath, request);
     this.preloadTail = promise;
     return promise;
   }
 
-  invalidate(filePath?: string): void {
+  invalidate(filePath?: string, reason?: "edit"): void {
     if (filePath) {
       const request = this.preloadRequests.get(filePath);
       this.preloadRequests.delete(filePath);
       this.fileCache.delete(filePath);
-      request?.controller.abort();
+      // Edits invalidate the result immediately. Let a running read-only navigation
+      // finish normally instead of force-stopping the owner on every save.
+      if (reason !== "edit" || !request?.navigation || this.running !== request) request?.controller.abort();
+      if (reason !== "edit" && this.running?.filePath === filePath) this.running.controller.abort();
       return;
     }
+    this.latestNavigation = undefined;
     const requests = [...this.preloadRequests.values()];
     this.preloadRequests.clear();
     this.fileCache.clear();
+    this.running?.controller.abort();
     for (const request of requests) request.controller.abort();
   }
 
   reset(): void {
     ++this.generation;
-    this.projectionController.abort();
-    this.projectionController = new AbortController();
+    for (const request of this.inFlightProjections) request.controller.abort();
+    this.refresh();
+  }
+
+  /** Reload discovery while active file actions retain their acquired projection. */
+  refresh(): void {
+    const previous = this.projectionRequest;
     this.projectionRequest = null;
     this.invalidate();
+    if (previous) this.abortUnusedProjection(previous);
   }
 
   dispose(): void {
     this.reset();
   }
 
-  private projection(): Promise<RuntimeCapabilityProjection> {
-    const current = this.projectionRequest;
-    if (current?.generation === this.generation) return current.promise;
-
-    const generation = this.generation;
-    let request!: ProjectionRequest;
-    const promise = this.client.runtimeCapabilities(this.projectionController.signal).catch((error) => {
-      if (this.projectionRequest === request) {
-        this.projectionRequest = null;
-      }
-      throw error;
-    });
-    request = { generation, promise };
+  private projection(): ProjectionRequest {
+    if (this.projectionRequest) return this.projectionRequest;
+    const controller = new AbortController();
+    const request: ProjectionRequest = {
+      controller,
+      activeActions: 0,
+      watchers: 0,
+      promise: this.client.runtimeCapabilities(controller.signal).catch((error) => {
+        if (this.projectionRequest === request) this.projectionRequest = null;
+        throw error;
+      }).finally(() => { this.inFlightProjections.delete(request); }),
+    };
+    this.inFlightProjections.add(request);
     this.projectionRequest = request;
-    return promise;
+    return request;
+  }
+
+  private abortUnusedProjection(request: ProjectionRequest): void {
+    const isCurrent = this.projectionRequest === request;
+    if (request.activeActions || (isCurrent && request.watchers) || !this.inFlightProjections.has(request)) return;
+    if (isCurrent) this.projectionRequest = null;
+    request.controller.abort();
   }
 
   private remember(filePath: string, result: FileCapability | Error): void {
@@ -329,6 +403,22 @@ export class DocWenCapabilityService {
     return this.preloadRequests.get(filePath) === request
       && request.generation === this.generation
       && !request.controller.signal.aborted;
+  }
+}
+
+async function waitForDiscovery<T>(pending: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return pending;
+  let abort!: () => void;
+  const cancelled = new Promise<never>((_, reject) => {
+    abort = () => reject(signal.reason instanceof Error ? signal.reason
+      : new LocalCliError("cli_cancelled", "Capability discovery was cancelled."));
+    signal.addEventListener("abort", abort, { once: true });
+    if (signal.aborted) abort();
+  });
+  try {
+    return await Promise.race([pending, cancelled]);
+  } finally {
+    signal.removeEventListener("abort", abort);
   }
 }
 
@@ -373,7 +463,9 @@ function capabilitySupportsSourceMediaType(capability: MachineCapability, mediaT
     slot.role === "source" && slot.media_types.includes(mediaType));
 }
 
-function isCurrentSourceMarkdownToDocxCapability(capability: MachineCapability): boolean {
+function isCurrentSourceMarkdownToDocxCapability(
+  capability: NonNullable<RuntimeCapabilityProjection["markdownWordUpgrade"]>,
+): boolean {
   if (
     capability.operation !== "convert"
     || capability.input_shape.undeclared_roles !== "reject"

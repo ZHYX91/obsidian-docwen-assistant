@@ -1,3 +1,5 @@
+import type { SegmentEvidence } from "@zhyx91/docwen-machine-client";
+
 export type LocalCliErrorCode =
   | "cli_path_not_configured"
   | "cli_alias_not_found"
@@ -37,6 +39,11 @@ export class LocalCliError extends Error {
   }
 }
 
+export function isUnconfirmedCleanupFailure(error: unknown): error is LocalCliError {
+  return error instanceof LocalCliError && error.code === "cli_cleanup_failed"
+    && error.details.cleanupState !== "confirmed";
+}
+
 export class RemoteMachineError extends Error {
   constructor(
     readonly category: string,
@@ -44,8 +51,13 @@ export class RemoteMachineError extends Error {
     message: string,
     readonly retryable = false,
     readonly details: Record<string, unknown> = {},
+    readonly segmentEvidence?: SegmentEvidence,
   ) {
     super(message);
     this.name = "RemoteMachineError";
   }
+}
+
+export function requireMarkdownUpgrade(): never {
+  throw new LocalCliError("cli_incompatible_version", "Markdown export requires DocWen Machine 2.1 with resource analysis and bound export.", { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } });
 }

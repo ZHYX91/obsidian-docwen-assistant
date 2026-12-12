@@ -2,6 +2,10 @@
 export interface Translations {
   exportReviewTitle: string;
   exportReviewSource: string;
+  exportReviewOrder: string;
+  exportReviewFirstNote: string;
+  exportReviewImages: string;
+  exportReviewWarnings: string;
   exportReviewTarget: string;
   exportReviewTemplate: string;
   exportReviewOptimization: string;
@@ -61,6 +65,7 @@ export interface Translations {
   contextMenuSubmenuTitle: string;
   contextMenuConvertToMd: string;
   contextMenuConvertToDocx: string;
+  contextMenuCombineDocx: string;
   contextMenuConvertToXlsx: string;
   contextMenuAddNumbering: string;
   contextMenuRemoveNumbering: string;
@@ -128,13 +133,23 @@ export interface Translations {
   settingsRetry: string;
   settingsSchemaReadOnlyTitle: string;
   settingsSchemaReadOnlyDesc: string;
+  settingsInvalidData: string;
   settingsDoctorDesc: string;
   settingsCheckConnection: string;
   dialogExportDirectory: string;
   dialogDetails: string;
   errorOperationFailed: string;
+  errorLinkMetadata: string;
+  errorLinkMissing: string;
+  errorCleanupUnconfirmed: string;
+  errorMarkdownSourceLimit: string;
+  errorMarkdownImageLimit: string;
   errorImageMetadata: string;
   errorImageMissing: string;
+  errorBoundExportUnavailable: string;
+  errorCombineConflict: string;
+  errorCombineFence: string;
+  errorCombineDuplicate: string;
   errorDocWenInternal: string;
   errorDocumentProofreadUnavailable: string;
   errorCapabilityUnavailable: string;

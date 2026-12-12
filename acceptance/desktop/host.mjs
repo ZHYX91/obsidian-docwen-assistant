@@ -3,10 +3,19 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
+import { runNumberWikiHostProbes } from "./number-wiki.mjs";
 import { runGraphTableHostProbes } from "./graph-tables.mjs";
+import { runAssistantOutputHostProbes } from "./assistant-output-conflicts.mjs";
 import { runAssistantContextHostProbes } from "./assistant-context.mjs";
+import { runChronoTaskWriteHostProbes } from "./chrono-task-writes.mjs";
+import { runChronoModalDirectionHostProbes } from "./chrono-modal-direction.mjs";
+import { runFolderContentsWriteHostProbes } from "./folder-contents-writes.mjs";
+import { runStructuralCellWriteHostProbes } from "./structural-cell-writes.mjs";
+import { runStructuralInsertHostProbes } from "./structural-insert.mjs";
+import { runStructuralOwnedHtmlHostProbes } from "./structural-owned-html.mjs";
 import { shouldCaptureSettingsPage, visitSettingsPages } from "./settings-evidence.mjs";
 
 const settingsScreenshotMode = process.env.OBSIDIAN_SETTINGS_SCREENSHOTS ?? "representative";
@@ -14,6 +23,13 @@ assert.ok(["representative", "full"].includes(settingsScreenshotMode), "Unknown 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
 const evidence = path.join(work, "evidence");
 await mkdir(evidence, { recursive: true });
+const { wikiLine, coreKind, core, coreArchiveSha256 } = JSON.parse(await readFile(path.join(evidence, "builds.json"), "utf8"));
+const historical = coreKind === "published-release" && core === "0.24.2"
+  && coreArchiveSha256 === "a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211";
+const sourceCore = Boolean(process.env.DOCWEN_SOURCE_CORE_SHA);
+assert.equal(coreKind, sourceCore ? "source-checkout-not-release-bundle" : "published-release");
+assert.ok(["[[Wiki navigation target]]", "\\![[Wiki navigation target]]"].includes(wikiLine));
+if (sourceCore) assert.equal(wikiLine, "\\![[Wiki navigation target]]");
 const captures = [];
 const peers = JSON.parse(await readFile(new URL("./projects.json", import.meta.url), "utf8"));
 const executable = path.join(process.env.RUNNER_TEMP, "obsidian-release/opt/Obsidian/obsidian");
@@ -28,7 +44,7 @@ for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk =
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
 });
 
-async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode },
+async function runInVault({ wikiLine, extendedPeers, ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode, historicalFixture },
   visitSettingsPages, shouldCaptureSettingsPage) {
   const app = globalThis.app;
   const delay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
@@ -36,7 +52,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const until = async (read, label, milliseconds = 30000) => {
     const start = Date.now();
     while (Date.now() - start < milliseconds) {
-      const value = read();
+      const value = await read();
       if (value) return value;
       await delay(100);
     }
@@ -51,14 +67,32 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const contrast = [];
   const timingsMs = { settingsMatrix: 0, settingsScreenshots: 0 };
   const result = { checks, failures, settingsCoverage, toggleGeometryFailures, limitations, peerResults, contrast,
-    settingsScreenshotMode, timingsMs };
+    extendedPeers, settingsScreenshotMode, timingsMs, settingsClosures: [], foregroundRequests: [] };
   window.desktopProbeResult = result;
+  const focusedWindowContext = () => ({
+    mainFocused: document.hasFocus(),
+    activeWindowIsMain: window.activeWindow === window,
+    activeWindowClosed: window.activeWindow?.closed ?? null,
+    activeWindowTitle: window.activeWindow?.document?.title ?? null,
+    activeDocumentIsMain: window.activeDocument === document,
+    activeDocumentTitle: window.activeDocument?.title ?? null,
+    activeDocumentOwnerClosed: window.activeDocument?.defaultView?.closed ?? null,
+  });
   const paint = async (doc = document) => {
     const win = doc.defaultView;
     // An occluded Electron window can pause rAF. Activate it through the desktop
     // driver before waiting for paint, instead of waiting to request activation.
     win.desktopProbeForeground = true;
     await until(() => win.desktopProbeForeground === null, "target window to become foreground", 10000);
+    const observed = { ...win.desktopProbeForegroundResult, beforeOwnerCheck: focusedWindowContext() };
+    result.foregroundRequests.push(observed);
+    check(!observed.error, "Native foreground failed: " + observed.error);
+    // CDP can focus a WebContents while Obsidian still routes dialogs to a
+    // closed native Settings window. Require the actual owner selected by the
+    // OS focus event; never assign Obsidian's active-window globals ourselves.
+    await until(() => window.activeWindow === win && window.activeDocument === doc,
+      "host active window and document to match the native foreground owner", 10000);
+    observed.afterOwnerCheck = focusedWindowContext();
     let painted = false;
     let frame = win.requestAnimationFrame(() => {
       frame = win.requestAnimationFrame(() => { painted = true; });
@@ -96,10 +130,13 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   const closeSettings = async () => {
     const container = app.setting.activeTab?.containerEl;
     const owner = container?.ownerDocument.defaultView;
+    const observed = { tab: app.setting.activeTab?.id, ownerTitle: container?.ownerDocument.title,
+      separateWindow: owner !== window, before: focusedWindowContext() };
     app.setting.close();
     await until(() => owner && owner !== window ? owner.closed
       : !container?.isConnected || container.getBoundingClientRect().width === 0, "settings window to close");
     window.focus();
+    result.settingsClosures.push({ ...observed, ownerClosed: owner?.closed ?? null, after: focusedWindowContext() });
   };
   const resizeWindow = async (doc, width, height) => {
     const win = doc.defaultView;
@@ -406,7 +443,10 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     check(app.plugins.enabledPlugins.has(id), "Plugin was not enabled: " + id);
   }
   checks.push("all seven plugin instances loaded together");
-  app.setting.close();
+  // The first Settings surface may be a separate native window. Finish its
+  // close before opening Appearance; otherwise that close can destroy the new
+  // window while its document is awaiting the driver's foreground handshake.
+  await closeSettings();
   const visibleModal = () => [...document.querySelectorAll(".modal-container")].reverse()
     .find(node => node.getBoundingClientRect().width > 0 && getComputedStyle(node).visibility !== "hidden");
   const describeModal = modal => JSON.stringify({
@@ -458,6 +498,37 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
   await editing.view.save();
   check((await app.vault.read(source)) === changed, "Renderer editor changes did not persist to Vault");
   checks.push("Markdown editor transaction persisted to the vault");
+  result.sourceSnapshots = { path: source.path, before: changed };
+  const wikiToken = "[[Wiki navigation target]]";
+  const wikiCase = wikiLine === wikiToken ? "plain" : "escaped";
+  check(changed.split("\n").includes(wikiLine) && changed.split(wikiToken).length === 2,
+    "The editor did not preserve the exact " + wikiCase + " WikiLink fixture");
+  result.wikiNavigation = { token: wikiToken, wikiCase, wikiLine,
+    expectedHref: `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=Wiki%20navigation%20target.md` };
+  try {
+    const wikiReference = await until(() => app.metadataCache.getFileCache(source)?.links
+      ?.find(link => link.original === wikiToken), "ordinary WikiLink metadata");
+    check(wikiReference.position.start.offset === changed.indexOf(wikiToken)
+      && wikiReference.position.end.offset === changed.indexOf(wikiToken) + wikiToken.length,
+    "The WikiLink does not have exact current host offsets");
+    check(!app.metadataCache.getFileCache(source)?.embeds?.some(embed => embed.original.includes(wikiToken)),
+      "The host treated ordinary navigation as an embed");
+    await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "preview" }, active: true });
+    const wikiAnchor = await until(() => [...editing.view.containerEl.querySelectorAll("a.internal-link")]
+      .find(link => link.getAttribute("data-href") === "Wiki navigation target"),
+    "rendered ordinary WikiLink");
+    check(wikiAnchor.textContent === "Wiki navigation target" && !wikiAnchor.closest(".internal-embed"),
+      "The ordinary WikiLink did not render as navigation");
+    Object.assign(result.wikiNavigation, { metadata: wikiReference, href: wikiAnchor.getAttribute("href") });
+    await screenshot("assistant-" + wikiCase + "-wiki-reading");
+    checks.push("Assistant: " + wikiCase + " WikiLink rendered as navigation with exact real host metadata");
+  } catch (error) {
+    failures.push("Assistant " + wikiCase + " WikiLink: " + String(error));
+    await screenshot("assistant-" + wikiCase + "-wiki-failure");
+  } finally {
+    await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "source" }, active: true });
+    check(editing.view.editor.getValue() === changed, "WikiLink Reading/source transition changed the original note");
+  }
   const chronoPlugin = app.plugins.plugins["chrono-notes"];
   app.setting.open();
   const chronoSettings = app.setting.openTabById("chrono-notes");
@@ -465,20 +536,85 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     '[data-tab-id="extensions-and-integrations"]',
   ), "Chrono Extensions and integrations tab");
   extensionTab.click();
-  const holidayRegion = await until(() => chronoSettings.containerEl.querySelector(
-    '[data-chrono-settings-control="holiday-region-0"]',
-  ), "Chrono first holiday-region selector");
+  const chronoSettingsDoc = chronoSettings.containerEl.ownerDocument;
+  const showChronoControl = async name => {
+    // Activating a separate Settings window may restore its previous scroll.
+    // Bring it forward first, then scroll the current control into the viewport.
+    await paint(chronoSettingsDoc);
+    const control = await until(() => chronoSettings.containerEl.querySelector(
+      `[data-chrono-settings-control="${name}"]`,
+    ), "Chrono selector " + name);
+    control.scrollIntoView({ block: "center" });
+    await paint(chronoSettingsDoc);
+    await until(() => {
+      const rect = control.getBoundingClientRect();
+      return control.isConnected && rect.width > 0 && rect.height > 0 && rect.top >= 0
+        && rect.bottom <= chronoSettingsDoc.defaultView.innerHeight;
+    }, "visible Chrono selector " + name);
+    return control;
+  };
+  if (extendedPeers) {
+    const calendarChoice = await showChronoControl("calendar-extension-0");
+    check(calendarChoice.value === "" && chronoPlugin.settings.calendarExtensions.length === 0,
+      "Calendar selection did not start empty");
+    check(chronoPlugin.settings.holidayRegions.length === 0, "Holiday selection did not start empty");
+    result.chronoEmptySelections = { before: { calendarExtensions: [], holidayRegions: [] } };
+    await screenshot("chrono-first-calendar-before", chronoSettingsDoc);
+    calendarChoice.value = "chinese-lunar";
+    calendarChoice.dispatchEvent(new Event("change", { bubbles: true }));
+    await until(() => chronoPlugin.settings.calendarExtensions.length === 1
+      && chronoPlugin.settings.calendarExtensions[0] === "chinese-lunar", "saved first calendar selection");
+    check((await showChronoControl("calendar-extension-0")).value === "chinese-lunar", "Calendar control did not retain its choice");
+    await screenshot("chrono-first-calendar-after", chronoSettingsDoc);
+  }
+  const holidayRegion = await showChronoControl("holiday-region-0");
+  check(holidayRegion.value === "", "Holiday control did not start empty");
+  await screenshot("chrono-first-holiday-region-before", chronoSettings.containerEl.ownerDocument);
   holidayRegion.value = "cn";
   holidayRegion.dispatchEvent(new Event("change", { bubbles: true }));
-  await until(() => chronoPlugin.settings.holidayRegions.includes("cn"), "saved Mainland China holiday selection");
+  await until(() => chronoPlugin.settings.holidayRegions.length === 1
+    && chronoPlugin.settings.holidayRegions[0] === "cn", "saved Mainland China holiday selection");
+  check((await showChronoControl("holiday-region-0")).value === "cn", "Holiday control did not retain its choice");
+  if (extendedPeers) {
+    result.chronoEmptySelections.after = await until(async () => {
+      const saved = JSON.parse(await app.vault.adapter.read(".obsidian/plugins/chrono-notes/data.json"));
+      return saved.calendarExtensions?.length === 1 && saved.calendarExtensions[0] === "chinese-lunar"
+        && saved.holidayRegions?.length === 1 && saved.holidayRegions[0] === "cn"
+        ? { calendarExtensions: saved.calendarExtensions, holidayRegions: saved.holidayRegions } : null;
+    }, "both calendar choices persisted to the disposable vault");
+    await screenshot("chrono-first-holiday-region-after", chronoSettings.containerEl.ownerDocument);
+  }
   await closeSettings();
-  checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
+  checks.push(extendedPeers ? "Chrono: selected and persisted a calendar and holiday region from empty real settings controls"
+    : "Chrono: selected and persisted a holiday region through the real first-use settings control");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
-  await until(() => calendar.view.contentEl.querySelector("button"), "calendar content");
+  await until(() => app.workspace.activeLeaf === calendar && calendar.view.contentEl.querySelector("button")
+    && calendar.view.contentEl.getBoundingClientRect().width > 0, "completed calendar activation");
   await screenshot("chrono-calendar");
   try {
+    // A programmatic leaf activation does not establish the native window's
+    // pointer focus after a separate Settings window closes on every host.
+    // Use the visible current Month control before invoking the registered
+    // jump command, matching a user who returns to the calendar.
+    const month = [...calendar.view.contentEl.querySelectorAll("button")]
+      .find(control => control.textContent.trim() === "Month");
+    check(month, "Month calendar control unavailable before jump");
+    const rect = month.getBoundingClientRect();
+    check(rect.width > 0 && rect.height > 0, "Month calendar control is not visible before jump");
+    const focusBefore = focusedWindowContext();
+    window.desktopProbePointer = { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2, button: "left" };
+    await until(() => window.desktopProbePointer === null, "trusted return to the calendar");
+    await until(() => document.hasFocus(), "native calendar window focus");
+    result.calendarJumpContext = { before: focusBefore, after: focusedWindowContext(),
+      settingsClose: result.settingsClosures.at(-1), activeElement: document.activeElement?.textContent?.trim() };
     check(app.commands.executeCommandById("chrono-notes:jump-to-date"), "Jump to date command unavailable");
+    result.calendarJumpContext.afterCommand = focusedWindowContext();
+    result.calendarJumpContext.modalDocuments = [...new Set([document, window.activeDocument])].filter(Boolean)
+      .map(doc => ({ title: doc.title, ownerClosed: doc.defaultView?.closed ?? null,
+        modals: [...doc.querySelectorAll(".modal")].map(modal => ({ title: modal.querySelector(".modal-title")?.textContent,
+          width: modal.getBoundingClientRect().width, inputs: [...modal.querySelectorAll("input")]
+            .map(input => ({ label: input.getAttribute("aria-label"), type: input.type })) })) }));
     const input = await until(() => document.querySelector('.modal input[aria-label="Date"]'), "jump date input");
     input.value = "2026-10-01";
     input.dispatchEvent(new Event("input", { bubbles: true }));
@@ -665,30 +801,85 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     item.textContent.includes(templateName)), "English Word template");
   window.desktopProbeInput = "folder";
   template.click();
-  const summary = await until(() => {
-    if (window.desktopFolderError) throw new Error(window.desktopFolderError);
-    return document.querySelector(".docwen-export-summary");
-  }, "export review with the chosen output directory", 60000);
-  const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
-  check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
-    && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
-  await screenshot("assistant-export-review");
-  summary.closest(".modal").querySelector("button.mod-cta").click();
-  await until(() => [...document.querySelectorAll(".notice")].some(notice => notice.textContent.includes("Exported: ")),
-    "Word export completion notice", 60000);
-  check(await app.vault.read(source) === changed, "Word export modified the original source note");
-  checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
+  if (historicalFixture) {
+    const modal = await until(() => {
+      if (window.desktopFolderError) throw new Error(window.desktopFolderError);
+      check(!document.querySelector(".docwen-export-summary"), "A 2.0-only Core reached bound export review");
+      return document.querySelector(".docwen-error-details")?.closest(".modal");
+    }, "visible Machine 2.1 upgrade guidance", 60000);
+    check(window.desktopProbeInput === "sent folder", "Upgrade guidance preceded the native folder choice");
+    const summary = modal.querySelector(".modal-content > p");
+    check(summary?.getClientRects().length && summary.textContent.includes("Machine 2.1")
+      && summary.textContent.includes("Update DocWen"), "Missing visible upgrade guidance");
+    const diagnostics = JSON.parse(modal.querySelector(".docwen-error-details pre").textContent);
+    check(diagnostics.code === "cli_incompatible_version" && diagnostics.details.sentProtocol?.minor === 1,
+      "The failure did not identify the unsupported 2.1 view");
+    result.export = { scope: "historical-upgrade", notices: [summary.textContent], diagnostics };
+    await screenshot("assistant-upgrade-required");
+    await key("Escape", 27);
+    await until(() => !modal.isConnected, "dismissed upgrade guidance");
+    checks.push("Assistant displayed the Machine 2.1 upgrade message before export review");
+  } else {
+    const summary = await until(() => {
+      if (window.desktopFolderError) throw new Error(window.desktopFolderError);
+      return document.querySelector(".docwen-export-summary");
+    }, "export review with the chosen output directory", 60000);
+    const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
+    const images = [...summary.querySelectorAll("dt")].find(row => row.textContent.trim() === "External images");
+    check(images?.nextElementSibling?.textContent.trim() === "1", "Expected one bound image before confirmation");
+    check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
+      && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
+    await screenshot("assistant-export-review");
+    result.export = { scope: "bound-export", notices: [], diagnostics: null };
+    summary.closest(".modal").querySelector("button.mod-cta").click();
+    const outcome = await until(() => {
+      const notices = [...document.querySelectorAll(".notice")];
+      for (const notice of notices) if (!result.export.notices.includes(notice.textContent)) result.export.notices.push(notice.textContent);
+      const failure = notices.find(notice => notice.textContent.includes("Export failed:"));
+      if (failure) return { failure };
+      const details = document.querySelector(".docwen-error-details");
+      if (details?.closest(".modal")?.textContent.includes("Export failed:")) return { details };
+      return notices.some(notice => notice.textContent.includes("Exported: ")) ? { success: true } : null;
+    }, "Word export completion or visible failure", 60000);
+    if (!outcome.success) {
+      const detailsButton = [...(outcome.failure?.querySelectorAll("button") ?? [])]
+        .find(button => button.textContent === "Technical details");
+      detailsButton?.click();
+      const details = outcome.details ?? await until(() => document.querySelector(".docwen-error-details"),
+        "Word export technical details");
+      result.export.diagnostics = details.querySelector("pre")?.textContent ?? details.textContent;
+      if (!details.open) details.querySelector("summary").click();
+      throw new Error("Visible Word export failure: " + result.export.diagnostics);
+    }
+    check(await app.vault.read(source) === changed, "Word export modified the original source note");
+    checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
+  }
   } catch (error) {
     failures.push("Assistant export: " + String(error));
     await screenshot("assistant-export-failure");
     await key("Escape", 27);
+  } finally {
+    result.sourceSnapshots.after = await app.vault.read(source);
+    if (result.sourceSnapshots.after !== changed) failures.push("Assistant export changed its original source note");
   }
   for (const [name, probe] of [
+    ...(extendedPeers ? [
+      ["chrono-task-writes", app => globalThis.runChronoTaskWriteHostProbes(app, { screenshot, paint })],
+      ["chrono-modal-direction", app => globalThis.runChronoModalDirectionHostProbes(app, { screenshot, paint, closeSettings })],
+    ] : []),
     ["assistant-context", app => globalThis.runAssistantContextHostProbes(app, {
       screenshot, chooseTheme, closeSettings, resizeWindow, paint,
     })],
     ["number-property", globalThis.runNumberPropertyHostProbes],
-    ["graph-tables", globalThis.runGraphTableHostProbes],
+    ["graph-tables", app => globalThis.runGraphTableHostProbes(app, { screenshot, paint })],
+    ...(extendedPeers ? [
+      ["number-wiki", app => globalThis.runNumberWikiHostProbes(app, { screenshot, paint, closeSettings })],
+      ["folder-contents-writes", app => globalThis.runFolderContentsWriteHostProbes(app, { screenshot, paint })],
+      ["structural-cell-writes", app => globalThis.runStructuralCellWriteHostProbes(app, { screenshot, paint })],
+      ["structural-insert", app => globalThis.runStructuralInsertHostProbes(app, { screenshot, paint })],
+      ["structural-owned-html", app => globalThis.runStructuralOwnedHtmlHostProbes(app, { screenshot, paint })],
+    ] : []),
+    ["assistant-output", app => globalThis.runAssistantOutputHostProbes(app, { outputDirectory, historicalFixture, screenshot, paint, key })],
   ]) {
     try {
       const result = await probe(app);
@@ -697,6 +888,11 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
       failures.push(...(result.failures ?? []));
       limitations.push(...(result.limitations ?? []));
     } catch (error) {
+      if (name === "assistant-output") peerResults[name] = { cases: window.desktopAssistantOutputCases ?? [], error: String(error) };
+      if (error.hostProbeResult) {
+        peerResults[name] = error.hostProbeResult;
+        checks.push(...error.hostProbeResult.checks);
+      }
       failures.push(name + ": " + String(error));
       await screenshot(name + "-failure");
       await key("Escape", 27);
@@ -749,12 +945,33 @@ async function remote(url) {
   };
 }
 
-async function chooseNativeFolder(directory) {
+async function chooseNativeFolder(directory, format, target) {
   const xdo = (...args) => spawnSync("xdotool", args, { encoding: "utf8", timeout: 3000 });
-  const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — DOCX — Choose output folder$").stdout?.trim();
+  const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — " + format + " — Choose output folder$").stdout?.trim();
   const deadline = Date.now() + 20000;
   let id;
-  while (!(id = dialog()) && Date.now() < deadline) await delay(100);
+  while (!(id = dialog()) && Date.now() < deadline) {
+    // A failed menu lookup or export can show an error before any GTK dialog exists.
+    // Keep its redacted technical evidence instead of reporting a folder timeout.
+    const failure = await target.evaluate("document.querySelector('.modal .docwen-error-details pre')?.textContent");
+    if (failure) {
+      let diagnostic;
+      try { diagnostic = JSON.parse(failure); }
+      catch { throw new Error("DocWen showed invalid diagnostics before folder selection"); }
+      assert.ok(diagnostic?.redacted === true, "Expected redacted DocWen diagnostics");
+      const code = value => typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$/u.test(value) ? value : undefined;
+      const summary = {
+        code: code(diagnostic.code), phase: code(diagnostic.details?.phase),
+        systemCode: code(diagnostic.details?.systemCode),
+        primaryCode: code(diagnostic.details?.primaryCode), primaryPhase: code(diagnostic.details?.primaryPhase),
+        cleanupState: code(diagnostic.details?.cleanupState), ownershipState: code(diagnostic.details?.ownershipState),
+        ownerStatus: code(diagnostic.details?.ownerStatus),
+        warnings: Array.isArray(diagnostic.warnings) ? diagnostic.warnings.map(item => code(item?.code)).filter(Boolean) : [],
+      };
+      throw new Error("DocWen stopped before the " + format + " folder dialog: " + JSON.stringify(summary));
+    }
+    await delay(100);
+  }
   assert.ok(id, "Native DocWen output folder dialog did not open");
   const send = (...args) => {
     const result = xdo(...args);
@@ -798,8 +1015,26 @@ async function driveDesktop(stopped, outputDirectory) {
       try {
         target = await remote(page.webSocketDebuggerUrl);
         if (await target.evaluate("globalThis.desktopProbeForeground")) {
-          await target.call("Page.bringToFront");
-          await target.evaluate("globalThis.desktopProbeForeground = null");
+          let result;
+          try {
+            await target.call("Page.bringToFront");
+            const title = await target.evaluate("document.title");
+            const pattern = "^" + title.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&") + "$";
+            const found = spawnSync("xdotool", ["search", "--onlyvisible", "--name", pattern], { encoding: "utf8", timeout: 3000 });
+            const ids = (found.stdout ?? "").trim().split("\n").filter(Boolean);
+            assert.equal(ids.length, 1, "Expected one visible foreground owner for " + title);
+            const raised = spawnSync("xdotool", ["windowraise", ids[0]], { encoding: "utf8", timeout: 3000 });
+            assert.equal(raised.status, 0, raised.stderr || String(raised.error));
+            const focused = spawnSync("xdotool", ["windowfocus", "--sync", ids[0]], { encoding: "utf8", timeout: 3000 });
+            assert.equal(focused.status, 0, focused.stderr || String(focused.error));
+            const current = spawnSync("xdotool", ["getwindowfocus"], { encoding: "utf8", timeout: 3000 });
+            assert.equal(current.status, 0, current.stderr || String(current.error));
+            const focusedWindowId = current.stdout.trim();
+            assert.equal(focusedWindowId, ids[0], "Native focus did not reach the requested owner");
+            result = { title, windowId: ids[0], focusedWindowId, focusStatus: focused.status };
+          } catch (error) { result = { error: error.message }; }
+          await target.evaluate("globalThis.desktopProbeForegroundResult = " + JSON.stringify(result)
+            + "; globalThis.desktopProbeForeground = null");
         }
         const resize = await target.evaluate("globalThis.desktopProbeResize");
         if (resize) {
@@ -872,10 +1107,28 @@ async function driveDesktop(stopped, outputDirectory) {
         if (pointer) {
           await target.call("Page.bringToFront");
           const point = { x: pointer.x, y: pointer.y };
-          await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
-          if (pointer.button !== "hover") {
-            for (const type of ["mousePressed", "mouseReleased"]) {
-              await target.call("Input.dispatchMouseEvent", { type, ...point, button: pointer.button ?? "left", clickCount: 1 });
+          if (pointer.native) {
+            let result;
+            try {
+              assert.equal(pointer.button, "left", "Only a left native diagnostic click is supported");
+              const owner = await target.evaluate("globalThis.desktopProbeForegroundResult");
+              assert.ok(owner?.windowId && !owner.error, "Native pointer owner was not established");
+              const moved = spawnSync("xdotool", ["mousemove", "--sync", "--window", owner.windowId,
+                String(Math.round(point.x)), String(Math.round(point.y))], { encoding: "utf8", timeout: 3000 });
+              assert.equal(moved.status, 0, moved.stderr || String(moved.error));
+              const clicked = spawnSync("xdotool", ["click", "--clearmodifiers", "1"], { encoding: "utf8", timeout: 3000 });
+              assert.equal(clicked.status, 0, clicked.stderr || String(clicked.error));
+              result = { windowId: owner.windowId, point, moveStatus: moved.status, clickStatus: clicked.status };
+            } catch (error) { result = { error: error.message }; }
+            await target.evaluate("globalThis.desktopProbeNativePointerResult = " + JSON.stringify(result));
+          } else {
+            if (!pointer.skipMove) await target.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...point });
+            if (pointer.button !== "hover") {
+              for (let clickCount = 1; clickCount <= (pointer.clickCount ?? 1); clickCount++) {
+                for (const type of ["mousePressed", "mouseReleased"]) {
+                  await target.call("Input.dispatchMouseEvent", { type, ...point, button: pointer.button ?? "left", clickCount });
+                }
+              }
             }
           }
           await target.evaluate("globalThis.desktopProbePointer = null");
@@ -883,7 +1136,15 @@ async function driveDesktop(stopped, outputDirectory) {
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
           await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");
-          try { await chooseNativeFolder(outputDirectory); }
+          try { await chooseNativeFolder(outputDirectory, "DOCX", target); }
+          catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
+          continue;
+        }
+        if (typeof phase === "string" && phase.startsWith("assistant-output:")) {
+          const name = phase.slice("assistant-output:".length);
+          assert.match(name, /^grouped-(?:control|extra|edited|occupied)$/u);
+          await target.evaluate("globalThis.desktopProbeInput = 'sent assistant output folder'");
+          try { await chooseNativeFolder(path.join(outputDirectory, name), "MD", target); }
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
           continue;
         }
@@ -938,12 +1199,22 @@ try {
   }
   assert.ok(session, "No ready vault renderer. Pages: " + pages.map(page => page.url).join(", "));
   await session.evaluate("globalThis.runNumberPropertyHostProbes = " + runNumberPropertyHostProbes.toString());
+  await session.evaluate("globalThis.runNumberWikiHostProbes = " + runNumberWikiHostProbes.toString());
   await session.evaluate("globalThis.runGraphTableHostProbes = " + runGraphTableHostProbes.toString());
+  await session.evaluate("globalThis.runAssistantOutputHostProbes = " + runAssistantOutputHostProbes.toString());
   await session.evaluate("globalThis.runAssistantContextHostProbes = " + runAssistantContextHostProbes.toString());
+  await session.evaluate("globalThis.runChronoTaskWriteHostProbes = " + runChronoTaskWriteHostProbes.toString());
+  await session.evaluate("globalThis.runChronoModalDirectionHostProbes = " + runChronoModalDirectionHostProbes.toString());
+  await session.evaluate("globalThis.runFolderContentsWriteHostProbes = " + runFolderContentsWriteHostProbes.toString());
+  await session.evaluate("globalThis.runStructuralCellWriteHostProbes = " + runStructuralCellWriteHostProbes.toString());
+  await session.evaluate("globalThis.runStructuralInsertHostProbes = " + runStructuralInsertHostProbes.toString());
+  await session.evaluate("globalThis.runStructuralOwnedHtmlHostProbes = " + runStructuralOwnedHtmlHostProbes.toString());
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
     settingsScreenshotMode,
+    historicalFixture: historical ? fileURLToPath(new URL("../fixtures/Formats/01-docx.docx", import.meta.url)) : null,
+    wikiLine, extendedPeers: Boolean(process.env.DESKTOP_PEER_COMMITS),
   };
   let done = false;
   const driver = driveDesktop(() => done, args.outputDirectory).catch(error => console.error("Pop-out input driver:", error.message));
@@ -951,33 +1222,68 @@ try {
   const result = await session.evaluate(probe).finally(() => { done = true; });
   await driver;
   await writeFile(path.join(evidence, "host-results.json"), JSON.stringify(result, null, 2) + "\n");
+  await writeFile(path.join(evidence, "assistant-output-conflicts.json"), JSON.stringify(result.peerResults["assistant-output"], null, 2) + "\n");
   console.log(JSON.stringify({ completed: result.checks, failures: result.failures }));
-  const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
-  assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");
-  const output = path.join(args.outputDirectory, files[0].name);
-  const inspect = spawnSync("python3", ["-c", [
-    "import sys, zipfile, xml.etree.ElementTree as ET",
-    "with zipfile.ZipFile(sys.argv[1]) as document:",
-    "  names = document.namelist()",
-    "  root = ET.fromstring(document.read('word/document.xml'))",
-    "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
-    "  media = [name for name in names if name.startswith('word/media/')]",
-    "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
-    "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
-    "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
-    "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
-    "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
-    "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
-    "assert image_rels and pngs and any(data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) for data in pngs)",
-  ].join("\n"), output], { encoding: "utf8" });
-  assert.equal(inspect.status, 0, inspect.stderr);
-  const delivered = await readFile(output);
-  await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
-  await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
-    path: files[0].name, bytes: delivered.length,
-    sha256: createHash("sha256").update(delivered).digest("hex"),
-    checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image"],
+  const beforeSource = Buffer.from(result.sourceSnapshots.before, "utf8");
+  const afterSource = await readFile(path.join(work, "vault", result.sourceSnapshots.path));
+  await writeFile(path.join(evidence, "assistant-source-before.md"), beforeSource);
+  await writeFile(path.join(evidence, "assistant-source-after.md"), afterSource);
+  await writeFile(path.join(evidence, "assistant-declared-image.png"), await readFile(path.join(work, "vault/assets/witness.png")));
+  await writeFile(path.join(evidence, "source-integrity.json"), JSON.stringify({
+    path: result.sourceSnapshots.path,
+    beforeSha256: createHash("sha256").update(beforeSource).digest("hex"),
+    afterSha256: createHash("sha256").update(afterSource).digest("hex"),
+    rendererAfterSha256: createHash("sha256").update(result.sourceSnapshots.after, "utf8").digest("hex"),
+    bytes: { before: beforeSource.length, after: afterSource.length },
   }, null, 2) + "\n");
+  assert.ok(beforeSource.equals(afterSource), "Export or a later peer probe changed the original source file");
+  assert.ok(afterSource.equals(Buffer.from(result.sourceSnapshots.after, "utf8")), "Final source bytes differ from the renderer readback");
+  const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
+  if (historical) {
+    assert.equal(result.export?.scope, "historical-upgrade");
+    assert.equal(files.length, 0, "An incompatible Core must not publish a DOCX");
+    await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
+      scope: "historical-upgrade", version: core, coreArchiveSha256, publishedWordFiles: 0,
+      notices: result.export.notices,
+    }, null, 2) + "\n");
+  } else {
+    assert.equal(files.length, 1, result.failures.find(message => message.startsWith("Assistant export:"))
+      ?? "Expected one published Word document in the chosen folder");
+    const output = path.join(args.outputDirectory, files[0].name);
+    const inspect = spawnSync("python3", ["-c", [
+      "import sys, zipfile, xml.etree.ElementTree as ET",
+      "with zipfile.ZipFile(sys.argv[1]) as document:",
+      "  names = document.namelist()",
+      "  root = ET.fromstring(document.read('word/document.xml'))",
+      "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
+      "  media = [name for name in names if name.startswith('word/media/')]",
+      "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
+      "  hyperlink_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/hyperlink')]",
+      "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
+      "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
+      "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
+      "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
+      "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
+      "assert image_rels and open(sys.argv[4], 'rb').read() in pngs, 'declared PNG bytes missing from DOCX'",
+      "matching_ids = {item.attrib['Id'] for item in hyperlink_rels if item.attrib.get('Target') == sys.argv[2] and item.attrib.get('TargetMode') == 'External'}",
+      "assert matching_ids, 'missing external Obsidian hyperlink relationship'",
+      "hyperlinks = root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink')",
+      "assert any(item.attrib.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id') in matching_ids and ''.join(node.text or '' for node in item.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')) == 'Wiki navigation target' for item in hyperlinks), 'missing visible Word hyperlink to the matching relationship'",
+      "assert 'Navigation-only fixture.' not in text, 'ordinary navigation incorrectly embedded the target note body'",
+      "if sys.argv[3] == 'escaped': assert '!Wiki navigation target' in text, 'escaped punctuation was lost'",
+    ].join("\n"), output, result.wikiNavigation.expectedHref, result.wikiNavigation.wikiCase,
+      path.join(evidence, "assistant-declared-image.png")], { encoding: "utf8" });
+    assert.equal(inspect.status, 0, inspect.stderr);
+    const delivered = await readFile(output);
+    await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
+    await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
+      path: files[0].name, bytes: delivered.length,
+      sha256: createHash("sha256").update(delivered).digest("hex"),
+      checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image",
+        "Visible Word hyperlink references the host-resolved external Obsidian target (" + result.wikiNavigation.wikiCase + ")",
+        "Ordinary navigation does not embed the target note body"],
+    }, null, 2) + "\n");
+  }
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,
   }).stdout ?? "";
@@ -998,7 +1304,9 @@ try {
     const fromSystem = await session.evaluate("Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Clipboard read timed out')),6000))])");
     assert.equal(fromSystem, externalText, "Obsidian did not read the externally owned X11 clipboard");
   } finally { owner.kill(); }
-  console.log(JSON.stringify({ passed: [...result.checks, "reopened the delivered DOCX and verified both editor witnesses",
+  console.log(JSON.stringify({ passed: [...result.checks, historical
+    ? "verified upgrade guidance and no published Word document"
+    : "reopened the delivered DOCX and verified both editor witnesses",
     "Structural Tables HTML copy exported Unicode plain text and HTML to xclip; Obsidian read multiline Unicode from xclip"] }));
   assert.deepEqual(result.failures, []);
 } catch (error) {

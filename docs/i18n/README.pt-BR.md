@@ -12,6 +12,8 @@ Use o Obsidian Desktop 1.12.7 ou mais recente no Windows ou Linux. No Linux, tod
 
 No Windows, a instalação da Store é detectada pelo alias `docwen.exe`. Para a seleção manual, escolha a pasta extraída ou um executável (`DocWen.exe` / `DocWenCLI.exe` no Windows, `DocWen` / `DocWenCLI` no Linux). Se a verificação da conexão pedir uma atualização, atualize o DocWen e tente novamente. O aplicativo de desktop do DocWen também pode ser aberto separadamente.
 
+**A exportação de Markdown para o Word exige o Machine 2.1.** Mesmo que a conexão funcione, pode ser necessário atualizar o DocWen. Se aparecer um aviso, atualize o DocWen e tente novamente.
+
 ## Instalação
 
 ### Instalar o DocWen e o plugin
@@ -26,6 +28,8 @@ No Windows, a instalação da Store é detectada pelo alias `docwen.exe`. Para a
 ### Manter configurações ao atualizar
 
 Na atualização manual, substitua apenas `main.js`, `manifest.json` e `styles.css`. Mantenha `data.json` para preservar suas configurações; apague-o somente para redefini-las. Mantenha o nome de pasta `docwen-assistant`.
+
+A inicialização mantém as configurações intactas. Antes de salvar alterações nas configurações antigas pela primeira vez, o Assistant verifica uma cópia de recuperação deste cofre no dispositivo. Se não conseguir salvar, mantenha o arquivo atual e siga as [instruções de recuperação](../architecture.md#settings-upgrades-and-recovery).
 
 ## Recursos
 
@@ -49,6 +53,10 @@ Os resultados recentes ficam em um cache de memória limitado para este cofre. F
 Clique com o botão direito em um arquivo e abra **DocWen** para ver as opções disponíveis de exportação, revisão e numeração de títulos. Na paleta de comandos, escolha **Verificar conexão com o DocWen**. Também é possível iniciar o DocWen por ali sem abrir um arquivo.
 
 Escolha um modelo ou uma predefinição de conversão, se houver, e depois a pasta de saída. Confira a origem, o formato, o destino e as opções e clique em **Exportar**. A janela usa as configurações capturadas para essa tarefa; cancelar não inicia a conversão. Um único DOCX ou XLSX é salvo diretamente na pasta escolhida quando o DocWen retorna um arquivo. Markdown e saídas agrupadas mantêm sua própria pasta com imagens e anexos. Ao concluir, clique em **Abrir pasta do resultado** na notificação. Essa ação abre a pasta que contém a saída. Arquivos e pastas existentes não são substituídos.
+
+No explorador de arquivos, selecione várias notas Markdown, clique com o botão direito e escolha **Combinar as notas selecionadas em um documento do Word**. Escolha um modelo e uma pasta de destino. Ao exportar uma ou mais notas, o DocWen primeiro identifica as imagens e os links necessários para o modelo. O Assistant verifica as referências. Confira a ordem das notas, a quantidade de imagens externas e os avisos. Após a confirmação, o DocWen cria um único arquivo DOCX.
+
+O Obsidian define a ordem. Para alterá-la, cancele e selecione as notas novamente. Somente a primeira nota preenche os campos do modelo. Exporte as notas separadamente para manter os campos de cada uma.
 
 ## Capturas de tela
 
@@ -100,7 +108,9 @@ Converter para Word e voltar não substitui uma cópia do Markdown original. O c
 
 ## Privacidade e segurança
 
-Seus documentos ficam no seu computador. O plugin fornece ao DocWen local uma cópia temporária do arquivo selecionado, incluindo alterações não salvas quando há um único editor correspondente. Ele inclui as imagens referenciadas pela nota; não procura arquivos sem relação em todo o Vault nem envia documentos à Internet.
+Seus documentos ficam no seu computador. Para exportar, revisar ou numerar títulos, o plugin fornece ao DocWen local uma cópia temporária do arquivo selecionado. Se a nota estiver aberta em um único editor, a cópia inclui as alterações não salvas. O plugin inclui as imagens referenciadas pela nota; não procura arquivos sem relação em todo o Vault nem envia documentos à Internet.
+
+Para identificar os formatos de exportação disponíveis, o plugin verifica uma cópia temporária do arquivo salvo. Ao escolher **Abrir no DocWen**, o plugin passa o caminho local do arquivo original ao aplicativo de desktop do DocWen.
 
 A exportação grava na pasta escolhida e a revisão não modifica a nota. A numeração de títulos só é aplicada enquanto a nota original continua no mesmo local e seu texto não mudou. Se a nota for renomeada ou substituída durante o processamento, execute a ação novamente na nota atual. O caminho de instalação da Store não é salvo nas configurações do plugin. Veja a [especificação de integração](../cli-integration.md) para detalhes técnicos.
 
@@ -134,12 +144,10 @@ Governança do repositório: [Registro de alterações](../../CHANGELOG.md) · [
 
 No Obsidian, abra **Geral → Ajuda** e escolha **Guia de uso** ou **Relatar um problema**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Dúvidas de uso e configuração.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Ideias iniciais de recursos e fluxos de trabalho.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Dicas, fluxos de trabalho e implementações de referência.
-- Envie bugs reproduzíveis de integração com o Obsidian e propostas concretas pelos [formulários de issue do DocWen Assistant](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Use [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) para dúvidas, relatos de erros e sugestões.
 - Para conversão, OCR, revisão ou comportamento da CLI fora do Obsidian, use [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues).
-- Relate vulnerabilidades de forma privada conforme a [política de segurança](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Informe vulnerabilidades e questões de segurança confidenciais somente pelo [formulário privado do GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Somente o proprietário do repositório e os colaboradores convidados podem enviar pull requests.
 
 Antes de publicar, remova conteúdo privado de documentos, caminhos de arquivos e Vault, logs da CLI, locais de executáveis e credenciais.
 

@@ -12,6 +12,8 @@ Windows 또는 Linux용 Obsidian 데스크톱 1.12.7 이상이 필요합니다. 
 
 Windows Store 버전은 `docwen.exe` 별칭으로 자동 감지합니다. 수동으로 연결할 때는 압축을 푼 폴더나 실행 파일(Windows: `DocWen.exe` / `DocWenCLI.exe`, Linux: `DocWen` / `DocWenCLI`)을 선택하세요. 연결 검사에서 업데이트를 요구하면 DocWen을 업데이트한 뒤 다시 시도하세요. DocWen 데스크톱 앱은 별도로 열 수 있습니다.
 
+**Markdown을 Word로 내보내려면 Machine 2.1이 필요합니다.** 연결 확인에 성공해도 업데이트가 필요할 수 있습니다. 안내가 나타나면 DocWen을 업데이트한 후 다시 시도하세요.
+
 ## 설치
 
 ### DocWen과 플러그인 설치
@@ -26,6 +28,8 @@ Windows Store 버전은 `docwen.exe` 별칭으로 자동 감지합니다. 수동
 ### 업데이트할 때 설정 유지
 
 수동 업데이트에서는 `main.js`, `manifest.json`, `styles.css`만 교체하세요. 설정을 유지하려면 `data.json`을 보관하고, 초기화할 때만 삭제합니다. 폴더 이름은 `docwen-assistant`로 유지하세요.
+
+시작할 때 설정을 변경하지 않습니다. 이전 설정의 변경 사항을 처음 저장하기 전에 현재 보관함의 복구용 사본을 이 기기에 저장하고 확인합니다. 저장할 수 없으면 기존 파일을 유지하고 [복구 절차](../architecture.md#settings-upgrades-and-recovery)를 따르세요.
 
 ## 기능
 
@@ -49,6 +53,10 @@ DocWen에서 파일 열기, 출력 폴더를 선택하는 Word/Excel/Markdown �
 파일을 마우스 오른쪽 버튼으로 클릭한 뒤 **DocWen**을 열면 그 파일에서 사용할 수 있는 내보내기, 교정, 제목 번호 매기기 작업이 표시됩니다. 연결을 확인하려면 명령 팔레트에서 **DocWen 연결 확인**을 선택하세요. 여기서 파일 없이 DocWen을 실행할 수도 있습니다.
 
 템플릿이나 변환 사전 설정이 표시되면 선택한 뒤 출력 폴더를 지정합니다. 원본, 형식, 저장 위치와 이번 작업의 옵션을 확인하고 **내보내기**를 누르세요. 확인 창은 해당 작업에서 가져온 설정을 사용하며, 취소하면 변환을 시작하지 않습니다. DocWen이 단일 DOCX 또는 XLSX를 반환하면 선택한 폴더에 바로 저장합니다. Markdown과 여러 출력은 이미지 및 첨부 파일을 포함하는 별도 결과 폴더에 저장합니다. 완료 알림의 **결과 폴더 열기**로 확인할 수 있습니다. 출력이 있는 폴더가 열립니다. 기존 파일과 폴더는 덮어쓰지 않습니다.
+
+파일 탐색기에서 Markdown 노트를 여러 개 선택하고 마우스 오른쪽 버튼을 눌러 **선택한 노트를 Word 문서 하나로 합치기**를 선택하세요. 서식 파일과 출력 폴더를 선택하면 노트 수에 관계없이 DocWen이 먼저 본문을 분석해 서식 파일에 필요한 이미지와 링크를 찾습니다. Assistant가 참조 대상을 확인하면 노트 순서, 외부 이미지 수, 경고를 검토하세요. 확인하면 DocWen이 DOCX 파일 하나를 만듭니다.
+
+노트 순서는 Obsidian이 정합니다. 변경하려면 취소한 후 노트를 다시 선택하세요. 첫 번째 노트의 값만 서식 파일 필드에 사용합니다. 각 노트의 필드를 유지하려면 노트별로 내보내세요.
 
 ## 스크린샷
 
@@ -85,7 +93,7 @@ Word로 내보내기 전에 **DocWen → 설정 → Markdown 해석**에서 필�
 
 Number Suite가 설치되지 않아도 Word 내보내기는 Markdown의 해당 문법을 읽습니다. 출력 번호는 DocWen 설정을 따르며 Number Suite의 표시 전용 번호를 복사하지 않습니다. 별도의 제목 번호 추가·제거 명령은 원본 노트를 수정하지만 내보내기는 수정하지 않습니다.
 
-설정은 일반, Markdown으로, Word로, 교정의 네 탭으로 나뉩니다. 각 탭에서 관련 설명을 확인할 수 있습니다. 언어는 기본적으로 Obsidian을 따르며 일반 설정에서 바꿀 수 있습니다. 화살표 키나 Home/End 키로 탭을 전환할 수 있습니다.
+설정은 일반, Markdown으로 변환, Word로 변환, 교정의 네 탭으로 나뉩니다. 각 탭에서 관련 설명을 확인할 수 있습니다. 언어는 기본적으로 Obsidian을 따르며 일반 설정에서 바꿀 수 있습니다. 화살표 키나 Home/End 키로 탭을 전환할 수 있습니다.
 
 인터페이스 언어는 Assistant 자체의 문구와 레이아웃만 바꿉니다. 변환 언어, 템플릿 및 OCR은 작업 옵션과 DocWen 설정에서 관리합니다.
 
@@ -100,7 +108,9 @@ Word로 내보낸 뒤 다시 변환해도 원본 Markdown이 그대로 복원되
 
 ## 개인정보 보호 및 보안
 
-문서는 컴퓨터 안에서 처리됩니다. 플러그인은 선택한 파일의 임시 복사본을 로컬 DocWen에 전달합니다. 해당 파일에 대응하는 편집기가 하나라면 저장하지 않은 내용도 포함합니다. 노트가 명시적으로 참조하는 이미지만 함께 처리하며, Vault 전체에서 무관한 파일을 찾거나 문서를 업로드하지 않습니다.
+문서는 컴퓨터 안에서 처리됩니다. 내보내기, 교정, 제목 번호 매기기를 할 때 플러그인은 선택한 파일의 임시 복사본을 로컬 DocWen에 전달합니다. 해당 노트가 하나의 편집기에만 열려 있으면 복사본에 저장하지 않은 내용도 포함됩니다. 노트가 명시적으로 참조하는 이미지만 함께 처리하며, Vault 전체에서 무관한 파일을 찾거나 문서를 업로드하지 않습니다.
+
+사용할 수 있는 내보내기 형식을 확인할 때는 저장된 파일의 임시 복사본을 검사합니다. **DocWen에서 열기**를 선택하면 플러그인이 원본 파일의 로컬 경로를 DocWen 데스크톱 앱에 전달합니다.
 
 내보내기는 선택한 폴더에 저장하고, 교정은 노트를 수정하지 않습니다. 제목 번호는 원본 노트의 위치와 본문이 바뀌지 않았을 때만 반영합니다. 처리 중 이름을 바꾸거나 파일을 교체했다면 현재 노트에서 다시 실행하세요. Store 설치 경로는 플러그인 설정에 저장하지 않습니다. 개발자용 세부 사항은 [연동 명세](../cli-integration.md)를 참고하세요.
 
@@ -134,12 +144,10 @@ Node.js 24.19.0과 npm 11.17.0을 사용합니다. `npm ci`, `npm run check`, `n
 
 Obsidian에서는 **일반 → 도움말**에서 **사용 안내** 또는 **문제 신고**를 열 수 있습니다.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): 사용 및 설정 질문.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): 초기 기능 및 워크플로 아이디어.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): 팁, 워크플로 및 참고 구현.
-- 재현 가능한 Obsidian 통합 버그와 구체적인 기능 제안은 [DocWen Assistant 이슈 양식](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)으로 제출하세요.
+- 질문, 버그 신고 및 제안은 [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)에 등록하세요.
 - Obsidian 외부의 변환, OCR, 교정 또는 CLI 동작은 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)에 제출하세요.
-- 취약점은 [보안 정책](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy)에 따라 비공개로 신고하세요.
+- 취약점이나 민감한 보안 문제는 [GitHub 비공개 취약점 신고 양식](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new)으로만 신고하세요.
+- 저장소 소유자와 초대받은 협업자만 풀 리퀘스트를 제출할 수 있습니다.
 
 공개 게시 전 비공개 문서 내용, 파일 및 Vault 경로, CLI 로그, 실행 파일 위치와 자격 증명을 제거하세요.
 

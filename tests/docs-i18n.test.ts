@@ -15,7 +15,9 @@ beforeEach(async () => {
   fixtureRoot = await mkdtemp(path.join(tmpdir(), "assistant-docs-"));
   temporaryDirectories.push(fixtureRoot);
   await cp(path.join(projectRoot, "docs"), path.join(fixtureRoot, "docs"), { recursive: true });
-  await cp(path.join(projectRoot, "acceptance/README.md"), path.join(fixtureRoot, "acceptance/README.md"));
+  for (const relative of ["acceptance/README.md", ".github/workflows/linux-package-acceptance.yml", "vendor/README.md"]) {
+    await cp(path.join(projectRoot, relative), path.join(fixtureRoot, relative));
+  }
 });
 
 afterEach(async () => {

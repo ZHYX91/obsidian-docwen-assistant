@@ -1,3 +1,3 @@
 # Security policy
 
-The canonical policy is [SECURITY.md](../SECURITY.md). Report vulnerabilities through the private process described there; do not include exploit details or private Vault data in a public issue.
+Report vulnerabilities and sensitive security concerns only through [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new). See [SECURITY.md](../SECURITY.md) for scope and reporting guidance.

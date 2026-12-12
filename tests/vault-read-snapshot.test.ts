@@ -1,11 +1,41 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { lstat, readFile } from "node:fs/promises";
+import { dirname } from "node:path";
+import { FileUsers, retainOwner } from "../src/docwen/machine-recovery";
+import { LocalCliError } from "../src/docwen/errors";
 
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class TFile {} }));
 
 describe("VaultReadSnapshot", () => {
+  it.each(["snapshot", "numbering"])("retains the %s workspace while either the process or callback is unfinished", async kind => {
+    const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
+    const { VaultWriteTransaction } = await import("../src/host/vault-write-transaction");
+    const file = { path: "Note.md", extension: "md" };
+    const app = { workspace: { getLeavesOfType: () => [] }, vault: {
+      getFileByPath: () => file, readBinary: async () => new TextEncoder().encode("# note").buffer,
+    } };
+    const files = new FileUsers();
+    let release!: () => void;
+    files.track(new Promise<void>(resolve => { release = resolve; }));
+    let stopped!: (confirmed: boolean) => void;
+    const failure = retainOwner(new LocalCliError("cli_cleanup_failed", "Waiting."), new Promise(resolve => { stopped = resolve; }), files);
+    let input = "";
+    const work = async (path: string) => { input = path; throw failure; };
+    const signal = new AbortController().signal;
+    const operation = kind === "numbering"
+      ? new VaultWriteTransaction(app as never).run(file as never, work, signal)
+      : new VaultReadSnapshot(app as never).run(file as never, signal, snapshot => work(snapshot.inputPath));
+    await expect(operation).rejects.toBe(failure);
+    expect(await readFile(input, "utf8")).toBe("# note");
+    stopped(true);
+    await new Promise(resolve => setImmediate(resolve));
+    expect(await readFile(input, "utf8")).toBe("# note");
+    release();
+    await vi.waitFor(async () => { await expect(lstat(dirname(input))).rejects.toMatchObject({ code: "ENOENT" }); });
+  });
+
   it.each(["unchanged", "text", "mode"])("publishes the displayed Reading view only while its %s state is current", async (change) => {
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
     const file = { path: "Reading.md", extension: "md" };
@@ -38,8 +68,8 @@ describe("VaultReadSnapshot", () => {
       getFileByPath: () => file,
       readBinary: async () => Uint8Array.from([0xff]).buffer,
     } };
-    const work = vi.fn(async (snapshot: { getDeclaredMarkdownInputs: () => Promise<unknown> }) =>
-      snapshot.getDeclaredMarkdownInputs());
+    const work = vi.fn(async (snapshot: { markdownPart: () => Promise<unknown> }) =>
+      snapshot.markdownPart());
     await expect(new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, work))
       .rejects.toMatchObject({ code: "vault_input_invalid" });
     expect(work).toHaveBeenCalledOnce();
@@ -120,10 +150,8 @@ describe("VaultReadSnapshot", () => {
       get plugins(): never { throw new Error("Source export must not consult editing plugins"); },
     };
     await new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async (snapshot) => {
-      const declared = await snapshot.getDeclaredMarkdownInputs();
-      expect(declared?.inputs.map((input) => input.role)).toEqual(["source"]);
-      expect(await readFile(declared!.inputs[0].path)).toEqual(Buffer.from(source));
-      expect(declared?.resourceBindings).toBeUndefined();
+      expect((await snapshot.markdownPart()).text).toBe(source);
+      expect(await readFile(snapshot.sourceInput.path)).toEqual(Buffer.from(source));
     });
   });
   it.each([
@@ -242,23 +270,14 @@ describe("VaultReadSnapshot", () => {
       file as never,
       new AbortController().signal,
       async (snapshot) => {
-        const declared = await snapshot.getDeclaredMarkdownInputs();
-        const inputs = declared?.inputs;
-        expect(declared?.resourceBindings).toEqual({
-          authored_sha256: createHash("sha256").update(sourceBytes).digest("hex"),
-          images: [{ authored_token: token, logical_path: "assets/chart.png" }],
-        });
-        expect(inputs).toMatchObject([
-          { role: "source", logicalPath: "notes/note.md", mediaType: "text/markdown" },
-          { role: "linked_resource", logicalPath: "assets/chart.png", mediaType: "image/png" },
-        ]);
-        expect(await readFile(inputs![0].path)).toEqual(sourceBytes);
-        expect([...await readFile(inputs![1].path)]).toEqual([1, 2, 3]);
+        expect((await snapshot.markdownPart()).sha256).toBe(createHash("sha256").update(sourceBytes).digest("hex"));
+        expect(await readFile(snapshot.sourceInput.path)).toEqual(sourceBytes);
+        expect(app.metadataCache.getFileCache).not.toHaveBeenCalled();
       },
     );
   });
 
-  it("memoizes declared inputs and handles cancellation before metadata access", async () => {
+  it("memoizes verified source text and handles cancellation before metadata access", async () => {
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
     const file = { path: "note.md", extension: "md" };
     const metadataCache = { getFileCache: vi.fn(() => ({})) };
@@ -269,15 +288,15 @@ describe("VaultReadSnapshot", () => {
     };
     await new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async (snapshot) => {
       expect(metadataCache.getFileCache).not.toHaveBeenCalled();
-      const first = await snapshot.getDeclaredMarkdownInputs();
-      expect(await snapshot.getDeclaredMarkdownInputs()).toBe(first);
-      expect(metadataCache.getFileCache).toHaveBeenCalledTimes(1);
+      const first = await snapshot.markdownPart();
+      expect(await snapshot.markdownPart()).toBe(first);
+      expect(metadataCache.getFileCache).not.toHaveBeenCalled();
     });
     metadataCache.getFileCache.mockClear();
     const controller = new AbortController();
     await expect(new VaultReadSnapshot(app as never).run(file as never, controller.signal, async (snapshot) => {
-      const pending = snapshot.getDeclaredMarkdownInputs();
-      setTimeout(() => controller.abort(), 0);
+      const pending = snapshot.markdownPart();
+      controller.abort();
       return pending;
     })).rejects.toMatchObject({ name: "AbortError" });
     expect(metadataCache.getFileCache).not.toHaveBeenCalled();
@@ -292,10 +311,11 @@ describe("VaultReadSnapshot", () => {
       vault: { getFileByPath: (filePath: string) => filePath === file.path ? file : null, readBinary: async () => new TextEncoder().encode(source).buffer },
     };
     await new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async (snapshot) => {
-      const declared = await snapshot.getDeclaredMarkdownInputs();
-      expect(declared?.inputs[0].logicalPath).toBe(file.path);
-      expect(await readFile(declared!.inputs[0].path, "utf8")).toBe(source);
-      expect(declared?.inputs.map((input) => input.role)).toEqual(["source"]);
+      const declared = await snapshot.markdownPart();
+      expect(declared.text).toBe(source);
+      expect(snapshot.inputs[0].logicalPath).toBe(file.path);
+      expect(await readFile(snapshot.inputs[0].path, "utf8")).toBe(source);
+      expect(snapshot.inputs.map((input) => input.role)).toEqual(["source"]);
     });
   });
 
@@ -450,7 +470,7 @@ describe("VaultReadSnapshot", () => {
     await expect(new VaultReadSnapshot(app as never).run(
       file as never,
       new AbortController().signal,
-      async (snapshot) => { await snapshot.getDeclaredMarkdownInputs(); },
+      async (snapshot) => { await snapshot.markdownPart(); },
     )).rejects.toMatchObject({ code: "vault_target_changed" });
     expect(app.vault.readBinary).not.toHaveBeenCalled();
   });
@@ -479,76 +499,4 @@ describe("VaultReadSnapshot", () => {
 
     await expect(pending).rejects.toMatchObject({ code: "vault_content_conflict" });
   });
-
-  it("deduplicates Obsidian-resolved cross-folder images without reading a physical decoy", async () => {
-    const { TFile } = await import("obsidian");
-    const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
-    const file = Object.assign(new TFile(), { path: "notes/note.md", extension: "md" });
-    const actual = Object.assign(new TFile(), { path: "assets/actual.png", extension: "png" });
-    const decoy = Object.assign(new TFile(), { path: "assets/decoy.png", extension: "png" });
-    const source = "😀 ![[actual.png]]\n![[actual.png|200]]\n";
-    const firstToken = "![[actual.png]]";
-    const secondToken = "![[actual.png|200]]";
-    const firstStart = source.indexOf(firstToken);
-    const secondStart = source.indexOf(secondToken);
-    const readBinary = vi.fn(async (target: { path: string }) => {
-      if (target === file) return new TextEncoder().encode(source).buffer;
-      if (target === actual) return Uint8Array.from([1, 2, 3]).buffer;
-      if (target === decoy) throw new Error("physical decoy must not be read");
-      throw new Error(`unexpected read: ${target.path}`);
-    });
-    const app = {
-      workspace: { getLeavesOfType: vi.fn(() => []) },
-      vault: { getFileByPath: (filePath: string) => filePath === file.path ? file : filePath === actual.path ? actual : null, readBinary },
-      metadataCache: {
-        getFileCache: vi.fn(() => ({
-          embeds: [
-            {
-              link: "actual.png",
-              original: secondToken,
-              position: { start: { offset: secondStart }, end: { offset: secondStart + secondToken.length } },
-            },
-            {
-              link: "actual.png",
-              original: firstToken,
-              position: { start: { offset: firstStart }, end: { offset: firstStart + firstToken.length } },
-            },
-          ],
-        })),
-        getFirstLinkpathDest: vi.fn(() => actual),
-      },
-    };
-
-    const { value: captured } = await new VaultReadSnapshot(app as never).run(
-      file as never,
-      new AbortController().signal,
-      async (snapshot) => {
-        const declared = await snapshot.getDeclaredMarkdownInputs();
-        return {
-          declared,
-          sourceBytes: await readFile(declared!.inputs[0].path, "utf8"),
-          imageBytes: await readFile(declared!.inputs[1].path),
-        };
-      },
-    );
-
-    expect(captured.declared?.inputs).toMatchObject([
-      { kind: "document", role: "source", logicalPath: "notes/note.md", mediaType: "text/markdown" },
-      { kind: "resource", role: "linked_resource", logicalPath: "assets/actual.png", mediaType: "image/png" },
-    ]);
-    expect(captured.declared?.inputs).toHaveLength(2);
-    expect(captured.sourceBytes).toBe(source);
-    expect([...captured.imageBytes]).toEqual([1, 2, 3]);
-    expect(captured.declared?.resourceBindings).toEqual({
-      authored_sha256: createHash("sha256").update(source).digest("hex"),
-      images: [
-        { authored_token: firstToken, logical_path: "assets/actual.png" },
-        { authored_token: secondToken, logical_path: "assets/actual.png" },
-      ],
-    });
-    expect(readBinary.mock.calls.filter(([target]) => target === actual)).toHaveLength(1);
-    expect(readBinary).toHaveBeenCalledWith(actual);
-    expect(app.metadataCache.getFirstLinkpathDest).toHaveBeenCalledWith("actual.png", "notes/note.md");
-  });
-
 });

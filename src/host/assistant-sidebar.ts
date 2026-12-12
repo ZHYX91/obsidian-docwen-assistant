@@ -16,15 +16,21 @@ export type OpenAssistantSidebar = (file?: TFile) => Promise<AssistantView>;
 /** Connect sidebar export discovery and execution to the existing file-action boundaries. */
 export function createAssistantExportActions(
   app: App, capabilities: DocWenCapabilityService, exports: ExportActions, runner: ActionRunner,
+  refreshExportCapabilities: () => void,
 ): AssistantExportActions {
   return {
     getExportTargets: async (file, signal, refresh) => {
       const path = resolveAbsoluteFilePath(app.vault, file);
       if (!path) return [];
+      signal.throwIfAborted();
+      // active-leaf-change can precede file-open. Give both events one inspection
+      // so switching leaves releases a preview without killing a second process.
+      if (!refresh) void capabilities.preload(path, "if-needed");
       const capability = await capabilities.previewFile(path, signal, refresh);
       return (["docx", "xlsx", "md"] as const).filter((target) =>
-        capabilities.findConversionRoute(capability, target) !== null);
+        capabilities.findConversionRoute(capability, target) !== null || (target === "docx" && capability.markdownWordUpgrade === true));
     },
+    refreshExportCapabilities,
     exportFile: (file, target) => {
       if (target === "docx") return exports.toDocx(file);
       if (target === "xlsx") return exports.toXlsx(file);

@@ -48,6 +48,22 @@ describe("DocWen settings location picker", () => {
     expect(cleanup.message).toContain(locale === "en" ? "cleanup could not be confirmed" : "无法确认 Windows 进程清理完成");
   });
 
+  it.each(["linux_supervisor", "windows_job", undefined])("explains unconfirmed cleanup for %s in actions and settings", async ownershipState => {
+    const { getDocWenConnectionDisplay } = await import("../src/settings-docwen-location");
+    const { getErrorMessage } = await import("../src/actions/action-errors");
+    const { LocalCliError } = await import("../src/docwen/errors");
+    const code = "cli_cleanup_failed";
+    const details = { ownershipState, cleanupState: "unconfirmed" };
+    const result = getDocWenConnectionDisplay("manual", "", {
+      state: "error", mode: "manual", code, details,
+    }, ownershipState === "windows_job" ? "win32" : "linux");
+    expect(result.message).toContain("Wait for file operations");
+    expect(result.message).toContain("close Obsidian");
+    expect(getErrorMessage(new LocalCliError(code, "private", details))).toBe(result.message);
+    const confirmed = new LocalCliError(code, "private", { ownershipState, cleanupState: "confirmed" });
+    expect(getErrorMessage(confirmed)).not.toContain("Obsidian");
+  });
+
   it("explains the missing Linux process list in connection and action failures", async () => {
     const { getDocWenConnectionDisplay } = await import("../src/settings-docwen-location");
     const { getErrorMessage } = await import("../src/actions/action-errors");

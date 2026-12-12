@@ -1,3 +1,4 @@
+import { effectiveOcrPlacement } from "../docwen/formats";
 import type { ConvertOptions, ProofreadCheck } from "../docwen";
 import type { PluginSettings } from "../settings-model";
 
@@ -10,7 +11,7 @@ export function buildMarkdownExportOptions(settings: PluginSettings): ConvertOpt
     tableMergeStrategy: settings.tableMergeStrategy,
     enableOcr: settings.enableOcr,
     ocrLanguage: settings.ocrLanguage,
-    ocrPlacement: settings.ocrPlacement,
+    ocrPlacement: effectiveOcrPlacement(settings.imageMode, settings.ocrPlacement),
     renderDpi: settings.renderDpi,
   };
 }

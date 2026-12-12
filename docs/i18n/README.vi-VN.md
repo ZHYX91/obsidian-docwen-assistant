@@ -12,6 +12,8 @@ Dùng Obsidian Desktop 1.12.7 trở lên trên Windows hoặc Linux. Trên Linux
 
 Trên Windows, bản Store được nhận diện qua bí danh `docwen.exe`. Khi chọn thủ công, hãy chọn thư mục đã giải nén hoặc tệp thực thi (`DocWen.exe` / `DocWenCLI.exe` trên Windows, `DocWen` / `DocWenCLI` trên Linux). Nếu bước kiểm tra kết nối yêu cầu cập nhật, hãy cập nhật DocWen rồi thử lại. Bạn vẫn có thể mở riêng ứng dụng DocWen.
 
+**Xuất Markdown sang Word cần Machine 2.1.** Ngay cả khi kiểm tra kết nối thành công, bạn vẫn có thể cần cập nhật DocWen. Khi có thông báo, hãy cập nhật rồi thử lại.
+
 ## Cài đặt
 
 ### Cài DocWen và plugin
@@ -26,6 +28,8 @@ Trên Windows, bản Store được nhận diện qua bí danh `docwen.exe`. Khi
 ### Giữ thiết lập khi cập nhật
 
 Khi cập nhật thủ công, chỉ thay `main.js`, `manifest.json` và `styles.css`. Giữ `data.json` để giữ thiết lập; chỉ xóa khi muốn đặt lại. Giữ tên thư mục là `docwen-assistant`.
+
+Khi khởi động, Assistant giữ nguyên cài đặt. Trước khi lưu thay đổi đối với cài đặt cũ lần đầu, Assistant kiểm tra bản sao khôi phục cho kho hiện tại trên thiết bị này. Nếu không lưu được, hãy giữ nguyên tệp hiện tại và làm theo [hướng dẫn khôi phục](../architecture.md#settings-upgrades-and-recovery).
 
 ## Tính năng
 
@@ -49,6 +53,10 @@ Kết quả gần đây nằm trong bộ nhớ đệm RAM có giới hạn dành
 Nhấp chuột phải vào tệp rồi mở **DocWen** để xem các thao tác xuất, soát lỗi và đánh số tiêu đề có thể dùng cho tệp đó. Trong bảng lệnh, chọn **Kiểm tra kết nối DocWen**. Bạn cũng có thể mở DocWen từ đây mà không mở tệp.
 
 Chọn mẫu hoặc thiết lập chuyển đổi nếu được cung cấp, rồi chọn thư mục đầu ra. Kiểm tra tệp nguồn, định dạng, nơi lưu và các tùy chọn trước khi bấm **Xuất**. Cửa sổ dùng thiết lập đã lấy cho tác vụ này; hủy sẽ không bắt đầu chuyển đổi. Một DOCX hoặc XLSX được lưu trực tiếp vào thư mục đã chọn khi DocWen trả về một tệp. Markdown và các đầu ra theo nhóm giữ thư mục riêng chứa ảnh và tệp đính kèm. Sau khi hoàn tất, chọn **Mở thư mục kết quả** trong thông báo. Thao tác này mở thư mục chứa đầu ra. Tệp và thư mục có sẵn không bị ghi đè.
+
+Trong trình quản lý tệp, chọn nhiều ghi chú Markdown, nhấp chuột phải và chọn **Gộp các ghi chú đã chọn thành một tài liệu Word**. Chọn mẫu và thư mục lưu. Khi xuất một hay nhiều ghi chú, DocWen phân tích nội dung trước để xác định hình ảnh và liên kết mà mẫu cần. Assistant kiểm tra các tham chiếu này. Hãy xem lại thứ tự ghi chú, số lượng hình ảnh bên ngoài và cảnh báo. Sau khi bạn xác nhận, DocWen tạo một tệp DOCX duy nhất.
+
+Obsidian xác định thứ tự. Để thay đổi, hãy hủy và chọn lại các ghi chú. Chỉ ghi chú đầu tiên cung cấp dữ liệu cho các trường trong mẫu. Hãy xuất riêng từng ghi chú để giữ lại các trường của mỗi ghi chú.
 
 ## Ảnh chụp màn hình
 
@@ -100,7 +108,9 @@ Chuyển sang Word rồi chuyển lại không thay thế bản sao lưu Markdow
 
 ## Quyền riêng tư và bảo mật
 
-Tài liệu ở lại trên máy tính của bạn. Plugin gửi bản sao tạm của tệp đã chọn cho DocWen cục bộ, gồm cả nội dung chưa lưu nếu chỉ có một trình soạn thảo tương ứng. Chỉ ảnh được ghi chú tham chiếu rõ ràng mới được đưa vào; plugin không tìm tệp không liên quan trong toàn bộ Vault hay tải tài liệu lên mạng.
+Tài liệu ở lại trên máy tính của bạn. Khi xuất, hiệu đính hoặc đánh số tiêu đề, plugin gửi bản sao tạm của tệp đã chọn cho DocWen trên cùng máy. Nếu ghi chú chỉ mở trong một trình soạn thảo, bản sao cũng chứa các thay đổi chưa lưu. Chỉ ảnh được ghi chú tham chiếu rõ ràng mới được đưa vào; plugin không tìm tệp không liên quan trong toàn bộ Vault hay tải tài liệu lên mạng.
+
+Để xác định các định dạng xuất có sẵn, plugin kiểm tra bản sao tạm của tệp đã lưu. Khi bạn chọn **Mở bằng DocWen**, plugin chuyển đường dẫn cục bộ của tệp gốc cho ứng dụng DocWen dành cho máy tính.
 
 Xuất ghi kết quả vào thư mục bạn chọn; soát lỗi không sửa ghi chú. Số thứ tự tiêu đề chỉ được ghi khi ghi chú gốc vẫn ở cùng đường dẫn và nội dung chưa thay đổi. Nếu đổi tên hoặc thay tệp trong lúc xử lý, hãy chạy lại trên ghi chú hiện tại. Đường dẫn cài đặt Store không được lưu trong thiết lập plugin. Xem [đặc tả tích hợp](../cli-integration.md) để biết chi tiết kỹ thuật.
 
@@ -134,12 +144,10 @@ Quản trị kho mã: [Nhật ký thay đổi](../../CHANGELOG.md) · [Hướng 
 
 Trong Obsidian, mở **Chung → Trợ giúp**, rồi chọn **Hướng dẫn sử dụng** hoặc **Báo cáo sự cố**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Câu hỏi về cách sử dụng và cấu hình.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Ý tưởng ban đầu về tính năng và quy trình làm việc.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Mẹo, quy trình làm việc và bản triển khai tham khảo.
-- Gửi lỗi tích hợp Obsidian có thể tái hiện và đề xuất tính năng cụ thể qua [biểu mẫu issue của DocWen Assistant](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Dùng [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) để đặt câu hỏi, báo lỗi và gửi đề xuất.
 - Với chuyển đổi, OCR, soát lỗi hoặc hành vi CLI ngoài Obsidian, hãy dùng [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues).
-- Báo cáo lỗ hổng theo cách riêng tư theo [chính sách bảo mật](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Chỉ báo cáo lỗ hổng và vấn đề bảo mật nhạy cảm qua [biểu mẫu riêng tư của GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Chỉ chủ sở hữu kho lưu trữ và cộng tác viên được mời mới được gửi pull request.
 
 Trước khi đăng công khai, hãy xóa nội dung tài liệu riêng tư, đường dẫn tệp và Vault, nhật ký CLI, vị trí tệp thực thi và thông tin xác thực.
 

@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { MARKDOWN_SOURCE_LIMIT_BYTES } from "@zhyx91/docwen-machine-client";
 
 import { type App, type TFile } from "obsidian";
 
@@ -11,19 +12,25 @@ import {
   type TemplateItem,
   type OptimizationItem,
   LocalCliError,
+  RemoteMachineError,
 } from "../docwen";
+import type { RuntimeRoute } from "../docwen/client";
+import { CONVERSION_MEDIA_TYPES, mediaTypeForPath } from "../docwen/formats";
 import { admittedActionInput } from "./admitted-input";
 import { getElectronOpenDialog } from "../host/electron-dialogs";
 import { confirmExport } from "../host/export-review";
 import { openResultFolder } from "../host/result-folder";
 import { captureExportTarget } from "../host/export-target-snapshot";
 import { showNotice } from "../host/notices";
+import { conflictPositions, prepareMarkdown, publishSelection, withSelection } from "../host/markdown-selection";
 import { VaultReadSnapshot } from "../host/vault-read-snapshot";
 import { resolveAbsoluteFilePath } from "../host/vault-files";
+import { VaultWriteError } from "../host/vault-write-transaction";
 import { t } from "../i18n";
 import type { PluginSettings } from "../settings-model";
 import { pickItem, type PickerItem } from "../utils/suggest-modal";
 import { ActionRunner } from "./action-runner";
+import { buildConversionMachineOptions } from "../docwen/task-options";
 import { buildExportSummary, type ExportResourceLabels } from "./export-summary";
 import {
   buildHeadingMergeOptions,
@@ -49,6 +56,10 @@ export class ExportActions {
     return this.prepare(file, "docx");
   }
 
+  combine(files: readonly TFile[]): Promise<void> {
+    return this.prepare(files[0], "docx", files);
+  }
+
   toXlsx(file: TFile): Promise<void> {
     return this.prepare(file, "xlsx");
   }
@@ -57,18 +68,43 @@ export class ExportActions {
     return this.prepare(file, "md");
   }
 
-  private async prepare(file: TFile, target: ConvertTarget): Promise<void> {
+  private async prepare(file: TFile, target: ConvertTarget, files: readonly TFile[] = [file]): Promise<void> {
+    const originalPath = file.path;
+    const paths = files.map(item => item.path);
+    const owner = typeof activeWindow === "undefined" ? undefined : activeWindow;
+    const assertSelection = () => {
+      if (owner && (owner.closed || activeWindow !== owner)) {
+        throw new VaultWriteError("vault_target_changed", "The initiating window changed.");
+      }
+      if (files.some((item, index) => item.path !== paths[index] || (files.length > 1 && this.app.vault.getFileByPath(paths[index]) !== item))) {
+        throw new VaultWriteError("vault_target_changed", "An export source moved or was replaced.");
+      }
+    };
     await this.runner.run(
-      { key: `export:${file.path}`, kind: "export" },
+      { key: `export:${originalPath}`, kind: "export" },
       "noticeExportFailed",
       async (lease) => {
         const { signal } = lease;
-        const prepared = await this.snapshots.run(file, signal, async (snapshot) => {
+        if (files.length > 256 || new Set(files).size !== files.length) {
+          throw new VaultWriteError("vault_input_invalid", "Invalid Markdown selection.");
+        }
+        assertSelection();
+        // A collection is one segmented Markdown source. Its first note may be empty.
+        if (files.length > 1 && files.some(item => mediaTypeForPath(item.path) !== CONVERSION_MEDIA_TYPES.md)) {
+          throw new VaultWriteError("vault_input_invalid", "Expected Markdown notes.");
+        }
+        const combined = files.length > 1 ? await this.capabilities.combinedWord(signal) : undefined;
+        const prepared = combined ? {
+          value: { kind: "template" as const, items: combined.items }, warnings: [],
+        } : await this.snapshots.run(file, signal, async (snapshot) => {
           const sourceInput = snapshot.sourceInput ?? snapshot.inputs[0];
           const capability = await this.capabilities.requireAction(sourceInput, "convert", signal);
           const route = this.capabilities.requireConversionRoute(capability, target);
           if (route.options.includes("template_name")) {
-            return { kind: "template" as const, items: await this.docwen.templates(target, signal) };
+            return {
+              kind: "template" as const,
+              items: await this.docwen.templates(target, signal),
+            };
           }
           const actionIds = this.capabilities.optimizationActionIds(capability, target);
           const resources = actionIds.length > 0 ? await this.docwen.optimizations(signal) : [];
@@ -76,8 +112,11 @@ export class ExportActions {
             kind: "optimization" as const,
             items: this.capabilities.findApplicableOptimizations(capability, resources, target),
           };
-        });
-        if (!lease.isCurrent()) return;
+        }, wordSourceBudget(file, target));
+        if (!lease.isCurrent()) {
+          if (prepared.warnings.length) this.runner.presentWarnings(prepared.warnings, "", "cancelled");
+          return;
+        }
         this.runner.presentWarnings(prepared.warnings);
         const selection = prepared.value;
         const selected: Pick<ConvertOptions, "template" | "optimization"> = {};
@@ -111,23 +150,29 @@ export class ExportActions {
             selectedOptimization = selection.items.find((item) => item.id === chosen.id);
           }
         }
-        if (lease.isCurrent()) await this.execute(file, target, selected, signal, {
-          template: selectedTemplate,
-          optimization: selectedOptimization,
-          numberingSchemeName: async (id, lookupSignal) =>
-            (await this.docwen.numberingSchemes(lookupSignal)).find((scheme) => scheme.id === id)?.name,
-        });
+        if (lease.isCurrent()) {
+          await this.execute(files, assertSelection, target, selected, signal, {
+            template: selectedTemplate,
+            optimization: selectedOptimization,
+            numberingSchemeName: async (id, lookupSignal) =>
+              (await this.docwen.numberingSchemes(lookupSignal)).find((scheme) => scheme.id === id)?.name,
+          }, combined?.route);
+        }
       },
     );
   }
 
   private async execute(
-    file: TFile,
+    files: readonly TFile[],
+    assertSelection: () => void,
     target: ConvertTarget,
     selected: Pick<ConvertOptions, "template" | "optimization">,
     signal: AbortSignal,
     labels: ExportResourceLabels,
+    combined?: RuntimeRoute,
   ): Promise<void> {
+    const file = files[0];
+    assertSelection();
     const filePath = resolveAbsoluteFilePath(this.app.vault, file);
     if (!filePath) {
       throw new LocalCliError("cli_not_file", "The selected Vault file has no local filesystem path.");
@@ -136,18 +181,21 @@ export class ExportActions {
     if (!outputDirectory || signal.aborted) return;
 
     const destination = await captureExportTarget(this.app, outputDirectory, signal);
-    const completed = await this.snapshots.run(file, signal, async (snapshot) => {
+    assertSelection();
+    const completed = await withSelection(this.snapshots, files, signal, async (group) => {
+      const snapshot = group[0];
       const capturedSource = snapshot.sourceInput ?? snapshot.inputs[0];
-      const capability = await this.capabilities.requireAction(capturedSource, "convert", signal);
-      const route = this.capabilities.requireConversionRoute(capability, target, selected.optimization);
-      const { mediaType, binding } = capability.admittedFormat;
-      const useDetectedFormat = binding !== "original";
-      const sourceInput = await admittedActionInput(this.app, capturedSource, capability, route, signal, selectedRoute =>
-        snapshot.getAcceptedDetectedSource(capability.inspection, selectedRoute, input => this.docwen.inspect(input, signal)));
+      const capability = combined ? undefined : await this.capabilities.requireAction(capturedSource, "convert", signal);
+      const route = combined ?? this.capabilities.requireConversionRoute(capability!, target, selected.optimization);
+      const mediaType = capability?.admittedFormat.mediaType ?? CONVERSION_MEDIA_TYPES.md;
+      const useDetectedFormat = capability !== undefined && capability.admittedFormat.binding !== "original";
+      const sourceInput = capability ? await admittedActionInput(this.app, capturedSource, capability, route, signal, selectedRoute =>
+        snapshot.getAcceptedDetectedSource(capability.inspection, selectedRoute, input => this.docwen.inspect(input, signal))) : capturedSource;
       if (!sourceInput) return;
 
       const settings = { ...this.getSettings() };
-      const markdownToWord = target === "docx" && capability.source.category === "markdown";
+      const markdown = combined !== undefined || capability?.source.category === "markdown";
+      const markdownToWord = target === "docx" && markdown;
       const options: ConvertOptions = {
         target,
         ...selected,
@@ -177,37 +225,63 @@ export class ExportActions {
           ),
         );
       }
-      if (capability.source.category === "markdown") {
+      if (markdown) {
         Object.assign(options, buildHeadingMergeOptions(settings));
       }
 
-      // Preserve authored dialect syntax and let the same effective DocWen
-      // configuration govern direct conversion and Assistant export.
-      const declaredMarkdown = markdownToWord
-        ? await snapshot.getDeclaredMarkdownInputs(sourceInput.mediaType) : undefined;
-      const taskInputs = (declaredMarkdown?.inputs ?? snapshot.inputs).map((input) =>
-        useDetectedFormat && input === capturedSource ? sourceInput : input);
-      this.capabilities.requireTaskInputs(route, taskInputs);
-
+      this.capabilities.requireTaskInputs(route, [sourceInput]);
+      const originalPaths = files.map(item => item.path);
+      let prepared: Awaited<ReturnType<typeof prepareMarkdown>> | undefined;
       const request: ConvertRequest = {
-        ...options,
-        markdownResourceBindings: declaredMarkdown?.resourceBindings,
-        inputs: taskInputs,
-        sourceInput,
-        outputDirectory,
-        capabilityId: route.capabilityId,
-        selectedCapability: route.capability,
-        publish: (root, commit) => snapshot.publish((assertIdentity) => destination.publish(root, commit, assertIdentity)),
+        ...options, inputs: [sourceInput], sourceInput, outputDirectory,
+        capabilityId: route.capabilityId, selectedCapability: route.capability,
+        publish: async (root, commit) => {
+          await prepared?.check();
+          return publishSelection(group, guard => destination.publish(root, commit, () => {
+            guard();
+            prepared?.assertCurrent();
+          }));
+        },
       };
-      if (markdownToWord && settings.proofreadOnConvert) {
-        request.checks = buildProofreadChecks(settings);
+      if (markdownToWord) {
+        if (settings.proofreadOnConvert) request.checks = buildProofreadChecks(settings);
+        const initial = buildConversionMachineOptions(request, mediaType);
+        prepared = await prepareMarkdown(this.app, files, group, sourceInput, signal, assertSelection,
+          async (plan, images, warnings, active, scheme) => {
+            const rows = buildExportSummary(request, mediaType, { template: labels.template, scheme }, plan.effective_options ?? initial);
+            assertSelection();
+            // Do not queue a new process while the pending plan owns the Windows queue.
+            if (files.length > 1) {
+              rows.splice(0, 1, ...originalPaths.map((item, i) => ({
+                label: t("exportReviewOrder") + " " + (i + 1), value: item,
+              })));
+              rows.push({ label: t("exportReviewTemplate"), value: t("exportReviewFirstNote") });
+            }
+            rows.push({ label: t("exportReviewImages"), value: String(images.length) });
+            if (warnings.length) rows.push({ label: t("exportReviewWarnings"), value: [...new Set(warnings)].join(", ") });
+            return confirmExport(this.app, rows, active);
+          });
+        request.inputs = [prepared.input];
+        if (combined) request.sourceInput = prepared.input;
+        request.markdown = prepared.markdown;
+      } else {
+        const accepted = await confirmExport(this.app, buildExportSummary(request, mediaType, labels), signal);
+        if (!accepted || signal.aborted) return;
       }
-      const accepted = await confirmExport(this.app, buildExportSummary(
-        request, mediaType, labels,
-      ), signal);
-      if (!accepted || signal.aborted) return;
-      return this.docwen.convert(request, signal);
-    });
+      assertSelection();
+      try {
+        return await this.docwen.convert(request, signal);
+      } catch (error) {
+        if (files.length > 1 && prepared) {
+          if (error instanceof RemoteMachineError && error.segmentEvidence) {
+            error.details.positions = conflictPositions(prepared.markdown.parts, originalPaths, error.segmentEvidence);
+          } else if (error instanceof VaultWriteError && error.code === "vault_input_invalid") {
+            error.details.combine = true;
+          }
+        }
+        throw error;
+      }
+    }, wordSourceBudget(file, target));
     if (completed.value) {
       this.runner.presentCompletion(
         t("noticeExportSuccess", { filename: portableBasename(completed.value.output) }),
@@ -227,6 +301,11 @@ export class ExportActions {
       this.runner.presentWarnings(completed.warnings);
     }
   }
+}
+
+function wordSourceBudget(file: TFile, target: ConvertTarget): number | undefined {
+  return target === "docx" && mediaTypeForPath(file.path) === CONVERSION_MEDIA_TYPES.md
+    ? MARKDOWN_SOURCE_LIMIT_BYTES : undefined;
 }
 
 function templatePickerItem(item: TemplateItem): PickerItem {

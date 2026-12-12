@@ -12,6 +12,8 @@ Use Obsidian Desktop 1.12.7 or later on Windows or Linux. All Linux exports, inc
 
 Windows can detect the Store installation through the `docwen.exe` alias. For a portable installation, select the extracted folder or `DocWen.exe` / `DocWenCLI.exe` on Windows, or the folder or `DocWen` / `DocWenCLI` on Linux. If the connection check asks for an update, update DocWen and try again. You can still open the DocWen desktop app separately.
 
+**Markdown to Word requires Machine 2.1.** A successful connection check alone does not guarantee Word export. If prompted, update DocWen and try again.
+
 ## Installation
 
 ### Install DocWen and the plugin
@@ -26,6 +28,8 @@ Windows can detect the Store installation through the `docwen.exe` alias. For a 
 ### Keep your settings when updating
 
 When updating manually, replace only `main.js`, `manifest.json` and `styles.css`. Keep `data.json` to preserve your settings; delete it only if you want to reset them. Keep the folder name `docwen-assistant`.
+
+Startup leaves settings untouched. Before saving changes to older settings, Assistant verifies a recovery copy on this device for this vault. If saving is blocked, keep the current file and follow the [recovery steps](https://github.com/ZHYX91/obsidian-docwen-assistant/blob/main/docs/architecture.md#settings-upgrades-and-recovery).
 
 ## Features
 
@@ -54,6 +58,10 @@ Recent results use a bounded in-memory cache for this Vault. Closing and reopeni
 Right-click a file and open **DocWen** to see its export, proofreading and heading-numbering actions. In the command palette, choose **Check DocWen connection** to check the connection. You can also launch DocWen there without opening a file.
 
 Choose a template or conversion preset when offered, then an output folder. Review the source, format, destination and applicable options, then choose **Export**. The review uses the captured task settings; cancelling closes it without starting conversion. A single DOCX or XLSX is saved directly in that folder when DocWen returns one file. Markdown and grouped outputs retain their own result folder with linked resources and attachments. After completion, choose **Open result folder** in the notice to open the containing folder. Existing output files and result folders are never replaced.
+
+In the file explorer, select several Markdown notes, right-click and choose **Combine selected notes into one Word document**. Choose a template and output folder. For one note or several, DocWen first analyzes the text to identify the images and links the template needs. Assistant checks those references and shows the note order, external image count and warnings. After you confirm, DocWen creates one DOCX.
+
+Obsidian supplies the order. To change it, cancel and select the notes again. Only the first note supplies template fields. Export separately to keep each note’s fields.
 
 ## Screenshots
 
@@ -108,7 +116,9 @@ Word round trips have limits. Visible supported content is converted back, but i
 
 ## Privacy and security
 
-Your documents stay on your computer. The plugin gives local DocWen a temporary copy of the selected file, including unsaved text from its matching editor. It includes images explicitly referenced by that note; it does not scan the Vault for unrelated files or upload documents.
+Your documents stay on your computer. For export, proofreading, and heading numbering, the plugin gives local DocWen a temporary copy of the selected file. For a note with one matching open editor, this copy includes unsaved text. The plugin includes images explicitly referenced by the note. It does not scan the Vault for unrelated files or upload documents.
+
+To find available export formats, the plugin checks a temporary copy of the saved file. When you choose **Open in DocWen**, the plugin passes the original file’s local path to the DocWen desktop app.
 
 Export writes to the folder you choose. Proofreading does not edit the note. Heading-number changes are applied only while the original note remains at the same path with unchanged text; if a note is renamed or replaced during processing, run the action again on the current note. The Store installation path is not saved in plugin settings. See the [integration specification](https://github.com/ZHYX91/obsidian-docwen-assistant/blob/main/docs/cli-integration.md) for developer details.
 
@@ -150,12 +160,10 @@ Repository governance: [Changelog](https://github.com/ZHYX91/obsidian-docwen-ass
 
 For help from inside Obsidian, open **General → Help** and choose **User guide** or **Report a problem**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Usage and configuration questions.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Early feature and workflow ideas.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Tips, workflows, and reference implementations.
-- Use the structured [DocWen Assistant issue forms](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) for reproducible Obsidian integration bugs and concrete feature requests.
+- Use [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) for questions, bug reports and suggestions.
 - [DocWen core issues](https://github.com/ZHYX91/docwen/issues): conversion, OCR, proofreading, or CLI behavior outside Obsidian.
-- Report vulnerabilities privately through the repository's [security policy](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Use only [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) for vulnerabilities or sensitive security concerns.
+- Only the repository owner and invited collaborators may submit pull requests.
 
 Remove private document content, file and Vault paths, CLI logs, executable locations, and credentials before posting publicly.
 

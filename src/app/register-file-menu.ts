@@ -1,11 +1,12 @@
-import { type Menu, type Plugin, type TAbstractFile } from "obsidian";
+import { TFile, type Menu, type Plugin, type TAbstractFile } from "obsidian";
 
 import type { ExportActions } from "../actions/export-actions";
 import type { GuiActions } from "../actions/gui-actions";
 import type { NumberingActions } from "../actions/numbering-actions";
 import type { ProofreadActions } from "../actions/proofread-actions";
 import type { ActionRunner } from "../actions/action-runner";
-import { type DocWenCapabilityService, type FileCapability } from "../docwen";
+import { LocalCliError, type DocWenCapabilityService, type FileCapability } from "../docwen";
+import { getFailureWarnings, recordFailureWarning } from "../docwen/operation-outcome";
 import { resolveAbsoluteFilePath, resolveTargetFile } from "../host/vault-files";
 import { showNotice } from "../host/notices";
 import { t } from "../i18n";
@@ -32,6 +33,19 @@ export interface FileMenuActions {
 export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void {
   let disposed = false;
   plugin.register(() => { disposed = true; });
+  plugin.registerEvent(plugin.app.workspace.on("files-menu", (menu, selected) => {
+    if (selected.length < 2 || !selected.every((item): item is TFile =>
+      item instanceof TFile && ["md", "markdown"].includes(item.extension.toLowerCase()))) return;
+    const files = [...selected];
+    const paths = files.map(file => file.path);
+    addEntry(menu, actionEntry("contextMenuCombineDocx", "file-output", async () => {
+      if (files.some((file, i) => file.path !== paths[i] || plugin.app.vault.getFileByPath(paths[i]) !== file)) {
+        showNotice(t("contextMenuTargetChanged"));
+        return;
+      }
+      await actions.exports.combine(files);
+    }), true, () => !disposed);
+  }));
   plugin.registerEvent(
     plugin.app.workspace.on("file-menu", (menu: Menu, abstractFile: TAbstractFile) => {
       const targetFile = resolveTargetFile(abstractFile);
@@ -55,14 +69,21 @@ export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void
         if (!isActive()) return;
         const action = await actions.runner.run({ key: `file-menu:${filePath}`, kind: "choose-action" }, "noticeCapabilityFailed", async (lease) => {
           showNotice(t("contextMenuLoading"));
-          await actions.capabilities.preload(filePath);
-          if (!lease.isCurrent() || !isActive()) return;
-          const current = actions.capabilities.peek(filePath);
-          if (current instanceof Error) {
-            actions.presentCapabilityFailure(current);
-            return;
+          let current: FileCapability;
+          try {
+            // The picker displays the same menu preview already requested above.
+            // The selected command still inspects its own frozen input before acting.
+            current = await actions.capabilities.previewFile(filePath, lease.signal, false);
+          } catch (error) {
+            if (lease.isCurrent() && isActive()) throw error;
+            if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") throw error;
+            const warnings = getFailureWarnings(error).filter((warning) => warning.phase === "cleanup");
+            if (warnings.length === 0) return;
+            const cancelled = new LocalCliError("cli_cancelled", "The file-menu lookup was cancelled.");
+            for (const warning of warnings) recordFailureWarning(cancelled, warning);
+            throw cancelled;
           }
-          if (!current) return;
+          if (!lease.isCurrent() || !isActive()) return;
           const available = actionSections(current, targetFile, folderTargetPath, actions, chooseActions, isActive)
             .flat().filter((entry) => entry.action !== undefined);
           if (available.length === 0) {
@@ -163,7 +184,7 @@ function actionSections(
 
   const conversion: MenuEntry[] = [];
   const canConvert = (target: "md" | "docx" | "xlsx") =>
-    actions.capabilities.findConversionRoute(cached, target) !== null;
+    actions.capabilities.findConversionRoute(cached, target) !== null || (target === "docx" && cached.markdownWordUpgrade === true);
   if (canConvert("md")) {
     conversion.push(actionEntry("contextMenuConvertToMd", "file-text", () => actions.exports.toMarkdown(file)));
   }

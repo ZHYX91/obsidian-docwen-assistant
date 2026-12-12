@@ -55,7 +55,7 @@ export function registerCommands(actions: CommandActions): void {
     checkCallback: (checking: boolean) => {
       const activeFile = actions.app.workspace.getActiveFile();
       if (activeFile && actions.activeFileSupports((capability) =>
-        actions.capabilities.findConversionRoute(capability, "docx") !== null)) {
+        capability.markdownWordUpgrade === true || actions.capabilities.findConversionRoute(capability, "docx") !== null)) {
         if (!checking) {
           void actions.exportCurrentFileToDocx();
         }

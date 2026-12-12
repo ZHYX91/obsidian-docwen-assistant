@@ -59,13 +59,12 @@ export type SettingsCompatibility =
       readonly status: "incompatible";
       readonly currentSchemaVersion: typeof CURRENT_SETTINGS_SCHEMA_VERSION;
       readonly storedSchemaVersion: number | null;
-      readonly reason: "future-schema" | "invalid-schema";
+      readonly reason: "future-schema" | "invalid-schema" | "invalid-data";
     };
 
 export interface SettingsLoadResult {
   readonly settings: PluginSettings;
   readonly compatibility: SettingsCompatibility;
-  readonly migration: PersistedPluginSettings | null;
 }
 
 export class SettingsSchemaIncompatibleError extends Error {
@@ -124,13 +123,19 @@ export function normalizeSettings(
       output[key] = candidate;
     }
   }
+  // 1.x stored GUI and CLI choices separately. The regular launch resolver
+  // accepts either program and validates the corresponding CLI before use.
+  if (!Object.prototype.hasOwnProperty.call(input, "schemaVersion") && !Object.prototype.hasOwnProperty.call(input, "docwenCliPath")) {
+    const legacy = [input.cliExecutablePath, input.executablePath]
+      .find((path): path is string => typeof path === "string" && path.trim().length > 0);
+    if (legacy) normalized.docwenCliPath = legacy;
+  }
   // Settings written before automatic Store discovery existed contain only a
   // path. Preserve that working configuration instead of silently switching
   // an existing user to the execution alias.
   if (
-    !["automatic", "manual"].includes(String(input.docwenConnectionMode))
-    && typeof input.docwenCliPath === "string"
-    && input.docwenCliPath.trim().length > 0
+    input.docwenConnectionMode !== "automatic" && input.docwenConnectionMode !== "manual"
+    && normalized.docwenCliPath.trim().length > 0
   ) {
     normalized.docwenConnectionMode = "manual";
   }
@@ -146,7 +151,7 @@ export function effectiveConnectionMode(
   return platform === "win32" ? settings.docwenConnectionMode : "manual";
 }
 
-/** Resolve persisted data into a runtime view and an optional safe migration. */
+/** Read a normalized view without scheduling any writes. */
 export function loadSettingsData(
   value: unknown,
   platform: NodeJS.Platform = process.platform,
@@ -168,7 +173,6 @@ export function loadSettingsData(
           : null,
         reason: "invalid-schema",
       },
-      migration: null,
     };
   }
 
@@ -184,14 +188,29 @@ export function loadSettingsData(
         storedSchemaVersion,
         reason: "future-schema",
       },
-      migration: null,
     };
   }
 
-  const snapshot = createSettingsSnapshot(settings);
-  const canonical = input !== null
-    && Object.keys(input).length === Object.keys(snapshot).length
-    && Object.entries(snapshot).every(([key, value]) => input[key] === value);
+  // Missing values have defaults. A present but unreadable preference must
+  // never be replaced with a default by an unrelated edit.
+  const invalid = input === null ? value !== null : Object.entries(input).some(([key, field]) => {
+    if (key === "tableMergeStrategy" && field === "replicate") return false;
+    if (!hasSchemaVersion && (key === "cliExecutablePath" || key === "executablePath")) {
+      return typeof field !== "string";
+    }
+    return Object.prototype.hasOwnProperty.call(DEFAULT_SETTINGS, key) && !isSettingValue(key as SettingsControlKey, field);
+  });
+  if (invalid) {
+    return {
+      settings,
+      compatibility: {
+        status: "incompatible",
+        currentSchemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
+        storedSchemaVersion: typeof storedSchemaVersion === "number" ? storedSchemaVersion : null,
+        reason: "invalid-data",
+      },
+    };
+  }
   return {
     settings,
     compatibility: {
@@ -199,7 +218,6 @@ export function loadSettingsData(
       currentSchemaVersion: CURRENT_SETTINGS_SCHEMA_VERSION,
       storedSchemaVersion: hasSchemaVersion ? storedSchemaVersion as 1 | 2 : 0,
     },
-    migration: canonical ? null : snapshot,
   };
 }
 

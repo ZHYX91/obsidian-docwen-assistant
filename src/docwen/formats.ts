@@ -13,6 +13,13 @@ export const CONVERSION_MEDIA_TYPES = {
 } as const;
 export type ConvertTarget = keyof typeof CONVERSION_MEDIA_TYPES;
 
+/** An inline Base64 image has no separate Markdown document for OCR text. */
+export function effectiveOcrPlacement<T extends "main_md" | "image_md" | undefined>(
+  imageMode: string | undefined, preferred: T,
+): T | "main_md" {
+  return imageMode === "base64" ? "main_md" : preferred;
+}
+
 const mediaTypesByKind = {
   document: {
     md: CONVERSION_MEDIA_TYPES.md,

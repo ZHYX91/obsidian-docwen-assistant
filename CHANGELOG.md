@@ -4,6 +4,20 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+### 4.0.0
+
+- Export one Markdown note or combine selected notes into a Word document. Right-click the selection in Files and check the order before exporting. The first note supplies template fields. For unclosed fences and duplicate identifiers, the error shows the affected notes and positions when available.
+- Markdown to Word now requires a DocWen release with Machine 2.1. Earlier supported packages still provide Machine 2.0 operations. Assistant prompts for an upgrade before Word export review without creating a Word file.
+- After choosing the template and folder, Assistant rereads the selected notes. It checks each image and WikiLink against its own note, preserves literal percent signs and stops if a source or attachment changes. The review shows the number of distinct external images, limited to 6,000,000 bytes in total.
+- Bundle the Machine client with Assistant. Recheck inputs before execution, deliver from verified private copies and check proofreading results against source text and enabled rules.
+- Use DocWen · 博文简记 and DocWen · 博文簡記 in the Chinese interface and guides. The plugin name, command IDs and installation folder stay the same.
+- Open settings without rewriting them. Keep earlier DocWen paths, numbering choices and extension fields on edit. Before upgrading older settings, verify a recovery copy in Obsidian’s local storage for this Vault. Refuse to overwrite damaged, newer or externally changed settings.
+- Reload the available formats and options when checking the DocWen connection or refreshing the sidebar. Operations already in progress can finish.
+- Check file formats using temporary copies so DocWen receives no original Vault path during format discovery.
+- Check Folder Nodes Contents insertions in the real Obsidian host when another editor extension rejects or rewrites a transaction, including retained selections, recovery notices, exact retries and undo.
+- Check Structural Tables cell drafts in the real host when editor filters refuse or rewrite a commit, including retry, undo and reopening recovered drafts.
+- Require current WikiLink metadata for links after an escaped exclamation mark before Word export, so an incomplete cache cannot silently omit their navigation bindings.
+
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.
@@ -348,7 +362,8 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 - Established the first locally tagged source baseline for DocWen Assistant.
 
-[Unreleased]: https://github.com/ZHYX91/obsidian-docwen-assistant/compare/3.6.3...HEAD
+[Unreleased]: https://github.com/ZHYX91/obsidian-docwen-assistant/compare/3.7.0...HEAD
+[3.7.0]: https://github.com/ZHYX91/obsidian-docwen-assistant/compare/3.6.6...3.7.0
 [3.6.3]: https://github.com/ZHYX91/obsidian-docwen-assistant/compare/3.6.2...3.6.3
 [3.6.0]: https://github.com/ZHYX91/obsidian-docwen-assistant/compare/3.5.2...3.6.0
 [3.5.2]: https://github.com/ZHYX91/obsidian-docwen-assistant/compare/3.5.1...3.5.2

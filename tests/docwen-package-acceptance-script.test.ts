@@ -163,7 +163,7 @@ describe("packaged DocWen acceptance input gate", () => {
     await expect(loadPackageAcceptanceReceipt({
       DOCWEN_PACKAGE_ACCEPTANCE_RECEIPT: binding.receiptPath,
       DOCWEN_PACKAGE_ACCEPTANCE_TOKEN: binding.token,
-    })).resolves.toEqual(candidate);
+    })).resolves.toEqual({ ...candidate, scope: "bound-export" });
     await expect(loadPackageAcceptanceReceipt({
       DOCWEN_PACKAGE_ACCEPTANCE_RECEIPT: binding.receiptPath,
       DOCWEN_PACKAGE_ACCEPTANCE_TOKEN: "0".repeat(64),
@@ -188,6 +188,23 @@ describe("packaged DocWen acceptance input gate", () => {
       DOCWEN_PACKAGE_ACCEPTANCE_RECEIPT: binding.receiptPath,
       DOCWEN_PACKAGE_ACCEPTANCE_TOKEN: binding.token,
     })).rejects.toThrow("candidate binding does not match");
+  });
+
+  it("binds the historical upgrade scope to the receipt and restricts it to known versions", async () => {
+    const { environment } = await fixture();
+    const candidate = await validateDocWenPackageCandidate({ ...environment, DOCWEN_TEST_VERSION: "0.24.2" });
+    const binding = await createPackageAcceptanceReceipt(candidate, "historical-upgrade");
+    temporaryRoots.push(binding.directory);
+    const receiptEnv = {
+      DOCWEN_PACKAGE_ACCEPTANCE_RECEIPT: binding.receiptPath,
+      DOCWEN_PACKAGE_ACCEPTANCE_TOKEN: binding.token,
+    };
+    await expect(loadPackageAcceptanceReceipt(receiptEnv)).resolves.toEqual({ ...candidate, scope: "historical-upgrade" });
+    const raw = await readFile(binding.receiptPath, "utf8");
+    await writeFile(binding.receiptPath, raw.replace("historical-upgrade", "bound-export"));
+    await expect(loadPackageAcceptanceReceipt(receiptEnv)).rejects.toThrow("candidate binding does not match");
+    await expect(createPackageAcceptanceReceipt({ ...candidate, productVersion: "1.0.0" }, "historical-upgrade"))
+      .rejects.toThrow("unsupported historical version");
   });
 
   it("fails postflight when candidate bytes change after the receipt is created", async () => {

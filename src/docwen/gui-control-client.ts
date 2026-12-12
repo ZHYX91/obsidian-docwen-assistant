@@ -120,7 +120,12 @@ export class DocWenGuiControlClient {
       };
       child.stdout.on("data", (chunk: Buffer) => countOutput(chunk, true));
       child.stderr.on("data", (chunk: Buffer) => countOutput(chunk, false));
-      child.once("error", (error) => {
+      child.on("error", (error) => {
+        if (settled || stopping) return;
+        if (child.pid !== undefined) {
+          terminate(new LocalCliError("cli_gui_control_failed", "DocWen GUI control reported a process error."));
+          return;
+        }
         const aliasMissing = target.mode === "automatic" && isErrno(error, "ENOENT");
         finish(new LocalCliError(
           aliasMissing ? "cli_alias_not_found" : "cli_spawn_failed",

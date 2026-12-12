@@ -10,7 +10,7 @@ import { sourceFormatForPath, CONVERSION_MEDIA_TYPES } from "../docwen/formats";
 import { materializeDetectedSource } from "../host/detected-source";
 import { admittedActionInput } from "./admitted-input";
 import { showNotice } from "../host/notices";
-import { VaultWriteTransaction } from "../host/vault-write-transaction";
+import { VaultWriteError, VaultWriteTransaction } from "../host/vault-write-transaction";
 import { t } from "../i18n";
 import { pickItem, type PickerItem } from "../utils/suggest-modal";
 import { ActionRunner } from "./action-runner";
@@ -32,8 +32,9 @@ export class NumberingActions {
   }
 
   async add(file: TFile): Promise<void> {
+    const originalPath = file.path;
     await this.runner.run(
-      { key: `numbering:${file.path}`, kind: "numbering" },
+      { key: `numbering:${originalPath}`, kind: "numbering" },
       "noticeNumberingFailed",
       async (lease) => {
         const schemes = await this.docwen.numberingSchemes(lease.signal);
@@ -48,7 +49,11 @@ export class NumberingActions {
           description: scheme.description,
         }));
         const chosen = await pickItem(this.app, items, t("pickerNumberingSchemePlaceholder"), lease.signal);
-        if (chosen && lease.isCurrent()) await this.execute(file, "add", lease.signal, chosen.id);
+        if (!chosen || !lease.isCurrent()) return;
+        if (file.path !== originalPath || this.app.vault.getFileByPath(originalPath) !== file) {
+          throw new VaultWriteError("vault_target_changed", "The note was renamed, deleted, or replaced while choosing a numbering scheme.");
+        }
+        await this.execute(file, "add", lease.signal, chosen.id);
       },
     );
   }
@@ -71,8 +76,9 @@ export class NumberingActions {
     const warnings = await this.writer.run(
       file,
       async (inputPath, outputPath, originalSha256, transformSignal) => {
+        const source = { path: inputPath, ...sourceFormatForPath(inputPath), role: "source" as const, logicalPath: file.path };
         const capability = await this.capabilities.requireAction(
-          inputPath,
+          source,
           "number markdown",
           transformSignal,
         );
@@ -86,7 +92,6 @@ export class NumberingActions {
             },
           );
         }
-        const source = { path: inputPath, ...sourceFormatForPath(inputPath), role: "source" as const, logicalPath: file.path };
         const admitted = await admittedActionInput(this.app, source, capability, "number markdown", transformSignal, route =>
           materializeDetectedSource(source, originalSha256, capability.inspection, route,
             input => this.docwen.inspect(input, transformSignal), () => transformSignal.throwIfAborted(), transformSignal));

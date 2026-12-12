@@ -12,6 +12,8 @@ Utilisez Obsidian Desktop 1.12.7 ou ultérieur sous Windows ou Linux. Sous Linux
 
 Sous Windows, l’installation du Store est détectée via l’alias `docwen.exe`. Pour une installation manuelle, sélectionnez le dossier extrait ou un exécutable (`DocWen.exe` / `DocWenCLI.exe` sous Windows, `DocWen` / `DocWenCLI` sous Linux). Si le contrôle de connexion demande une mise à jour, mettez DocWen à jour et réessayez. Vous pouvez ouvrir l’application DocWen séparément.
 
+**L’exportation de Markdown vers Word nécessite Machine 2.1.** Même si le test de connexion réussit, une mise à jour peut être nécessaire. Si un message vous y invite, mettez DocWen à jour et réessayez.
+
 ## Installation
 
 ### Installer DocWen et le plugin
@@ -26,6 +28,8 @@ Sous Windows, l’installation du Store est détectée via l’alias `docwen.exe
 ### Conserver les réglages lors des mises à jour
 
 Lors d’une mise à jour manuelle, remplacez seulement `main.js`, `manifest.json` et `styles.css`. Conservez `data.json` pour garder vos réglages ; supprimez-le uniquement pour les réinitialiser. Gardez le nom de dossier `docwen-assistant`.
+
+Le démarrage ne modifie pas vos réglages. Avant le premier enregistrement des anciens réglages modifiés, Assistant vérifie une copie de secours pour ce coffre sur cet appareil. Si l’enregistrement est bloqué, conservez le fichier actuel et suivez les [étapes de restauration](../architecture.md#settings-upgrades-and-recovery).
 
 ## Fonctionnalités
 
@@ -49,6 +53,10 @@ Les résultats récents restent dans un cache mémoire limité pour ce coffre. F
 Faites un clic droit sur un fichier, puis ouvrez **DocWen** pour voir les actions disponibles : export, relecture et numérotation des titres. Dans la palette de commandes, choisissez **Vérifier la connexion à DocWen**. Vous pouvez aussi y lancer DocWen sans ouvrir de fichier.
 
 Choisissez un modèle ou un préréglage de conversion si proposé, puis un dossier de sortie. Vérifiez la source, le format, la destination et les options, puis cliquez sur **Exporter**. La fenêtre reprend les réglages capturés pour cette tâche ; l’annulation ne lance aucune conversion. Un DOCX ou XLSX unique est enregistré directement dans le dossier choisi lorsque DocWen renvoie un seul fichier. Markdown et les sorties groupées conservent leur propre dossier avec les images et pièces jointes. Après l’export, cliquez sur **Ouvrir le dossier du résultat** dans la notification. Cette action ouvre le dossier contenant la sortie. Les fichiers et dossiers existants ne sont pas remplacés.
+
+Dans l’explorateur de fichiers, sélectionnez plusieurs notes Markdown, faites un clic droit et choisissez **Regrouper les notes sélectionnées dans un document Word**. Choisissez un modèle et un dossier de destination. Pour une ou plusieurs notes, DocWen repère d’abord les images et les liens nécessaires au modèle. Assistant vérifie ces références. Vérifiez l’ordre des notes, le nombre d’images externes et les avertissements. Après confirmation, DocWen crée un seul fichier DOCX.
+
+Obsidian détermine l’ordre. Pour le modifier, annulez et sélectionnez à nouveau les notes. Seule la première note renseigne les champs du modèle. Exportez les notes séparément pour conserver les champs de chacune.
 
 ## Captures d’écran
 
@@ -100,7 +108,9 @@ Un aller-retour par Word ne remplace pas une sauvegarde du Markdown original. Le
 
 ## Confidentialité et sécurité
 
-Vos documents restent sur votre ordinateur. Le plugin transmet au DocWen local une copie temporaire du fichier choisi, avec les modifications non enregistrées si un seul éditeur correspond à cette note. Il inclut les images explicitement référencées, sans chercher de fichiers sans rapport dans le Vault ni envoyer vos documents en ligne.
+Vos documents restent sur votre ordinateur. Pour l’export, la relecture et la numérotation des titres, le plugin transmet au DocWen local une copie temporaire du fichier choisi. Si la note est ouverte dans un seul éditeur, la copie contient aussi les modifications non enregistrées. Le plugin inclut les images explicitement référencées, sans chercher de fichiers sans rapport dans le Vault ni envoyer vos documents en ligne.
+
+Pour déterminer les formats d’export disponibles, le plugin examine une copie temporaire du fichier enregistré. Lorsque vous choisissez **Ouvrir dans DocWen**, il transmet le chemin local du fichier d’origine à l’application de bureau DocWen.
 
 L’export écrit dans le dossier choisi. La relecture ne modifie pas la note. La numérotation n’est appliquée que si la note d’origine reste au même emplacement et son texte est inchangé. Si la note est renommée ou remplacée pendant le traitement, relancez l’action sur la note actuelle. Le chemin d’installation du Store n’est pas enregistré dans les réglages du plugin. Voir la [spécification d’intégration](../cli-integration.md) pour les détails techniques.
 
@@ -134,12 +144,10 @@ Gouvernance du dépôt : [Journal des modifications](../../CHANGELOG.md) · [Con
 
 Dans Obsidian, ouvrez **Général → Aide**, puis **Guide d’utilisation** ou **Signaler un problème**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Questions d’utilisation et de configuration.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Premières idées de fonctionnalités et de flux de travail.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Astuces, flux de travail et implémentations de référence.
-- Signalez les défauts reproductibles d'intégration Obsidian et les propositions concrètes via les [formulaires d'issue DocWen Assistant](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Utilisez [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) pour vos questions, signalements de bugs et suggestions.
 - Pour la conversion, l'OCR, la relecture ou le comportement CLI hors d'Obsidian, utilisez les [issues DocWen Core](https://github.com/ZHYX91/docwen/issues).
-- Signalez les vulnérabilités en privé conformément à la [politique de sécurité](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Signalez les vulnérabilités et les problèmes de sécurité sensibles uniquement via le [formulaire privé de GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Seuls le propriétaire du dépôt et les collaborateurs invités peuvent soumettre des pull requests.
 
 Avant toute publication, retirez le contenu privé des documents, les chemins de fichiers et de Vault, les journaux CLI, les emplacements d'exécutables et les identifiants.
 

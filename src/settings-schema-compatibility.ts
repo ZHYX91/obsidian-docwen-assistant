@@ -22,6 +22,7 @@ export function describeSettingsSchemaCompatibility(
   compatibility: SettingsCompatibility,
 ): string {
   if (compatibility.status === "compatible") return t("settingsChangesSaved");
+  if (compatibility.reason !== "future-schema") return t("settingsInvalidData");
   return t("settingsSchemaReadOnlyDesc", {
     current: String(compatibility.currentSchemaVersion),
     stored: compatibility.storedSchemaVersion === null

@@ -96,11 +96,19 @@ describe("export summary", () => {
     await expect(review).resolves.toBe(true);
   });
 
+  it.each([false, true])("shows the enforced Base64 placement in the review with OCR=%s", enableOcr => {
+    const rows = buildExportSummary(request({
+      target: "md", imageMode: "base64", ocrPlacement: "image_md", enableOcr,
+      supportedOptions: ["image_mode", "ocr_placement", "recognize_text"],
+    }), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    expect(rows).toContainEqual({ label: t("settingsOcrPlacement"), value: t("settingsOcrPlacementMainMd") });
+  });
+
   it("shows only settings accepted by the actual conversion route", () => {
     const rows = buildExportSummary(request({
       template: `template.docx.${"a".repeat(64)}`, cleanNumbering: "remove", addNumbering: "scheme.not.supported",
       supportedOptions: ["template_name", "remove_numbering"],
-      markdownResourceBindings: { authored_sha256: "a".repeat(64), images: [{ authored_token: "private token", logical_path: "private-image.png" }] },
+      markdown: { parts: [{ text: "private token" }] } as never,
     }), "text/markdown", { template: { id: `template.docx.${"a".repeat(64)}`, name: "Letter", origin: "builtin" } });
     expect(rows).toContainEqual({ label: t("exportReviewTemplate"), value: `Letter · ${t("pickerTemplateBuiltin")}` });
     expect(rows).toContainEqual({ label: t("settingsCleanNumbering"), value: t("settingsNumberingRemove") });
@@ -139,6 +147,17 @@ describe("export summary", () => {
 });
 
 describe("export review ownership", () => {
+  it("uses only a matching in-session scheme label without making another query", () => {
+    const input = request({ supportedOptions: ["add_numbering", "numbering_scheme"], addNumbering: "scheme.academic" });
+    const effective = { add_numbering: true, numbering_scheme: "scheme.academic" };
+    for (const id of ["scheme.academic", "scheme.other"]) {
+      const rows = buildExportSummary(input, "text/markdown", { scheme: { id, name: "学术编号" } }, effective);
+      const scheme = rows.find(row => row.label === t("settingsAddNumbering"));
+      expect(scheme?.value).toBe(id === effective.numbering_scheme ? "学术编号" : "scheme.academic");
+      expect(scheme?.resolveValue).toBeUndefined();
+    }
+  });
+
   it("shows the current scheme name as text while preserving the submitted ID", async () => {
     const { confirmExport } = await import("../src/host/export-review");
     const input = request({ supportedOptions: ["add_numbering", "numbering_scheme"], addNumbering: "scheme.academic" });

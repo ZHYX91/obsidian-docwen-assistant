@@ -9,7 +9,11 @@ import { setTimeout as delay } from "node:timers/promises";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 
 import { DocWenMachineClient, type MachineTaskRequest } from "../src/docwen/machine-client";
-import { isJsonObject, MachineFrameDecoder } from "../src/docwen/machine-framing";
+import { decodeFrames } from "@zhyx91/docwen-machine-client";
+import { PassThrough } from "node:stream";
+import { capability, decode, methods, plan } from "./machine-fixtures";
+import { isJsonObject } from "../src/docwen/machine-client";
+import { MachineOwner } from "../src/docwen/machine-owner";
 import * as nativeOwner from "../src/docwen/linux-native-owner";
 import {
   checkLinuxNativePrerequisites,
@@ -109,7 +113,7 @@ async function runNativeCase(mode: Mode): Promise<void> {
       result.child.stdin.on("error", (error: NodeJS.ErrnoException) => { streamErrors.push(error.code ?? "UNKNOWN"); });
       const realWrite = result.child.stdin.write;
       vi.spyOn(result.child.stdin, "write").mockImplementation(function (...args: unknown[]): boolean {
-        writes.push(Buffer.isBuffer(args[0]) ? args[0] : Buffer.from(String(args[0])));
+        writes.push(args[0] instanceof Uint8Array ? Buffer.from(args[0]) : Buffer.from(String(args[0])));
         const callback = args.at(-1);
         if (typeof callback === "function") args[args.length - 1] = (error?: NodeJS.ErrnoException | null) => {
           if (error) pipeErrors.push(error.code ?? "UNKNOWN");
@@ -117,17 +121,19 @@ async function runNativeCase(mode: Mode): Promise<void> {
         };
         return Reflect.apply(realWrite, result.child.stdin, args) as boolean;
       });
-      const decoder = new MachineFrameDecoder();
-      result.child.stdout.on("data", (bytes: Buffer) => {
+      const copy = new PassThrough();
+      result.child.stdout.on("data", (bytes: Buffer) => copy.write(bytes));
+      result.child.stdout.once("end", () => copy.end());
+      void (async () => {
         try {
-          for (const message of decoder.feed(bytes)) {
+          for await (const message of decodeFrames(copy)) {
             if (isJsonObject(message.result) && message.result.state === "accepted" && mode === "cancel-epipe") {
               accepted = true;
               setImmediate(() => controller.abort());
             }
           }
         } catch (error) { observerErrors.push(error); }
-      });
+      })();
       return result;
     });
     await mkdir(staging);
@@ -167,9 +173,12 @@ async function runNativeCase(mode: Mode): Promise<void> {
       " sys.stdout.buffer.write(('Content-Length: '+str(len(body))+'\\r\\n\\r\\n').encode()+body);sys.stdout.buffer.flush()",
       "initialize=read_message()",
       "assert initialize['method']=='initialize'",
-      "initialized={'protocol':{'name':'docwen.machine','major':2,'minor':0},'server':{'name':'DocWen','version':'0.17.0'},'artifact_bundle_schema':'docwen.artifact_bundle.v3','methods':[],'features':{'progress':True,'cancellation':True},'max_concurrent_tasks':1}",
+      "initialized={'protocol':{'name':'docwen.machine','major':2,'minor':0},'server':{'name':'DocWen','version':'0.17.0'},'artifact_bundle_schema':'docwen.artifact_bundle.v3','methods':" + JSON.stringify(methods) + ",'features':{'progress':True,'cancellation':True},'max_concurrent_tasks':1}",
       "if mode!='epipe':",
       " send(initialize,initialized)",
+      " if mode in ('task-epipe','cancel-epipe'):",
+      "  catalog=read_message();assert catalog['method']=='capability/list'",
+      "  send(catalog,json.loads(" + JSON.stringify(JSON.stringify({ capabilities: [capability] })) + "))",
       " request=read_message();assert request['method']==('task/plan' if mode in ('task-epipe','cancel-epipe') else 'health/check')",
       "descendant=subprocess.Popen(['/usr/bin/python3'," + JSON.stringify(heartbeat) + "," + JSON.stringify(beat) + "],start_new_session=True,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)",
       "while not os.path.exists(" + JSON.stringify(beat) + "):time.sleep(.005)",
@@ -177,7 +186,7 @@ async function runNativeCase(mode: Mode): Promise<void> {
       "os.replace(" + JSON.stringify(metadata + ".pending") + "," + JSON.stringify(metadata) + ")",
       "while not os.path.exists(release):time.sleep(.005)",
       "if mode=='normal':",
-      " send(request,{'all_ok':True,'checks':[]});os._exit(0)",
+      " send(request,{'all_ok':True,'checks':[]});sys.stdin.buffer.read();os._exit(0)",
       "if mode=='epipe':",
       " os.close(0)",
       " with open(" + JSON.stringify(inputClosed) + ",'w') as f:f.write('closed\\n')",
@@ -185,9 +194,9 @@ async function runNativeCase(mode: Mode): Promise<void> {
       "if mode=='task-epipe':",
       " os.close(0)",
       " with open(" + JSON.stringify(inputClosed) + ",'w') as f:f.write('closed\\n')",
-      " send(request,{'plan_id':'plan.1'})",
+      " send(request,json.loads(" + JSON.stringify(JSON.stringify(plan)) + "))",
       "if mode=='cancel-epipe':",
-      " send(request,{'plan_id':'plan.1'})",
+      " send(request,json.loads(" + JSON.stringify(JSON.stringify(plan)) + "))",
       " execute=read_message();assert execute['method']=='task/execute'",
       " os.close(0)",
       " with open(" + JSON.stringify(inputClosed) + ",'w') as f:f.write('closed\\n')",
@@ -256,11 +265,11 @@ async function runNativeCase(mode: Mode): Promise<void> {
         expect(accepted).toBe(true);
         expect(outcome.error).toMatchObject({ code: "cli_cancelled" });
       } else expect(outcome.error).toMatchObject({ code: "cli_protocol_error", details: { systemCode: "EPIPE" } });
-      const sent = new MachineFrameDecoder().feed(Buffer.concat(writes));
+      const sent = await decode(writes);
       expect(sent.map((message) => message.method)).toEqual(mode === "epipe"
         ? ["initialize", "health/check"]
-        : mode === "task-epipe" ? ["initialize", "task/plan", "task/execute"]
-          : ["initialize", "task/plan", "task/execute", "task/cancel"]);
+        : mode === "task-epipe" ? ["initialize", "capability/list", "task/plan", "task/execute"]
+          : ["initialize", "capability/list", "task/plan", "task/execute", "task/cancel"]);
     } else if (mode === "owner-failure") {
       expect(outcome.error).toMatchObject({ code: "cli_cleanup_failed", details: { cleanupState: "unconfirmed" } });
       expect(binaryResolutions).toBe(1);
@@ -329,6 +338,18 @@ async function runNativeCase(mode: Mode): Promise<void> {
 
 describe.skipIf(process.platform !== "linux" || !["x64", "arm64"].includes(process.arch))("real Linux native Machine ownership", () => {
   beforeAll(checkLinuxNativePrerequisites, 10000);
+
+  it("cancels before READY without starting the executable and waits for DONE and child close", async () => {
+    for (let i = 0; i < 5; i++) {
+      const controller = new AbortController();
+      const owner = MachineOwner.create("/bin/false", () => {}, controller.signal);
+      controller.abort();
+      await owner.terminate();
+      await expect(owner.ready).rejects.toMatchObject({ code: "cli_spawn_failed" });
+      await expect(owner.confirmStopped(AbortSignal.timeout(2000))).resolves.toBe(true);
+      await expect(owner.exit).resolves.toEqual({ code: 125, signal: null });
+    }
+  });
 
   it.each(["normal", "abort", "dispose", "epipe", "task-epipe", "cancel-epipe", "owner-failure"] as const)(
     "reaps a pre-existing setsid heartbeat and preserves a sentinel during %s",

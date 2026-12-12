@@ -23,25 +23,25 @@ describe("Windows CLI supervisor diagnostics", () => {
   it("launches the installed CLI with a parent lifetime and no helper environment", async () => {
     const child = {};
     spawnMock.mockReturnValueOnce(child);
-    await expect(spawnWindowsOwnedMachineProcess({ executable: "C:\\DocWen\\DocWenCLI.exe", cwd: "C:\\DocWen", mode: "manual" })).resolves.toBe(child);
+    await expect(Promise.resolve().then(() => spawnWindowsOwnedMachineProcess({ executable: "C:\\DocWen\\DocWenCLI.exe", cwd: "C:\\DocWen", mode: "manual" }))).resolves.toBe(child);
     expect(spawnMock).toHaveBeenCalledWith("C:\\DocWen\\DocWenCLI.exe", ["serve", "--stdio", "--managed", "--parent-pid", String(process.pid)], expect.objectContaining({ shell: false, windowsHide: true }));
     expect(spawnMock.mock.calls[0][2].env).not.toHaveProperty("DOCWEN_ASSISTANT_JOB_TARGET");
   });
 
   it("refuses an arbitrary executable marked as automatic", async () => {
     vi.stubEnv("LOCALAPPDATA", "C:\\Users\\Tester\\AppData\\Local");
-    await expect(spawnWindowsOwnedMachineProcess({ executable: "C:\\private\\other.exe", cwd: "C:\\Temp", mode: "automatic" })).rejects.toMatchObject({ code: "cli_alias_not_found" });
+    await expect(Promise.resolve().then(() => spawnWindowsOwnedMachineProcess({ executable: "C:\\private\\other.exe", cwd: "C:\\Temp", mode: "automatic" }))).rejects.toMatchObject({ code: "cli_alias_not_found" });
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("does not launch work cancelled before spawn", async () => {
-    await expect(spawnWindowsOwnedMachineProcess({ executable: "C:\\DocWen\\DocWenCLI.exe", cwd: "C:\\DocWen", mode: "manual" }, () => { throw new Error("cancelled"); })).rejects.toThrow("cancelled");
+    await expect(Promise.resolve().then(() => spawnWindowsOwnedMachineProcess({ executable: "C:\\DocWen\\DocWenCLI.exe", cwd: "C:\\DocWen", mode: "manual" }, () => { throw new Error("cancelled"); }))).rejects.toThrow("cancelled");
     expect(spawnMock).not.toHaveBeenCalled();
   });
 
   it("reports synchronous CLI launch failure without exposing the path", async () => {
     spawnMock.mockImplementationOnce(() => { throw Object.assign(new Error("C:\\private\\DocWenCLI.exe"), { code: "EPERM" }); });
-    await expect(spawnWindowsOwnedMachineProcess({ executable: "C:\\DocWen\\DocWenCLI.exe", cwd: "C:\\DocWen", mode: "manual" }))
+    await expect(Promise.resolve().then(() => spawnWindowsOwnedMachineProcess({ executable: "C:\\DocWen\\DocWenCLI.exe", cwd: "C:\\DocWen", mode: "manual" })))
       .rejects.toMatchObject({ code: "cli_spawn_failed", details: { phase: "owner_spawn", systemCode: "EPERM" } });
     expect(spawnMock).toHaveBeenCalledTimes(1);
   });

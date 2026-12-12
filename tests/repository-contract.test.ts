@@ -37,6 +37,10 @@ describe("repository contract", () => {
     const packageJson = readJson<PackageJson>("../package.json");
 
     expect(packageJson.version).toBe(manifest.version);
+    const lock = readJson<{ version: string; packages: Record<string, { version: string }> }>("../package-lock.json");
+    expect(lock.version).toBe(manifest.version);
+    expect(lock.packages[""].version).toBe(manifest.version);
+    expect(readJson<Record<string, string>>("../versions.json")[manifest.version]).toBe(manifest.minAppVersion);
   });
 
   it("keeps the Community description concise, non-redundant, and synchronized", () => {

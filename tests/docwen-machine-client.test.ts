@@ -1,15 +1,16 @@
 import { createHash } from "node:crypto";
 import packageJson from "../package.json";
 import { EventEmitter } from "node:events";
-import { readFileSync, writeFileSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encodeMachineFrame, MachineFrameDecoder, type JsonObject } from "../src/docwen/machine-framing";
+import { encodeMachineFrame, capability, methods, plan, validateArtifactBundle } from "./machine-fixtures";
+import { parseJsonObject } from "@zhyx91/docwen-machine-client";
 import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
 
 const { spawnMock, serverState } = vi.hoisted(() => ({
@@ -20,6 +21,10 @@ const { spawnMock, serverState } = vi.hoisted(() => ({
     corruptHash: false,
     floodHealth: false,
     holdHealth: false,
+    holdCatalog: false,
+    extraCapabilities: [] as JsonObject[],
+    beforePlanReply: undefined as (() => void) | undefined,
+    needsConfirmation: false,
     holdTask: false,
     ignoreCancellation: false,
     serverName: "DocWen",
@@ -42,7 +47,7 @@ vi.mock("../src/docwen/linux-native-owner", () => ({
   linuxOwnerErrorDetails: () => undefined,
   spawnLinuxOwnedMachine: (binary: string, options: Record<string, unknown>) => {
     const child = spawnMock(binary, ["serve", "--stdio"], { ...options, detached: true, stdio: ["pipe", "pipe", "pipe"] });
-    return { child, ownership: { kind: "linux-supervisor", stop: () => child.kill(),
+    return { child, ownership: { kind: "linux-supervisor", ready: Promise.resolve(), stop: () => child.kill(),
       completion: new Promise<void>((resolve) => child.once("close", () => resolve())) } };
   },
 }));
@@ -57,7 +62,7 @@ import {
   ARTIFACT_BUNDLE_LIMITS,
   DocWenMachineClient,
   type MachineTaskRequest,
-  validateArtifactBundle,
+  type JsonObject,
 } from "../src/docwen/machine-client";
 
 const temporaryRoots: string[] = [];
@@ -71,7 +76,7 @@ afterEach(async () => {
 });
 
 async function temporaryRoot(): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), "docwen-machine-test-"));
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-machine-test-"));
   temporaryRoots.push(root);
   return root;
 }
@@ -119,7 +124,7 @@ function taskRequest(root: string, input: string, bytes: Buffer): MachineTaskReq
       size_bytes: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),
     }],
-    output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+    output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
     options: {},
   };
 }
@@ -131,14 +136,13 @@ class FakeChild extends EventEmitter {
   killed = false;
   exitCode: number | null = null;
   signalCode: string | null = null;
-  private readonly decoder = new MachineFrameDecoder();
   private taskPlan: JsonObject | null = null;
 
   constructor(closeDelayMs = 0, closeCode = 0, managedReady = true) {
     super();
     if (process.platform === "win32" && managedReady) queueMicrotask(() => this.stderr.write("DOCWEN_PROCESS_OWNER_READY:1\n"));
     this.stdin.on("data", (chunk: Buffer) => {
-      for (const message of this.decoder.feed(Buffer.from(chunk))) this.handle(message);
+      this.handle(parseJsonObject(chunk.subarray(chunk.indexOf("\r\n\r\n") + 4)));
     });
     this.stdin.on("finish", () => {
       if (closeDelayMs > 0) setTimeout(() => this.emit("close", closeCode), closeDelayMs);
@@ -148,6 +152,8 @@ class FakeChild extends EventEmitter {
 
   override emit(event: string | symbol, ...args: unknown[]): boolean {
     if (event === "close") {
+      this.stderr.end();
+      this.stdout.end();
       this.exitCode = typeof args[0] === "number" ? args[0] : null;
       super.emit("exit", this.exitCode, this.signalCode);
     }
@@ -181,7 +187,7 @@ class FakeChild extends EventEmitter {
         protocol: { name: "docwen.machine", major: serverState.protocolMajor, minor: serverState.protocolMinor },
         server: { name: serverState.serverName, version: serverState.serverVersion },
         artifact_bundle_schema: serverState.artifactBundleSchema,
-        methods: [],
+        methods,
         features: { progress: true, cancellation: true },
         max_concurrent_tasks: 1,
       });
@@ -202,10 +208,14 @@ class FakeChild extends EventEmitter {
       this.reply(id, { all_ok: true, checks: [{ id: "config", kind: "config", label: "Config", status: "ok", reason: null }] });
       return;
     }
+    if (message.method === "capability/list" && serverState.holdCatalog) return;
+    if (message.method === "capability/list") return this.reply(id, { capabilities: [capability, ...serverState.extraCapabilities] });
     if (message.method === "task/plan") {
       this.taskPlan = message.params as JsonObject;
+      serverState.beforePlanReply?.();
       this.reply(id, {
-        plan_id: "plan.1",
+        ...plan,
+        requires_confirmation: serverState.needsConfirmation,
         capability_id: this.taskPlan.capability_id,
         effective_options: {},
         output_shape: { cardinality: "one", artifact_kinds: ["document"], relation_types: [], atomic_bundle: true },
@@ -260,7 +270,7 @@ class FakeChild extends EventEmitter {
       serverState.cancelRequested = true;
       if (!serverState.ignoreCancellation) {
         this.reply(id, { task_id: "task.1", state: "cancellation_requested" });
-        const notifyCancelled = () => this.notify("task/cancelled", { task_id: "task.1", sequence: 1 });
+        const notifyCancelled = () => this.notify("task/cancelled", { task_id: "task.1", sequence: 1, reason: "cancelled", diagnostics: [] });
         if (serverState.cancellationDelayMs > 0) setTimeout(notifyCancelled, serverState.cancellationDelayMs);
         else queueMicrotask(notifyCancelled);
       }
@@ -337,6 +347,10 @@ describe("DocWenMachineClient", () => {
     serverState.floodHealth = false;
     serverState.progressDelivery = "";
     serverState.holdHealth = false;
+    serverState.holdCatalog = false;
+    serverState.extraCapabilities = [];
+    serverState.beforePlanReply = undefined;
+    serverState.needsConfirmation = false;
     serverState.holdTask = false;
     serverState.ignoreCancellation = false;
     serverState.serverName = "DocWen";
@@ -352,6 +366,66 @@ describe("DocWenMachineClient", () => {
     serverState.requests = [];
     serverState.notificationFault = "";
     spawnMock.mockImplementation(() => new FakeChild());
+  });
+
+  it("keeps the legacy Markdown source declaration for upgrade guidance only", async () => {
+    const legacy = {
+      ...capability, capability_id: "convert.markdown_source.to_docx", operation: "convert",
+      input_shape: { undeclared_roles: "reject", slots: [
+        ...capability.input_shape.slots,
+        { role: "linked_resource", kind: "resource", media_types: ["image/png", "image/jpeg"], min_items: 0 },
+      ] },
+      output_media_types: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+      options_schema: { ...capability.options_schema, properties: {
+        locale: { type: "string", enum: ["zh_CN", "en_US"], default: "zh_CN" },
+      } },
+      dependencies: [], limitations: [],
+    };
+    serverState.extraCapabilities.push(legacy);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.query("capability/list", {})).resolves.toEqual({ capabilities: [capability], markdownWordUpgrade: legacy });
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    await expect(client.runTask({
+      ...taskRequest(root, input, bytes), capability_id: legacy.capability_id,
+    })).rejects.toMatchObject({ code: "cli_capability_unavailable" });
+    expect(serverState.requests.map(item => item.method)).not.toContain("task/plan");
+    serverState.extraCapabilities = [{ ...legacy, availability: "unavailable" }];
+    await expect(client.query("capability/list", {})).resolves.toEqual({ capabilities: [capability] });
+  });
+
+  it("hides unsupported relation payloads without losing usable sibling routes", async () => {
+    serverState.extraCapabilities.push({
+      ...capability, capability_id: "convert.markdown.to_xlsx", operation: "convert",
+      output_shape: { ...capability.output_shape, relation_payloads: ["page_resource"] },
+    });
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.query("capability/list", {})).resolves.toEqual({ capabilities: [capability] });
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    await expect(client.runTask({
+      ...taskRequest(root, input, bytes), capability_id: "convert.markdown.to_xlsx",
+    })).rejects.toMatchObject({ code: "cli_capability_unavailable" });
+    expect(serverState.requests.map(item => item.method)).toEqual(["initialize", "capability/list", "initialize", "capability/list"]);
+  });
+
+  it("drains the owner when cancellation occurs synchronously during process creation", async () => {
+    const controller = new AbortController();
+    const child = new FakeChild(0, 0, false);
+    spawnMock.mockImplementationOnce(() => {
+      controller.abort();
+      return child;
+    });
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.query("health/check", {}, controller.signal)).rejects.toMatchObject({ code: "cli_cancelled" });
+    expect(serverState.requests).toEqual([]);
+    expect(child.killed).toBe(true);
+    expect(child.stdout.readableEnded).toBe(true);
+    expect(child.stderr.readableEnded).toBe(true);
   });
 
   it("initializes Machine v2 and performs a framed query", async () => {
@@ -455,8 +529,7 @@ describe("DocWenMachineClient", () => {
 
     await expect(client.query("health/check", {})).rejects.toMatchObject({
       code: "cli_protocol_error",
-      message: "DocWen Machine Protocol exited with an error.",
-      details: { exitCode: 3, stderr },
+      details: { exitCode: 3, machineCode: "abnormal_exit" },
     });
   });
 
@@ -471,8 +544,38 @@ describe("DocWenMachineClient", () => {
 
     await expect(client.query("health/check", {})).rejects.toMatchObject({
       code: "cli_protocol_error",
-      details: { cause: "docwen_machine_truncated_frame" },
+      details: { machineCode: "frame_length_mismatch" },
     });
+  });
+
+  it.each(["changed", "occupied", "confirmation"])("blocks %s after plan before execution", async (mode) => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    const request = taskRequest(root, input, bytes);
+    serverState.beforePlanReply = () => {
+      if (mode === "changed") writeFileSync(input, "# Edit");
+      if (mode === "occupied") writeFileSync(path.join(request.output.staging_root.path, "unexpected"), "foreign");
+      serverState.needsConfirmation = mode === "confirmation";
+    };
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.runTask(request)).rejects.toMatchObject({
+      code: mode === "occupied" ? "cli_integrity_error" : "cli_input_invalid",
+    });
+    expect(serverState.requests.map(item => item.method)).toEqual(["initialize", "capability/list", "task/plan"]);
+  });
+
+  it("keeps verified output independent of the service file", async () => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    const request = taskRequest(root, input, bytes);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const { bundle } = await client.runTask(request);
+    writeFileSync(path.join(request.output.staging_root.path, "output.md"), "changed");
+    expect(readFileSync(bundle.artifacts[0].absolutePath, "utf8")).toBe("# output\n");
   });
 
   it("prepares and validates a task in one process without caching the next operation", async () => {
@@ -488,7 +591,7 @@ describe("DocWenMachineClient", () => {
     });
     expect(result.bundle.artifacts[0].sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(spawnMock).toHaveBeenCalledTimes(1);
-    expect(serverState.requests.map((request) => request.method)).toEqual(["initialize", "health/check", "health/check", "task/plan", "task/execute"]);
+    expect(serverState.requests.map((request) => request.method)).toEqual(["initialize", "health/check", "health/check", "capability/list", "task/plan", "task/execute"]);
     await client.query("health/check", {});
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
@@ -546,7 +649,7 @@ describe("DocWenMachineClient", () => {
     expect(failure).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      code: "cli_timeout", details: { timeoutMs: 1_000 },
+      code: "cli_timeout", details: expect.objectContaining({ timeoutMs: 1_000 }),
     }));
     await query;
     expect((spawnMock.mock.results[0].value as FakeChild).killed).toBe(true);
@@ -572,7 +675,7 @@ describe("DocWenMachineClient", () => {
     const bytes = Buffer.from("# Input\n");
     writeFileSync(input, bytes);
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
-    await expect(client.runTask(taskRequest(root, input, bytes))).rejects.toMatchObject({ code: "cli_protocol_error" });
+    await expect(client.runTask(taskRequest(root, input, bytes))).rejects.toMatchObject({ code: fault === "unknown_diagnostic_artifact" ? "cli_integrity_error" : "cli_protocol_error" });
   });
 
   it.each([[1, 0], [2, 1]])("rejects incompatible negotiated protocol before querying (%s.%s)", async (major, minor) => {
@@ -585,7 +688,6 @@ describe("DocWenMachineClient", () => {
       details: {
         incompatibility: "machine_protocol",
         sentProtocol: { name: "docwen.machine", major: 2, minor: 0 },
-        receivedProtocol: { name: "docwen.machine", major, minor },
       },
     });
     expect(serverState.requests.map((request) => request.method)).toEqual(["initialize"]);
@@ -596,7 +698,7 @@ describe("DocWenMachineClient", () => {
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
 
     await expect(client.query("health/check", {})).rejects.toMatchObject({
-      code: "rpc.-32602",
+      code: "rpc_error",
       category: "protocol",
     });
   });
@@ -604,7 +706,7 @@ describe("DocWenMachineClient", () => {
   it("preserves the protocol actually sent, received, and supported on handshake rejection", async () => {
     serverState.rejectInitialize = true;
     serverState.initializeErrorData = {
-      code: "incompatible_protocol",
+      code: "incompatible_protocol", phase: "initialize",
       received_protocol: { name: "docwen.machine", major: 1, minor: 0 },
       supported_protocol: { name: "docwen.machine", major: 2, minor: 0 },
       server: { name: "DocWen", version: "0.12.1" },
@@ -651,10 +753,15 @@ describe("DocWenMachineClient", () => {
   it("still terminates a server that never closes after stdin ends", async () => {
     const child = new FakeChild();
     child.stdin.removeAllListeners("finish");
-    spawnMock.mockReturnValue(child);
+    spawnMock.mockReturnValueOnce(child).mockReturnValueOnce(new FakeChild());
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
-    await expect(client.query("health/check", {})).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+    await expect(client.query("health/check", {})).rejects.toMatchObject({
+      code: "cli_cleanup_failed", details: { cleanupState: "confirmed" },
+    });
     expect(child.killed).toBe(true);
+    await expect(client.query("health/check", {})).resolves.toMatchObject({ all_ok: true });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+    expect(client.shutdownSessions()).toBeNull();
   }, 10_000);
 
   it("bounds cancellation that arrives after normal close has ended stdin", async () => {
@@ -673,7 +780,7 @@ describe("DocWenMachineClient", () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
-    expect(serverState.taskAccepted).toBe(true);
+    await vi.waitFor(() => expect(serverState.taskAccepted).toBe(true), { interval: 1 });
     expect(serverState.cancelRequested).toBe(false);
     expect(child.killed).toBe(true);
   });
@@ -950,6 +1057,7 @@ describe("DocWenMachineClient", () => {
   it("reports an oversized task plan before writing it to the child", async () => {
     const root = await temporaryRoot();
     const request = taskRequest(root, path.join(root, "input.md"), Buffer.from("# Input"));
+    writeFileSync(request.inputs[0].locator.path, "# Input");
     request.options = { text: "a".repeat(16 * 1024 * 1024) };
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
     await expect(client.runTask(request)).rejects.toMatchObject({
@@ -975,13 +1083,13 @@ describe("DocWenMachineClient", () => {
     expect(child.killed).toBe(true);
   });
 
-  it("bounds queued progress that cannot be coalesced", async () => {
+  it("consumes progress without accumulating a queue", async () => {
     serverState.progressDelivery = "noncoalescing";
     const root = await temporaryRoot();
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
-    await expect(client.runTask(taskRequest(root, path.join(root, "input.md"), Buffer.from("# Input"))))
-      .rejects.toMatchObject({ code: "cli_output_limit" });
-    expect((spawnMock.mock.results[0].value as FakeChild).killed).toBe(true);
+    const input = path.join(root, "input.md");
+    writeFileSync(input, "# Input");
+    await expect(client.runTask(taskRequest(root, input, Buffer.from("# Input")))).resolves.toMatchObject({ taskId: "task.1" });
   });
 
   it("requests task cancellation and then settles the owned child", async () => {
@@ -1000,6 +1108,8 @@ describe("DocWenMachineClient", () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise<void>((resolve) => setImmediate(resolve));
     expect(serverState.cancelRequested).toBe(true);
     expect(child.killed).toBe(true);
   });
@@ -1020,10 +1130,12 @@ describe("DocWenMachineClient", () => {
     const onRejected = vi.fn();
     void client.runTask(taskRequest(root, input, bytes), controller.signal, 1_000).catch(onRejected);
     await vi.advanceTimersByTimeAsync(0);
-    expect(serverState.taskAccepted).toBe(true);
+    await vi.waitFor(() => expect(serverState.taskAccepted).toBe(true), { interval: 1 });
     await vi.advanceTimersByTimeAsync(850);
     controller.abort();
 
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise<void>((resolve) => setImmediate(resolve));
     expect(serverState.cancelRequested).toBe(true);
     await vi.advanceTimersByTimeAsync(150);
     expect(child.killed).toBe(false);
@@ -1049,9 +1161,11 @@ describe("DocWenMachineClient", () => {
     const onRejected = vi.fn();
     void client.runTask(taskRequest(root, input, bytes), controller.signal, 7_000).catch(onRejected);
     await vi.advanceTimersByTimeAsync(0);
-    expect(serverState.taskAccepted).toBe(true);
+    await vi.waitFor(() => expect(serverState.taskAccepted).toBe(true), { interval: 1 });
     controller.abort();
 
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise<void>((resolve) => setImmediate(resolve));
     expect(serverState.cancelRequested).toBe(true);
     await vi.advanceTimersByTimeAsync(1_999);
     expect(child.killed).toBe(false);
@@ -1073,6 +1187,128 @@ describe("DocWenMachineClient", () => {
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
     expect(child.killed).toBe(true);
+  });
+
+  it("awaits native close for a background capability projection during shutdown", async () => {
+    serverState.holdCatalog = true;
+    const child = new FakeChild();
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+    spawnMock.mockReturnValueOnce(child);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const background = expect(client.query("capability/list", {})).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      await vi.waitFor(() => expect(serverState.requests.some(request => request.method === "capability/list")).toBe(true));
+      await expect(client.shutdownSessions(1)).resolves.toBe("deadline_exceeded");
+      expect(kill).toHaveBeenCalledOnce();
+      const finished = vi.fn();
+      const settled = client.shutdownSessions()?.then(finished);
+      await Promise.resolve();
+      expect(finished).not.toHaveBeenCalled();
+
+      child.emit("close", 0);
+      await Promise.all([background, settled]);
+      expect(finished).toHaveBeenCalledExactlyOnceWith("settled");
+      expect(kill).toHaveBeenCalledOnce();
+      expect(client.shutdownSessions()).toBeNull();
+    } finally {
+      child.emit("close", 0);
+      client.dispose();
+    }
+  });
+
+  it("registers a spawning Machine request before quit can see the native child", async () => {
+    const child = new FakeChild();
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const finished = vi.fn();
+    let settled: Promise<void> | undefined;
+    spawnMock.mockImplementationOnce(() => {
+      settled = client.shutdownSessions()?.then(finished);
+      return child;
+    });
+    const pending = expect(client.query("capability/list", {})).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      await vi.waitFor(() => expect(kill).toHaveBeenCalledOnce());
+      expect(settled).toBeInstanceOf(Promise);
+      expect(finished).not.toHaveBeenCalled();
+      expect(serverState.requests).toEqual([]);
+      child.emit("close", 0);
+      await Promise.all([pending, settled]);
+      expect(finished).toHaveBeenCalledExactlyOnceWith("settled");
+    } finally {
+      child.emit("close", 0);
+      client.dispose();
+    }
+  });
+
+  it("settles queued Machine requests on shutdown without waiting on the preceding owner", async () => {
+    const coordinator = new DocWenProcessCoordinator();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const preceding = coordinator.run(() => held, [], 5_000);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US", undefined, coordinator);
+    const pending = expect(client.query("capability/list", {})).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      await expect(client.shutdownSessions()).resolves.toBe("settled");
+      await pending;
+      expect(spawnMock).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await preceding;
+      client.dispose();
+    }
+  });
+
+  it.each(["cancel", "timeout"])("reports %s while host work is stuck and releases only after the callback stops", async reason => {
+    serverState.protocolMinor = 1;
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    let done!: () => void;
+    const held = new Promise<void>(resolve => { done = resolve; });
+    const controller = new AbortController();
+    const operation = client.runMarkdownExport(async () => {
+      if (reason === "cancel") controller.abort();
+      await held;
+    }, controller.signal);
+    try {
+      const failed = expect(operation).rejects.toMatchObject({
+        code: "cli_cleanup_failed", details: { primaryCode: reason === "cancel" ? "cli_cancelled" : "cli_timeout", callbacksPending: true },
+      });
+      await vi.advanceTimersByTimeAsync(reason === "cancel" ? 500 : 601_000);
+      await failed;
+      await expect(client.query("health/check", {})).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+      expect(spawnMock).toHaveBeenCalledOnce();
+    } finally {
+      done();
+      vi.useRealTimers();
+    }
+    await new Promise(resolve => setImmediate(resolve));
+    serverState.protocolMinor = 0;
+    await expect(client.query("health/check", {})).resolves.toMatchObject({ all_ok: true });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+  });
+
+  it("reports native cleanup failure after the bounded owner-close wait", async () => {
+    serverState.holdCatalog = true;
+    const child = new FakeChild();
+    vi.spyOn(child, "kill").mockReturnValue(true);
+    spawnMock.mockReturnValueOnce(child);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const failure = vi.fn();
+    void client.query("capability/list", {}).catch(failure);
+    await vi.advanceTimersByTimeAsync(0);
+    const closing = client.shutdownSessions();
+    await vi.advanceTimersByTimeAsync(2_500);
+    await expect(closing).resolves.toBe("cleanup_failed");
+    expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      code: "cli_cleanup_failed", details: expect.objectContaining({ cleanupState: "unconfirmed" }),
+    }));
+    await expect(client.shutdownSessions()).resolves.toBe("cleanup_failed");
+    child.emit("close", 0);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(client.shutdownSessions()).toBeNull();
+    client.dispose();
   });
 
   it("requires the supported product line while exact identity remains package-acceptance-only", async () => {
@@ -1152,7 +1388,7 @@ describe("DocWenMachineClient", () => {
         size_bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       }],
-      output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+      output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
       options: {},
     });
 
@@ -1179,7 +1415,7 @@ describe("DocWenMachineClient", () => {
         size_bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       }],
-      output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+      output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
       options: {},
     })).rejects.toMatchObject({ code: "cli_integrity_error" });
   });
@@ -1204,7 +1440,7 @@ describe("DocWenMachineClient", () => {
         size_bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       }],
-      output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+      output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
       options: {},
     })).rejects.toMatchObject({ code: "cli_integrity_error" });
   });
@@ -1380,6 +1616,7 @@ describe("DocWenMachineClient", () => {
       bundle([0, 1, 2].map((index) => ({
         ...validArtifact,
         artifact_id: `artifact.${index}`,
+        logical_path: "missing-" + index + ".md",
         locator: `missing-${index}.md`,
         suggested_name: `missing-${index}.md`,
         size_bytes: oneThirdOver,

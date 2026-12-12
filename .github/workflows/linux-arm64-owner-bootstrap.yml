@@ -42,8 +42,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends musl-tools
+          bash scripts/install-ubuntu-packages.sh musl-tools
           mkdir "$RUNNER_TEMP/arm64-owner-a" "$RUNNER_TEMP/arm64-owner-b" "$RUNNER_TEMP/arm64-owner-run" "$RUNNER_TEMP/arm64-owner-evidence"
           node scripts/build-native-linux-owner.mjs "$RUNNER_TEMP/arm64-owner-a"
           node scripts/build-native-linux-owner.mjs "$RUNNER_TEMP/arm64-owner-b"

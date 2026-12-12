@@ -1,25 +1,23 @@
 import { clearTimeout, setTimeout } from "node:timers";
 
+import { MachineReservations } from "./machine-recovery";
 import { LocalCliError } from "./errors";
 
 /** Store activation and an owned Machine Job cannot attach concurrently. */
 export class DocWenProcessCoordinator {
   private busy = false;
-  private blocked: LocalCliError | undefined;
+  private readonly reservations = new MachineReservations();
   private readonly waiting: Array<{ start: () => void; interactive: boolean }> = [];
 
   async run<T>(operation: () => Promise<T>, signals: readonly (AbortSignal | undefined)[], timeoutMs: number, interactive = false): Promise<T> {
+    this.reservations.assertAvailable();
     const release = await this.acquire(signals, timeoutMs, interactive);
     try {
-      if (this.blocked) throw this.blocked;
+      this.reservations.assertAvailable();
       if (signals.some((signal) => signal?.aborted)) throw this.cancelled();
       return await operation();
     } catch (error) {
-      if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") {
-        // Releasing a queue slot is not evidence that the native process ended.
-        // A fresh plugin instance is required before any further activation.
-        this.blocked = error;
-      }
+      this.reservations.hold(error);
       throw error;
     } finally {
       release();
@@ -27,7 +25,6 @@ export class DocWenProcessCoordinator {
   }
 
   private acquire(signals: readonly (AbortSignal | undefined)[], timeoutMs: number, interactive: boolean): Promise<() => void> {
-    if (this.blocked) return Promise.reject(this.blocked);
     if (signals.some((signal) => signal?.aborted)) return Promise.reject(this.cancelled());
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;

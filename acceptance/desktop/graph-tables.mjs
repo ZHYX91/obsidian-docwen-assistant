@@ -5,10 +5,10 @@
  * dispatch trusted Control+V keyDown/keyUp (modifiers: 2, key: "v", code: "KeyV",
  * windowsVirtualKeyCode: 86). No plugin internals or fake Vault are used.
  */
-export async function runGraphTableHostProbes() {
-  const app = globalThis.app;
+export async function runGraphTableHostProbes(app, { screenshot, paint }) {
   const checks = [];
   const failures = [];
+  let graphFit = null;
   const pause = ms => new Promise(resolve => window.setTimeout(resolve, ms));
   const check = (ok, message) => { if (!ok) throw new Error(message); };
   const until = async (read, label, timeout = 15000) => {
@@ -66,10 +66,26 @@ export async function runGraphTableHostProbes() {
     const graph = await until(() => app.workspace.getLeavesOfType("folder-nodes-node-graph")[0], "graph view");
     await until(() => [...graph.view.contentEl.querySelectorAll("[data-node-path]")].some(element =>
       element.dataset.nodePath === root), "synthetic graph node");
+    await until(() => app.workspace.activeLeaf === graph, "completed graph activation");
+    const doc = graph.view.contentEl.ownerDocument;
+    await paint(doc);
+    await until(() => ![...doc.querySelectorAll(".notice")].some(notice =>
+      notice.getBoundingClientRect().width > 0), "prior feedback to leave the graph screenshot", 10000);
     const fit = graph.view.contentEl.querySelector("[data-node-graph-action=fit]");
     check(fit && !fit.disabled, "graph fit control unavailable");
     fit.click();
     check(graph.view.contentEl.getBoundingClientRect().width > 0, "graph view is not rendered");
+    await paint(doc);
+    const canvas = await until(() => {
+      const current = graph.view.contentEl.querySelector(".folder-nodes-node-graph-canvas");
+      return current?.style.transform.startsWith("scale(") ? current : null;
+    }, "rendered graph fit transform");
+    graphFit = {
+      zoom: graph.view.contentEl.querySelector("[data-node-graph-action=zoom-reset]").textContent,
+      transform: canvas.style.transform,
+      nodes: [...canvas.querySelectorAll("[data-node-path]")].map(element => element.dataset.nodePath),
+    };
+    await screenshot("folder-node-graph", doc);
   });
   await run("Folder Nodes: set an image as the node visual through the real Contents album menu", async () => {
     const image = await app.vault.create(root + "/menu-cover.svg",
@@ -221,5 +237,5 @@ export async function runGraphTableHostProbes() {
     await leaf.view.save();
     check(await app.vault.read(source) === original, "restored source did not persist exactly");
   });
-  return { checks, failures, fixtureRoot: root };
+  return { checks, failures, fixtureRoot: root, graphFit };
 }
