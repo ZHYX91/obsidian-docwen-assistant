@@ -7,7 +7,7 @@ translation_status: source
 
 [English synced translation](testing-strategy.md)
 
-Obsidian 桌面集成工作流从本次待验证的源码构建 DocWen Assistant，并按 `acceptance/desktop/projects.json` 中的固定提交构建其他六个插件，然后在隔离显示环境中启动固定版本的官方 Linux 宿主。临时配置用于核对七插件共同加载、设置页、编辑内容落盘、窗口迁移，以及从助手侧栏导出 Word 的整条路径。验收会选择模板，通过系统文件夹窗口指定输出位置，核对导出预览后确认，并独立打开生成的 DOCX 检查正文。工作流记录每个插件的源码树和实际安装包的摘要，可在临时 Vault 中复跑。
+Obsidian 桌面集成工作流从本次待验证的源码构建 DocWen Assistant，并按 `acceptance/desktop/projects.json` 中的固定提交构建其他六个插件，然后在隔离显示环境中启动固定版本的官方 Linux 宿主。临时配置用于核对七插件共同加载、设置页、编辑内容落盘、窗口迁移，以及助手侧栏的 Word 导出入口。两组验收都选择模板并通过系统文件夹窗口指定输出位置。源码组核对导出预览后确认，并独立打开生成的 DOCX 检查正文。Core 0.24.2 组检查预览前是否出现升级提示，并确认输出目录为空。工作流记录每个插件的源码树和实际安装包的摘要，可在临时 Vault 中复跑。
 
 ## 原则
 
@@ -50,7 +50,7 @@ Vitest 覆盖固定 LOCALAPPDATA 执行别名、PATH 相对启动目标拒绝、
 
 `npm test`、`npm run test:coverage` 和 `npm run check` 保持默认完整测试集。仅源码测试通过不能替代受支持宿主上的原生进程验证。前提检查不会延长生命周期等待期限，也不会跳过失败环境。
 
-[历史软件包工作流](../.github/workflows/linux-package-acceptance.yml) 覆盖 Linux x64 的 0.17.0 和 0.24.2，以及 Windows x64 的 0.23.0 和 0.24.2。工作流固定各压缩包的 SHA-256 并核对解压后的可执行文件，验证 Machine 2.0 及 Word 绑定导出的升级提示。使用 `npm run acceptance:docwen-package -- --historical-upgrade` 运行历史版本检查。默认命令 `npm run acceptance:docwen-package` 要求 Machine 2.1 实际导出成功。
+[历史软件包工作流](../.github/workflows/linux-package-acceptance.yml) 覆盖 Linux x64 的 0.17.0 和 0.24.2，以及 Windows x64 的 0.23.0 和 0.24.2。工作流固定各压缩包的 SHA-256 并核对解压后的可执行文件，运行 `npm run acceptance:docwen-package -- --historical-upgrade` 验证 Machine 2.0 及 Word 绑定导出的升级要求。使用 `npm run acceptance:docwen-package -- --historical-upgrade` 运行历史版本检查。默认命令 `npm run acceptance:docwen-package` 要求 Machine 2.1 实际导出成功。
 
 ## 固定 DocWen 包
 
@@ -62,7 +62,7 @@ Vitest 覆盖固定 LOCALAPPDATA 执行别名、PATH 相对启动目标拒绝、
 
 完整的真实宿主验收计划包括最低支持的 Obsidian 1.12.7、引入新版设置 API 的 1.13.x 以及最新桌面稳定版的顶部页签界面，并各自使用全新隔离 Vault/profile。人工矩阵包括默认与第三方主题、16/20 px 界面字号、中英文标签、窄布局、键盘与 RTL 导航、保存失败恢复、入口、侧栏取消、文件菜单、进程零残留和 `data.json` 保留。应记录实际运行的环境；自动 DOM 测试不能证明整个矩阵已经完成。
 
-桌面集成工作流固定 Obsidian 1.12.7、1.13.7、1.15.1 安装包哈希与 Core 0.24.2 软件包。`acceptance/desktop/projects.json` 将各兄弟插件固定到一个提交或有序提交列表。组合只发生在一次性检出中，冲突会使构建失败，远端分支保持原状。两种截图模式都遍历浅色主题下所有可选界面语言的全部标签、深色主题下的英文标签和各滚动位置，并校验设置布局、含 RTL 的真实 Home/End 导航、Assistant 导出确认及交付 DOCX 内容。截图和按键跟随控件所在文档，包括新版宿主的独立设置窗口。这些自动检查不代表其余人工矩阵、翻译语义、屏幕阅读器行为或移动端兼容性已经通过。
+桌面集成工作流固定 Obsidian 1.12.7、1.13.7、1.15.1 安装包哈希与 Core 0.24.2 软件包。`acceptance/desktop/projects.json` 将各兄弟插件固定到一个提交或有序提交列表。组合只发生在一次性检出中，冲突会使构建失败，远端分支保持原状。两种截图模式都遍历浅色主题下所有可选界面语言的全部标签、深色主题下的英文标签和各滚动位置，并校验设置布局、含 RTL 的真实 Home/End 导航。源码组还核对导出确认页及交付的 DOCX 内容。截图和按键跟随控件所在文档，包括新版宿主的独立设置窗口。这些自动检查不代表其余人工矩阵、翻译语义、屏幕阅读器行为或移动端兼容性已经通过。
 
 源码和公开包均在三款固定宿主上运行。源码默认使用工作流中已评审的提交。可选的 `source_core_sha` 输入只接受 `ZHYX91/docwen` 中一个完整小写 40 位十六进制提交，只替换源码组合的提交。源码作业使用固定 Python/uv 工具链和 `uv sync --frozen`，核对干净检出及模块实际导入路径，将已安装的真实 console 入口复制为 `DocWenCLI` 并保留 venv shebang。`SOURCE_CORE.json` 记录来源提交/源码树、锁文件哈希、Python/uv 版本与实际入口哈希，即使后续宿主准备失败也单独保留。源码产物名称明确区分，不携带发布归档身份。源码组的侧栏仍选择模板与原生目标目录、确认最终复核，并独立打开生成的 DOCX。此结果只证明记录中的源码运行时组合；发布包、安装器、Bundle 校验及发布门禁保留各自证据。
 

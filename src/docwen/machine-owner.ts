@@ -60,7 +60,7 @@ export class MachineOwner implements Owner {
     const exit = deferred<ExitStatus>();
     this.ready = ready.promise;
     this.exit = exit.promise;
-    // The client attaches its own observers at handoff, potentially one turn later.
+    // Observe early process failures even if client observer installation fails.
     void this.ready.catch(() => undefined);
     void this.exit.catch(() => undefined);
     let started = !!linux;

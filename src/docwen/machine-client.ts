@@ -293,7 +293,7 @@ export class DocWenMachineClient {
               startup.throwIfAborted();
               if (performance.now() >= deadline) throw new LocalCliError("cli_timeout", "DocWen startup timed out.");
             }, startup);
-            return Promise.resolve(owner);
+            return owner;
           } catch (error) {
             hostFailure = error;
             throw error;
@@ -328,7 +328,7 @@ export class DocWenMachineClient {
       if (!(error instanceof MachineError)) throw error;
       const primary = (["cancelled", "timeout"].includes(error.category) ? undefined : owner?.failure) ?? (hostFailure instanceof Error && ["startup", "host"].includes(error.category)
         ? hostFailure : translate(error, timeoutMs, { client, sentProtocol: { ...MACHINE_PROTOCOL, minor: view === "2.1" ? 1 : 0 }, minimumProductVersion, expectedProductVersion, actualProductVersion }));
-      // Cancellation can win the microtask between synchronous spawn and owner handoff.
+      // A host stream can fail while the client installs observers, before a close report exists.
       if (owner && !error.close && !await owner.releaseBeforeHandoff(FORCE_KILL_WAIT_MS)) throw owner.cleanupFailure(primary);
       if (owner && error.close && !error.close.stopped) throw owner.cleanupFailure(primary);
       if (error.code === "abnormal_exit" && primary instanceof LocalCliError) primary.details.exitCode = owner?.status?.code;

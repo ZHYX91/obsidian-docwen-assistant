@@ -366,6 +366,21 @@ describe("DocWenMachineClient", () => {
     spawnMock.mockImplementation(() => new FakeChild());
   });
 
+  it("drains the owner when cancellation occurs synchronously during process creation", async () => {
+    const controller = new AbortController();
+    const child = new FakeChild(0, 0, false);
+    spawnMock.mockImplementationOnce(() => {
+      controller.abort();
+      return child;
+    });
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.query("health/check", {}, controller.signal)).rejects.toMatchObject({ code: "cli_cancelled" });
+    expect(serverState.requests).toEqual([]);
+    expect(child.killed).toBe(true);
+    expect(child.stdout.readableEnded).toBe(true);
+    expect(child.stderr.readableEnded).toBe(true);
+  });
+
   it("initializes Machine v2 and performs a framed query", async () => {
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
 
