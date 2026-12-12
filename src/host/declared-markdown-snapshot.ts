@@ -178,14 +178,15 @@ function targetFile(
 ): TFile {
   const wiki = request.syntax === "wiki";
   const { decoded, ambiguous, pathname } = parseTarget(request.target, wiki);
-  const relative = path.posix.join(path.posix.dirname(source.path), decoded);
-  if (relative === ".." || relative.startsWith("../") || relative.startsWith("/")) invalid();
+  const directory = path.posix.dirname(source.path);
+  const decodedRelative = path.posix.join(directory, decoded);
+  if (decodedRelative === ".." || decodedRelative.startsWith("../") || decodedRelative.startsWith("/")) invalid();
   const record = occurrence ?? definition;
   if (!record) {
     // A missing host record can only be replaced by an exact, explicit, source-relative file.
     if (request.syntax === "wiki" || ambiguous || !pathname.includes("/") || pathname !== request.target) invalid();
-    const file = app.vault.getFileByPath(relative);
-    if (!(file instanceof TFile) || file.path !== relative) invalid("missing");
+    const file = app.vault.getFileByPath(decodedRelative);
+    if (!(file instanceof TFile) || file.path !== decodedRelative) invalid("missing");
     return file;
   }
   const cachePath = wiki ? pathname : record.link.split(/[?#]/u, 1)[0];
@@ -199,19 +200,25 @@ function targetFile(
     }
   }
   const linkpath = wiki || ambiguous ? cachePath : decoded;
+  const relative = ambiguous ? path.posix.join(directory, linkpath) : decodedRelative;
+  if (relative === ".." || relative.startsWith("../") || relative.startsWith("/")) invalid();
   const file = app.metadataCache.getFirstLinkpathDest(linkpath, source.path);
   if (!(file instanceof TFile)) invalid("missing");
   if (wiki) {
     // A resolver must not turn a percent sequence into a different filename or directory.
     const explicit = pathname.startsWith("./") || pathname.startsWith("../");
     if (explicit || pathname.includes("%")) {
-      const literal = explicit ? relative : path.posix.normalize(pathname);
+      const literal = explicit ? decodedRelative : path.posix.normalize(pathname);
       const matches = (name: string) => file.path === name || (!explicit && file.path.endsWith("/" + name));
       if (!matches(literal) && !matches(literal + ".md") && !matches(literal + ".markdown")) invalid();
     }
-  } else {
-    if (pathname.startsWith(".") && file.path !== relative) invalid();
-    if (decoded.includes("/") && /%2f/iu.test(pathname) && !file.path.endsWith(cachePath)) invalid();
+  } else if (pathname.startsWith(".")) {
+    // Resolve dot segments using the same spelling passed to Obsidian. An
+    // encoded delimiter belongs to the filename, never to a new directory.
+    if (file.path !== relative) invalid();
+  } else if (ambiguous) {
+    const literal = path.posix.normalize(linkpath);
+    if (file.path !== literal && !file.path.endsWith("/" + literal)) invalid();
   }
   return file;
 }
