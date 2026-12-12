@@ -1,7 +1,7 @@
 import { toUtf16Ranges, type MarkdownAnalysis, type MarkdownBinding, type MarkdownResourceRequest, type VerifiedText } from "@zhyx91/docwen-machine-client";
 import { lstat, realpath, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { TFile, type App, type CachedMetadata, type FrontmatterLinkCache, type Reference, type ReferenceCache } from "obsidian";
+import { TFile, type App, type CachedMetadata, type FrontmatterLinkCache, type Reference, type ReferenceCache, type ReferenceLinkCache } from "obsidian";
 import { assertInputCount, normalizeLogicalPath, type TaskInput } from "../docwen/client";
 import { digest } from "../docwen/bound-export";
 import { sourceFormatForExtension } from "../docwen/formats";
@@ -45,24 +45,32 @@ function parseTarget(raw: string, wiki: boolean) {
   return { pathname, decoded: decoded.join("/"), ambiguous: decoded.some(part => /[/?#%]/u.test(part)) };
 }
 
-function referenceIndex(records: readonly ReferenceCache[] = []) {
+function referenceIndex(records: readonly (ReferenceCache | ReferenceLinkCache)[] = []) {
   const originals = new Set<string>();
-  const groups = new Map<string, ReferenceCache>();
+  const repeated = new Set<string>();
+  const groups = new Map<string, number>();
   const starts: number[] = [];
   const ends: number[] = [];
   const conflicts = new Set<string>();
-  for (const item of records) {
+  const at = (index: number) => {
+    const item = records[index];
+    return "id" in item ? { ...item, original: referenceId(item.id) } : item;
+  };
+  for (let index = 0; index < records.length; index++) {
+    const item = at(index);
     const start = item.position.start.offset;
     const end = item.position.end.offset;
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end) invalid();
+    if ("id" in item && originals.has(item.original)) repeated.add(item.original);
     originals.add(item.original);
     const key = String(start) + ":" + end;
-    const previous = groups.get(key);
-    if (previous) {
+    const prior = groups.get(key);
+    if (prior !== undefined) {
+      const previous = at(prior);
       if (previous.original !== item.original || previous.link !== item.link) conflicts.add(key);
       continue;
     }
-    groups.set(key, item);
+    groups.set(key, index);
     starts.push(start);
     ends.push(end);
   }
@@ -79,14 +87,16 @@ function referenceIndex(records: readonly ReferenceCache[] = []) {
   }
   return (start: number, end: number, mark: string, property = false) => {
     const key = String(start) + ":" + end;
-    const exact = groups.get(key);
+    const index = groups.get(key);
+    const exact = index === undefined ? undefined : at(index);
+    if (exact && (exact.position.start.offset !== start || exact.position.end.offset !== end)) invalid();
     // Count distinct intervals intersecting [start,end), including enclosing spans.
     const overlaps = before(starts, end) - before(ends, start + 1);
     if (property) {
       if (overlaps !== 0) invalid();
       return undefined;
     }
-    if (conflicts.has(key) || overlaps !== (exact ? 1 : 0)
+    if (repeated.has(mark) || conflicts.has(key) || overlaps !== (exact ? 1 : 0)
       || (exact ? exact.original !== mark : originals.has(mark))) invalid();
     return exact;
   };
@@ -126,21 +136,6 @@ function navigationIndex(cache: CachedMetadata | null, text: string, first: bool
 
 function referenceId(value: string): string {
   return value.trim().replace(/\s+/gu, " ").toLowerCase().toUpperCase();
-}
-
-function definitionIndex(cache: CachedMetadata | null) {
-  const ids = new Set<string>();
-  const repeated = new Set<string>();
-  const lookup = referenceIndex((cache?.referenceLinks ?? []).map(({ id, link, position }) => {
-    const original = referenceId(id);
-    if (ids.has(original)) repeated.add(original);
-    ids.add(original);
-    return { original, link, position };
-  }));
-  return ({ start, end, id }: { start: number; end: number; id: string }) => {
-    if (repeated.has(id)) invalid();
-    return lookup(start, end, id);
-  };
 }
 
 // Core and the client have already verified the definition and its destination.
@@ -218,6 +213,7 @@ interface Resource {
   input: TaskInput;
   id: string;
   revision: TFile["stat"];
+  beforeRead: Array<() => void>;
   sha256?: string;
 }
 
@@ -240,6 +236,9 @@ async function readImage(app: App, inspected: Awaited<ReturnType<typeof inspectI
   signal.throwIfAborted();
   assertRegistered(app, file, input.logicalPath);
   if (!samePath(absolute, await realpath(absolute))) invalid();
+  signal.throwIfAborted();
+  for (const verify of inspected.resource.beforeRead) verify();
+  assertRegistered(app, file, input.logicalPath);
   const bytes = Buffer.from(await app.vault.readBinary(file));
   signal.throwIfAborted();
   const after = await lstat(absolute, { bigint: true });
@@ -274,12 +273,20 @@ export async function bindMarkdownResources(
     const source = files[index];
     const part = parts[index];
     const spans = requestPositions(part, requests, segment.range.start);
-    const resolve = () => {
-      const cache = app.metadataCache.getFileCache(source);
+    // Reuse this segment's indexes across individual reads. Refresh only for
+    // a new host array or changed count, and read the live row at the indexed slot.
+    const makeResolver = (cache: CachedMetadata | null) => {
+      const occurrences = cache?.embeds;
+      const references = cache?.referenceLinks;
+      const occurrenceCount = occurrences?.length;
+      const referenceCount = references?.length;
+      const current = (next: CachedMetadata | null) =>
+        next?.embeds === occurrences && next?.embeds?.length === occurrenceCount
+        && next?.referenceLinks === references && next?.referenceLinks?.length === referenceCount;
       let links: ReturnType<typeof navigationIndex> | undefined;
       let embeds: ReturnType<typeof referenceIndex> | undefined;
-      let definitions: ReturnType<typeof definitionIndex> | undefined;
-      return requests.map((request, n) => {
+      let definitions: ReturnType<typeof referenceIndex> | undefined;
+      const resolve = (request: MarkdownResourceRequest, n: number) => {
         const { start, end, definition } = spans[n];
         const navigation = request.kind === "wiki_navigation";
         try {
@@ -287,7 +294,7 @@ export async function bindMarkdownResources(
             ? links ??= navigationIndex(cache, part.text, index === 0)
             : embeds ??= referenceIndex(cache?.embeds);
           const record = records(start, end, part.text.slice(start, end));
-          const declared = definition && (definitions ??= definitionIndex(cache))(definition);
+          const declared = definition && (definitions ??= referenceIndex(references))(definition.start, definition.end, definition.id);
           const file = targetFile(app, source, request, record, declared);
           return { file, property: record && "key" in record ? record.key : undefined, definition: declared?.link };
         } catch (error) {
@@ -298,12 +305,16 @@ export async function bindMarkdownResources(
           }
           throw error;
         }
-      });
+      };
+      return { current, resolve };
     };
-    const resolved = resolve();
+    let resolver = makeResolver(app.metadataCache.getFileCache(source));
+    const resolved = requests.map(resolver.resolve);
+    const differs = ({ file, property, definition }: typeof resolved[number], n: number) =>
+      file !== resolved[n].file || property !== resolved[n].property || definition !== resolved[n].definition;
     recheck.push(() => {
-      const changed = resolve().findIndex(({ file, property, definition }, n) =>
-        file !== resolved[n].file || property !== resolved[n].property || definition !== resolved[n].definition);
+      resolver = makeResolver(app.metadataCache.getFileCache(source));
+      const changed = requests.map(resolver.resolve).findIndex(differs);
       if (changed >= 0) {
         throw new VaultWriteError("vault_input_invalid", "Markdown target resolution changed.",
           requests[changed].kind === "wiki_navigation" ? { linkIssue: "metadata" } : { imageIssue: "metadata" });
@@ -332,14 +343,20 @@ export async function bindMarkdownResources(
         total += file.stat.size;
         if (total > MAX_EMBEDDED_RESOURCE_BYTES || !Number.isSafeInteger(total) || file.stat.size <= 0) invalid();
         resources.set(file, {
-          file, id: "input.linked_resource." + (resources.size + 2), revision: { ...file.stat }, input: {
+          file, beforeRead: [], id: "input.linked_resource." + (resources.size + 2), revision: { ...file.stat }, input: {
             path: path.join(workspace, "linked-" + resources.size + "." + ext),
             kind: "resource", role: "linked_resource", logicalPath: registered,
             mediaType: sourceFormatForExtension(ext)!.mediaType,
           },
         });
       }
-      bindings.push({ id, input_id: resources.get(file)!.id });
+      const resource = resources.get(file)!;
+      resource.beforeRead.push(() => {
+        const cache = app.metadataCache.getFileCache(source);
+        if (!resolver.current(cache)) resolver = makeResolver(cache);
+        if (differs(resolver.resolve(request, n), n)) invalid();
+      });
+      bindings.push({ id, input_id: resource.id });
     }
   }
   if (bindings.length !== analysis.requests.length) invalid();

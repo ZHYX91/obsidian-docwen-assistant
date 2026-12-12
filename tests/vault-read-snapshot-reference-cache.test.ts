@@ -68,6 +68,60 @@ describe("resource authorization follows analysis", () => {
     expect(test.readBinary).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["removed", "changed", "replaced", "shifted", "overlap", "redirected"])(
+    "rechecks a %s definition immediately before the second image read", async mode => {
+      const line = "[ref]: b.png";
+      const source = "![[a.png]] ![x][ref]\n\n" + line;
+      const test = await host([source]);
+      const first = await test.add("note0/a.png");
+      await test.add("note0/b.png");
+      const other = await test.add("other/b.png");
+      test.request(0, "![[a.png]]", "a.png");
+      test.request(0, "![x][ref]", "b.png", "image", "full");
+      const cache = test.caches.get(test.files[0])!;
+      const entry = { id: "ref", link: "b.png", position: {
+        start: { offset: source.indexOf(line), line: 2, col: 0 }, end: { offset: source.length, line: 2, col: line.length },
+      } };
+      cache.referenceLinks = [entry];
+      const read = test.readBinary.getMockImplementation()!;
+      test.readBinary.mockImplementationOnce(async file => {
+        if (mode === "removed") cache.referenceLinks = [];
+        if (mode === "changed") entry.link = "old.png";
+        if (mode === "replaced") cache.referenceLinks![0] = { ...entry, id: "other" };
+        if (mode === "shifted") entry.position.start.offset++;
+        if (mode === "overlap") cache.referenceLinks!.push({ ...entry, id: "old", link: "old.png" });
+        if (mode === "redirected") test.resolve.mockImplementation(name => name === "b.png" ? other : first);
+        return read(file);
+      });
+      await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { imageIssue: "metadata" } });
+      expect(test.readBinary.mock.calls).toEqual([[first]]);
+    },
+  );
+
+  it("reuses the same segment index between reads of distinct images", async () => {
+    const names = Array.from({ length: 12 }, (_, i) => i + ".png");
+    const tokens = names.map(name => "![[" + name + "]]");
+    const test = await host([tokens.join(" ")]);
+    let firstRowLookups = 0;
+    for (const [index, name] of names.entries()) {
+      await test.add("note0/" + name);
+      const row = test.request(0, tokens[index], name);
+      if (index === 0) {
+        const position = row.position;
+        Object.defineProperty(row, "position", { get: () => { firstRowLookups++; return position; } });
+      }
+    }
+    const read = test.readBinary.getMockImplementation()!;
+    const counts: number[] = [];
+    test.readBinary.mockImplementation(file => {
+      counts.push(firstRowLookups);
+      return read(file);
+    });
+    await test.run();
+    expect(counts).toHaveLength(names.length);
+    expect(new Set(counts).size).toBe(1);
+  });
+
   it("never reads excluded code, math, YAML or HTML when Core requests nothing", async () => {
     const test = await host(["---\nimage: ![[a.png]]\n---\n```\n![[a.png]]\n```\n$$![[a.png]]$$\n<pre>![[a.png]]</pre>"]);
     test.caches.get(test.files[0])!.embeds.push({ original: "![[a.png]]" } as never);
