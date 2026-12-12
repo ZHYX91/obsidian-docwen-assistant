@@ -12,6 +12,7 @@ import { DocWenMachineClient, type MachineTaskRequest, type JsonObject } from ".
 import { DocWenClient } from "../src/docwen/client";
 import { conflictPositions } from "../src/host/markdown-selection";
 import { digest } from "../src/docwen/bound-export";
+import * as integrity from "../src/docwen/output-integrity";
 import { bindMarkdownResources } from "../src/host/declared-markdown-snapshot";
 import { encodeMachineFrame, methods } from "./machine-fixtures";
 
@@ -170,6 +171,20 @@ it("binds identical tokens to distinct note-local resources within one 2.1 sessi
   expect(test.plans[1].inputs.slice(1).map(input => input.logical_path)).toEqual(["note0/a.png", "note1/a.png"]);
   expect(test.plans[0].output.staging_root.path).not.toBe(test.plans[1].output.staging_root.path);
   expect(test.review).toHaveBeenCalledTimes(1);
+});
+
+it("rejects same-length analysis substitution after capture before looking up attachments", async () => {
+  const test = await scenario();
+  const verify = integrity.verifyArtifactIdentity;
+  const substitute = vi.fn((chunk: Buffer) => Buffer.from(chunk.toString("utf8").replace("2".repeat(64), "5".repeat(64))));
+  vi.spyOn(integrity, "verifyArtifactIdentity").mockImplementation((artifact, file, canonical, signal, consume) =>
+    verify(artifact, file, canonical, signal, consume && ((bytes, offset) => consume(substitute(bytes), offset))));
+  await expect(test.run()).rejects.toThrow();
+  expect(substitute).toHaveBeenCalled();
+  expect(test.executions).toEqual(["analyze.markdown_source.resources"]);
+  expect(test.fixture.resolve).not.toHaveBeenCalled();
+  expect(test.fixture.readBinary).not.toHaveBeenCalled();
+  expect(test.review).not.toHaveBeenCalled();
 });
 
 it("rejects a malformed 2.1 analysis relation before planning or looking up any attachment", async () => {

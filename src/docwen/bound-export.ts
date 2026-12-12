@@ -68,7 +68,7 @@ export async function runBoundExport(
     const bytes = Buffer.alloc(file.size_bytes);
     await verifyArtifactIdentity(file, file.absolutePath, true, active, (chunk, offset) => chunk.copy(bytes, offset));
     const analysis = await parseMarkdownAnalysis(bytes, source, analysisPlan.effective_options, {
-      parts: host.parts, sha256: digest, signal: active,
+      artifact: file, parts: host.parts, sha256: digest, signal: active,
     });
     const resolved = await host.resolve(analysis, active);
     const prepared = await prepare(EXPORT, [...request.inputs, ...resolved.inputs], second.root, {}, active);

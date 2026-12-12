@@ -135,28 +135,36 @@ function navigationIndex(cache: CachedMetadata | null, text: string, first: bool
 }
 
 function referenceId(value: string): string {
-  return value.trim().replace(/\s+/gu, " ").toLowerCase().toUpperCase();
+  // Core also folds the four ASCII information separators, but preserves BOM.
+  for (const separator of "\u001c\u001d\u001e\u001f") {
+    if (value.includes(separator)) value = value.split(separator).join(" ");
+  }
+  return value.replace(/\p{White_Space}+/gu, " ").replace(/^ | $/gu, "").toLowerCase().toUpperCase();
 }
 
 // Core and the client have already verified the definition and its destination.
 // Compare only the label inside that slice. Never discover a definition by name.
 function requestPositions(part: VerifiedText, requests: MarkdownResourceRequest[], base: number) {
   const ranges = requests.map(item => item.range);
-  const definitions = new Map<number, number>();
-  for (const { definition_range: range, target_range: target } of requests) {
+  const definitions = new Map<number, { index: number; widths: readonly number[] }>();
+  for (const { definition_range: range, target_range: target, definition_prefixes: widths } of requests) {
     if (!range || definitions.has(range.start)) continue;
-    definitions.set(range.start, ranges.length);
+    definitions.set(range.start, { index: ranges.length, widths });
     ranges.push(range, target);
   }
   const spans = toUtf16Ranges(part, ranges.map(({ start, end }) => ({ start: start - base, end: end - base })));
   const labels = new Map<number, { start: number; end: number; id: string }>();
-  for (const [offset, n] of definitions) {
+  for (const [offset, { index: n, widths }] of definitions) {
     const { start, end } = spans[n];
     const prefix = part.text.slice(start, spans[n + 1].start);
     const open = prefix.indexOf("[");
     const close = prefix.lastIndexOf("]:");
     if (open < 0 || close <= open + 1) invalid();
-    const id = referenceId(prefix.slice(open + 1, close));
+    // Strip only the verified ASCII container widths. A remaining > is label text.
+    let line = 0;
+    const label = prefix.slice(open + 1, close).replace(/(\r\n?|\n)([ \t>]*)/gu,
+      (_match, newline: string, indent: string) => newline + indent.slice(widths[line++]));
+    const id = referenceId(label);
     if (!id) invalid();
     labels.set(offset, { start, end, id });
   }

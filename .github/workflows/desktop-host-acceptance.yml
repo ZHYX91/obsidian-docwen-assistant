@@ -62,7 +62,7 @@ jobs:
       OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
       OBSIDIAN_SETTINGS_SCREENSHOTS: ${{ inputs.settings_screenshots || 'representative' }}
       # Test Machine 2.1 on a fixed source revision and upgrade guidance on the public 2.0 CLI.
-      DOCWEN_SOURCE_CORE_SHA: ${{ matrix.core == 'source' && (inputs.source_core_sha || '65fbc99891314dde1ee20d93375ec38dc3688988') || '' }}
+      DOCWEN_SOURCE_CORE_SHA: ${{ matrix.core == 'source' && (inputs.source_core_sha || '694475193b1cb49163ddbff97ffcc30c87529b1d') || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

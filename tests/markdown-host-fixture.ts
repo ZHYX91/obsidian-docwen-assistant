@@ -63,6 +63,7 @@ export async function host(texts: string[]) {
     const destination = definitionStart + "[ref]: ".length;
     requests.push({
       ...(reference ? {
+        reference_prefixes: [], definition_prefixes: [],
         definition_range: { start: definitionStart, end: destination + [...target].length },
         target_range: { start: destination, end: destination + [...target].length },
       } : {}),

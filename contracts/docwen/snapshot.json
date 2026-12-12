@@ -1,7 +1,7 @@
 {
   "schema": "docwen.consumer_contract_snapshot.v1",
   "source_repository": "https://github.com/ZHYX91/DocWen",
-  "source_commit": "877c9dc5fd447f89a6cc4351bb09d3fcd0a5ba9f",
+  "source_commit": "6fb352833a7db4d01572d4ca9cf296efc7921f61",
   "normalization": "Markdown resource request and binding fixtures and non-JSON files: original Git blob bytes. Other JSON: UTF-8, two-space indentation, one LF, data unchanged.",
   "license": "AGPL-3.0-or-later (vendored test data only; see LICENSE)",
   "files": [
@@ -519,9 +519,9 @@
     {
       "path": "fixtures/invalid/markdown-resource-requests.cross-segment.json",
       "source_path": "contracts/fixtures/invalid/markdown-resource-requests.cross-segment.json",
-      "source_sha256": "8fee97baed921f5ad345e7787fe80db06d84d6791cdd6b7683eba2ae45b28cbe",
-      "sha256": "8fee97baed921f5ad345e7787fe80db06d84d6791cdd6b7683eba2ae45b28cbe",
-      "size_bytes": 1712
+      "source_sha256": "eadff937fa1e9d827dcd30f9ef76ccfd7d71c792ba5720eed971645204f1bcab",
+      "sha256": "eadff937fa1e9d827dcd30f9ef76ccfd7d71c792ba5720eed971645204f1bcab",
+      "size_bytes": 1761
     },
     {
       "path": "fixtures/invalid/markdown-resource-requests.token-digest.json",
@@ -729,8 +729,8 @@
     {
       "path": "fixtures/valid/markdown-resource-bindings.segments.json",
       "source_path": "contracts/fixtures/valid/markdown-resource-bindings.segments.json",
-      "source_sha256": "106841d29d9394c3143dbffe5d51ddcee97281e81bb8db80fd76c11e4e0f6643",
-      "sha256": "106841d29d9394c3143dbffe5d51ddcee97281e81bb8db80fd76c11e4e0f6643",
+      "source_sha256": "d45b6e3a095aae7eaaa71fa1efe42a7afda906cd3ce82c7896abfabcf2f1cfed",
+      "sha256": "d45b6e3a095aae7eaaa71fa1efe42a7afda906cd3ce82c7896abfabcf2f1cfed",
       "size_bytes": 485
     },
     {
@@ -743,9 +743,9 @@
     {
       "path": "fixtures/valid/markdown-resource-requests.segments.json",
       "source_path": "contracts/fixtures/valid/markdown-resource-requests.segments.json",
-      "source_sha256": "a08487cc11f5a8aab67fc311a4c9814d58fdfcbe02fa9760511a1c8a2796ce72",
-      "sha256": "a08487cc11f5a8aab67fc311a4c9814d58fdfcbe02fa9760511a1c8a2796ce72",
-      "size_bytes": 1712
+      "source_sha256": "34db659a14cd7943972bdce2bcd1e6273c4db53b299db4c9e91fe956ecd9caca",
+      "sha256": "34db659a14cd7943972bdce2bcd1e6273c4db53b299db4c9e91fe956ecd9caca",
+      "size_bytes": 1761
     },
     {
       "path": "fixtures/valid/numbering-export-plan.numeric-source-id.json",
@@ -820,9 +820,9 @@
     {
       "path": "schemas/docwen.markdown_resource_requests.v1.schema.json",
       "source_path": "contracts/schemas/docwen.markdown_resource_requests.v1.schema.json",
-      "source_sha256": "98b3426a09d129d5c3510a54a586c9f89004523e9d872bd927f7821f67de9c6c",
-      "sha256": "98b3426a09d129d5c3510a54a586c9f89004523e9d872bd927f7821f67de9c6c",
-      "size_bytes": 5332
+      "source_sha256": "8f0bfab44d08d527eb327d4b1ba47a55a266a06397fd1faa78909a66ae12998d",
+      "sha256": "8f0bfab44d08d527eb327d4b1ba47a55a266a06397fd1faa78909a66ae12998d",
+      "size_bytes": 6140
     },
     {
       "path": "schemas/docwen.numbering_export_plan.v1.schema.json",
