@@ -6,7 +6,7 @@ import {
   sourceSegments, verifyText, type JsonObject, type MarkdownAnalysis, type MarkdownBinding, type Plan, type VerifiedText,
 } from "@zhyx91/docwen-machine-client";
 import type { ConvertRequest, TaskInput } from "./client";
-import { LocalCliError } from "./errors";
+import { LocalCliError, requireMarkdownUpgrade } from "./errors";
 import { supportedCatalog, type DocWenMachineClient, type MachineTaskCompleted, type MachineTaskRequest } from "./machine-client";
 import { MachineStage } from "./machine-stage";
 import { preferredArtifact, verifyArtifactIdentity } from "./output-integrity";
@@ -29,10 +29,6 @@ export const digest = (bytes: Uint8Array): string => createHash("sha256").update
 const ANALYZE = "analyze.markdown_source.resources";
 const EXPORT = "convert.markdown_bound.to_docx";
 
-function incompatible(): never {
-  throw new LocalCliError("cli_incompatible_version", "Markdown export requires DocWen Machine 2.1 with resource analysis and bound export.", { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } });
-}
-
 type Prepare = (id: string, inputs: readonly TaskInput[], root: string, options: JsonObject, signal: AbortSignal) => Promise<MachineTaskRequest>;
 
 /** The service receives only the frozen source until every request has an authorized host target. */
@@ -40,14 +36,14 @@ export async function runBoundExport(
   machine: DocWenMachineClient, request: ConvertRequest, host: MarkdownExport, root: string, prepare: Prepare,
   signal?: AbortSignal,
 ): Promise<MachineTaskCompleted> {
-  if (request.target !== "docx" || !request.template || request.inputs.length !== 1) incompatible();
+  if (request.target !== "docx" || !request.template || request.inputs.length !== 1) requireMarkdownUpgrade();
   return machine.runMarkdownExport(async (session, active, lengths, files) => {
     const first = new MachineStage(root, files);
     const second = new MachineStage(await mkdtemp(path.join(path.dirname(root), "export-")), files);
     const capabilities = await supportedCatalog(session);
     const analyze = capabilities.find(item => item.capability_id === ANALYZE);
     const convert = capabilities.find(item => item.capability_id === EXPORT);
-    if (!analyze || !convert || analyze.availability === "unavailable" || convert.availability === "unavailable") incompatible();
+    if (!analyze || !convert || analyze.availability === "unavailable" || convert.availability === "unavailable") requireMarkdownUpgrade();
     const { inputs } = await prepare(ANALYZE, request.inputs, first.root, {}, active);
     const text = host.parts.map(part => part.text).join("\n\n");
     const source = await verifyText(inputs[0], text, { sha256: digest, maxBytes: MARKDOWN_SOURCE_LIMIT_BYTES, signal: active });
@@ -58,7 +54,7 @@ export async function runBoundExport(
       source_segments: sourceSegments(source, host.parts),
     } as JsonObject;
     const analysisPlan = await session.plan({ capability: analyze, inputs, options }, first);
-    if (analysisPlan.requires_confirmation) incompatible();
+    if (analysisPlan.requires_confirmation) requireMarkdownUpgrade();
     const analyzed = await session.execute(analysisPlan, "authorized");
     const file = preferredArtifact(first.result(analyzed));
     if (file.size_bytes > MARKDOWN_ANALYSIS_LIMIT_BYTES) {

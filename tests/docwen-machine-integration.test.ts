@@ -61,11 +61,22 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
     }
     const projection = await client.runtimeCapabilities();
     expect(projection.contractId).toBe("docwen.machine.v2");
-    expect(projection.capabilities.map((item) => item.capability_id)).toContain("convert.markdown_source.to_docx");
 
     const source = join(root, "capability-adapter.md");
     await writeFile(source, "# Current contract\n", "utf8");
     const service = new DocWenCapabilityService(client);
+    if (historical && packageBinding?.productVersion === "0.17.0") {
+      const advisory = projection.markdownWordUpgrade;
+      expect(advisory?.capability_id).toBe("convert.markdown_source.to_docx");
+      expect(advisory?.input_shape.slots.map((slot) => slot.role)).toEqual(["source", "linked_resource"]);
+      expect(projection.capabilities.map((item) => item.capability_id)).not.toContain("convert.markdown_source.to_docx");
+      const file = await service.forFile(source);
+      expect(file.markdownWordUpgrade).toBe(true);
+      expect(service.findConversionRoute(file, "docx")).toBeNull();
+      expect(() => service.requireConversionRoute(file, "docx")).toThrow(expect.objectContaining(upgradeRequired));
+      return;
+    }
+    expect(projection.capabilities.map((item) => item.capability_id)).toContain("convert.markdown_source.to_docx");
     const file = await service.requireAction(source, "convert");
     const route = service.requireConversionRoute(file, "docx");
     expect(route.capabilityId).toBe("convert.markdown_source.to_docx");

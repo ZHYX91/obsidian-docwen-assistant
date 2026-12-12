@@ -211,6 +211,7 @@ export interface RuntimeSource {
 export interface RuntimeCapabilityProjection {
   contractId: "docwen.machine.v2";
   capabilities: MachineCapability[];
+  markdownWordUpgrade?: Pick<MachineCapability, "capability_id" | "operation" | "input_shape" | "output_media_types">;
 }
 
 export interface HealthReport {
@@ -374,7 +375,12 @@ export class DocWenClient {
   async runtimeCapabilities(signal?: AbortSignal): Promise<RuntimeCapabilityProjection> {
     const result = await this.machine.query("capability/list", {}, signal);
     const capabilities = objectArray(result.capabilities, "capability/list.capabilities").map(normalizeCapability);
-    return { contractId: "docwen.machine.v2", capabilities };
+    const projection: RuntimeCapabilityProjection = { contractId: "docwen.machine.v2", capabilities };
+    if (isJsonObject(result.markdownWordUpgrade)) {
+      const { capability_id, operation, input_shape, output_media_types } = normalizeCapability(result.markdownWordUpgrade);
+      projection.markdownWordUpgrade = { capability_id, operation, input_shape, output_media_types };
+    }
+    return projection;
   }
 
   async templates(target?: string, signal?: AbortSignal): Promise<TemplateItem[]> {

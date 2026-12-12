@@ -28,7 +28,7 @@ export function createAssistantExportActions(
       if (!refresh) void capabilities.preload(path, "if-needed");
       const capability = await capabilities.previewFile(path, signal, refresh);
       return (["docx", "xlsx", "md"] as const).filter((target) =>
-        capabilities.findConversionRoute(capability, target) !== null);
+        capabilities.findConversionRoute(capability, target) !== null || (target === "docx" && capability.markdownWordUpgrade === true));
     },
     refreshExportCapabilities,
     exportFile: (file, target) => {

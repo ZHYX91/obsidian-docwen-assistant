@@ -435,6 +435,15 @@ describe("Assistant sidebar layout and exports", () => {
     expect(button(view, "export-retry")).toBeNull();
   });
 
+  it("keeps Word upgrade guidance visible without advertising an executable route", async () => {
+    const fixture = createFixture();
+    const integration = createAssistantExportActions(fixture.app as unknown as App, {
+      preload: vi.fn(), previewFile: vi.fn().mockResolvedValue({ markdownWordUpgrade: true }),
+      findConversionRoute: vi.fn().mockReturnValue(null),
+    } as never, {} as never, {} as never, () => {});
+    await expect(integration.getExportTargets(file("Note.md"), new AbortController().signal, false)).resolves.toEqual(["docx"]);
+  });
+
   it("shares early active-leaf discovery with file-open even when the sidebar leaves immediately", async () => {
     const fixture = createFixture();
     let finish!: () => void;

@@ -368,6 +368,34 @@ describe("DocWenMachineClient", () => {
     spawnMock.mockImplementation(() => new FakeChild());
   });
 
+  it("keeps the legacy Markdown source declaration for upgrade guidance only", async () => {
+    const legacy = {
+      ...capability, capability_id: "convert.markdown_source.to_docx", operation: "convert",
+      input_shape: { undeclared_roles: "reject", slots: [
+        ...capability.input_shape.slots,
+        { role: "linked_resource", kind: "resource", media_types: ["image/png", "image/jpeg"], min_items: 0 },
+      ] },
+      output_media_types: ["application/vnd.openxmlformats-officedocument.wordprocessingml.document"],
+      options_schema: { ...capability.options_schema, properties: {
+        locale: { type: "string", enum: ["zh_CN", "en_US"], default: "zh_CN" },
+      } },
+      dependencies: [], limitations: [],
+    };
+    serverState.extraCapabilities.push(legacy);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.query("capability/list", {})).resolves.toEqual({ capabilities: [capability], markdownWordUpgrade: legacy });
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    await expect(client.runTask({
+      ...taskRequest(root, input, bytes), capability_id: legacy.capability_id,
+    })).rejects.toMatchObject({ code: "cli_capability_unavailable" });
+    expect(serverState.requests.map(item => item.method)).not.toContain("task/plan");
+    serverState.extraCapabilities = [{ ...legacy, availability: "unavailable" }];
+    await expect(client.query("capability/list", {})).resolves.toEqual({ capabilities: [capability] });
+  });
+
   it("hides unsupported relation payloads without losing usable sibling routes", async () => {
     serverState.extraCapabilities.push({
       ...capability, capability_id: "convert.markdown.to_xlsx", operation: "convert",

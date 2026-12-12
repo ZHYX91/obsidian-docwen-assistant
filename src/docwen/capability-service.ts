@@ -1,5 +1,5 @@
 import { isJsonObject } from "./machine-client";
-import { isUnconfirmedCleanupFailure, LocalCliError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError, requireMarkdownUpgrade } from "./errors";
 import { admittedSourceFormat, CONVERSION_MEDIA_TYPES, type AdmittedSourceFormat, type ConvertTarget, type FileInspection } from "./formats";
 import type {
   DocWenClient,
@@ -20,6 +20,7 @@ export interface FileCapability {
   readonly inspection: FileInspection;
   readonly admittedFormat: AdmittedSourceFormat;
   readonly source: RuntimeSource;
+  readonly markdownWordUpgrade?: true;
   readonly machineCapabilities: readonly MachineCapability[];
 }
 
@@ -116,7 +117,12 @@ export class DocWenCapabilityService {
       capabilitySupportsSourceMediaType(capability, mediaType)
       && capability.availability !== "unavailable");
     const routes = machineCapabilities.map(toRuntimeRoute).filter((route): route is RuntimeRoute => route !== null);
+    const advisory = projection.markdownWordUpgrade;
+    const markdownWordUpgrade = advisory?.capability_id === MARKDOWN_SOURCE_TO_DOCX_CAPABILITY_ID
+      && inspection.supportedActions.includes("convert") && mediaType === CONVERSION_MEDIA_TYPES.md
+      && isCurrentSourceMarkdownToDocxCapability(advisory);
     return {
+      ...(markdownWordUpgrade ? { markdownWordUpgrade: true } : {}),
       inspection,
       admittedFormat,
       machineCapabilities,
@@ -132,6 +138,7 @@ export class DocWenCapabilityService {
   async requireAction(input: TaskInput | string, action: string, signal?: AbortSignal): Promise<FileCapability> {
     const capability = await this.forFile(input, signal);
     if (!this.supportsAction(capability, action)) {
+      if (action === "convert" && capability.markdownWordUpgrade) requireMarkdownUpgrade();
       throw new LocalCliError(
         "cli_capability_unavailable",
         `DocWen does not advertise ${action} for this file through Machine v2.`,
@@ -169,6 +176,7 @@ export class DocWenCapabilityService {
   requireConversionRoute(capability: FileCapability, target: ConvertTarget, optimizationId?: string): RuntimeRoute {
     const route = this.findConversionRoute(capability, target, optimizationId);
     if (!route) {
+      if (target === "docx" && optimizationId === undefined && capability.markdownWordUpgrade) requireMarkdownUpgrade();
       throw new LocalCliError(
         "cli_capability_unavailable",
         `DocWen does not advertise a usable Machine conversion capability to ${target} for this file.`,
@@ -446,7 +454,9 @@ function capabilitySupportsSourceMediaType(capability: MachineCapability, mediaT
     slot.role === "source" && slot.media_types.includes(mediaType));
 }
 
-function isCurrentSourceMarkdownToDocxCapability(capability: MachineCapability): boolean {
+function isCurrentSourceMarkdownToDocxCapability(
+  capability: NonNullable<RuntimeCapabilityProjection["markdownWordUpgrade"]>,
+): boolean {
   if (
     capability.operation !== "convert"
     || capability.input_shape.undeclared_roles !== "reject"

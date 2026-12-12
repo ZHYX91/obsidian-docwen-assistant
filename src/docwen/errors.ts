@@ -57,3 +57,7 @@ export class RemoteMachineError extends Error {
     this.name = "RemoteMachineError";
   }
 }
+
+export function requireMarkdownUpgrade(): never {
+  throw new LocalCliError("cli_incompatible_version", "Markdown export requires DocWen Machine 2.1 with resource analysis and bound export.", { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } });
+}

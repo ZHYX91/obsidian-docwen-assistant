@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
-import { DocWenCapabilityService } from "../src/docwen";
-import type { DocWenClient, MachineCapability } from "../src/docwen";
+import { DocWenCapabilityService, DocWenClient } from "../src/docwen";
+import type { MachineCapability } from "../src/docwen";
 import { LocalCliError } from "../src/docwen/errors";
 import { getFailureWarnings, recordFailureWarning, type OperationWarning } from "../src/docwen/operation-outcome";
 import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
@@ -178,6 +178,30 @@ function inspectionWithHeldCleanup() {
 }
 
 describe("DocWenCapabilityService", () => {
+  it("exposes guidance for old Word exports without constructing a route", async () => {
+    const discovery = new DocWenClient({
+      query: vi.fn().mockResolvedValue({ capabilities: [], markdownWordUpgrade: sourceMarkdownDocxCapability() }),
+    } as never);
+    const projected = await discovery.runtimeCapabilities();
+    expect(projected.markdownWordUpgrade).not.toHaveProperty("options_schema");
+    const service = new DocWenCapabilityService({
+      inspect: vi.fn().mockResolvedValue(inspection()),
+      runtimeCapabilities: vi.fn().mockResolvedValue(projected),
+    } as unknown as DocWenClient);
+    const file = await service.forFile("note.md");
+    expect(file.markdownWordUpgrade).toBe(true);
+    expect(file.machineCapabilities).toEqual([]);
+    expect(service.supportsAction(file, "convert")).toBe(false);
+    expect(service.findConversionRoute(file, "docx")).toBeNull();
+    const upgrade = {
+      code: "cli_incompatible_version",
+      details: { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } },
+    };
+    await expect(service.requireAction("note.md", "convert")).rejects.toMatchObject(upgrade);
+    expect(() => service.requireConversionRoute(file, "docx")).toThrow(expect.objectContaining(upgrade));
+    expect(() => service.requireConversionRoute(file, "xlsx")).toThrow(expect.objectContaining({ code: "cli_capability_unavailable" }));
+  });
+
   it("offers the Markdown route for a plain paragraph in a Markdown file", async () => {
     const inspected = inspection({
       detectedFormat: "txt", mediaType: "text/plain", decision: "allow_with_warning",

@@ -184,7 +184,7 @@ function actionSections(
 
   const conversion: MenuEntry[] = [];
   const canConvert = (target: "md" | "docx" | "xlsx") =>
-    actions.capabilities.findConversionRoute(cached, target) !== null;
+    actions.capabilities.findConversionRoute(cached, target) !== null || (target === "docx" && cached.markdownWordUpgrade === true);
   if (canConvert("md")) {
     conversion.push(actionEntry("contextMenuConvertToMd", "file-text", () => actions.exports.toMarkdown(file)));
   }

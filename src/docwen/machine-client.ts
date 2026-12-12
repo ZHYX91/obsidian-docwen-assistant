@@ -148,9 +148,19 @@ export async function supportedCatalog(session: Session, params: Params<"capabil
 }
 
 async function readSession(session: Session, method: ReadMethod, params: JsonObject): Promise<JsonObject> {
-  return method === "capability/list"
-    ? { capabilities: await supportedCatalog(session, params as Params<"capability/list">) }
-    : session.query(method, params as Params<ReadMethod>);
+  if (method !== "capability/list") return session.query(method, params as Params<ReadMethod>);
+  const declared = (await session.query(method, params as Params<"capability/list">)).capabilities;
+  const capabilities = declared.filter(supportsCapability);
+  // Historical Core advertises an incompatible locale default. Preserve discovery
+  // evidence for the upgrade prompt only. Task planning uses supportedCatalog.
+  const markdownWordUpgrade = declared.find((item) => {
+    if (item.capability_id !== "convert.markdown_source.to_docx" || item.availability === "unavailable"
+      || capabilities.includes(item)) return false;
+    const properties = item.options_schema.properties;
+    return isJsonObject(properties) && isJsonObject(properties.locale)
+      && properties.locale.default === "zh_CN" && !("proofread" in properties);
+  });
+  return markdownWordUpgrade ? { capabilities, markdownWordUpgrade } : { capabilities };
 }
 
 export class DocWenMachineClient {
