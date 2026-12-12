@@ -523,18 +523,52 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     '[data-tab-id="extensions-and-integrations"]',
   ), "Chrono Extensions and integrations tab");
   extensionTab.click();
-  const holidayRegion = await until(() => chronoSettings.containerEl.querySelector(
-    '[data-chrono-settings-control="holiday-region-0"]',
-  ), "Chrono first holiday-region selector");
-  holidayRegion.scrollIntoView({ block: "center" });
+  const chronoSettingsDoc = chronoSettings.containerEl.ownerDocument;
+  const showChronoControl = async name => {
+    // Activating a separate Settings window may restore its previous scroll.
+    // Bring it forward first, then scroll the current control into the viewport.
+    await paint(chronoSettingsDoc);
+    const control = await until(() => chronoSettings.containerEl.querySelector(
+      `[data-chrono-settings-control="${name}"]`,
+    ), "Chrono selector " + name);
+    control.scrollIntoView({ block: "center" });
+    await paint(chronoSettingsDoc);
+    await until(() => {
+      const rect = control.getBoundingClientRect();
+      return control.isConnected && rect.width > 0 && rect.height > 0 && rect.top >= 0
+        && rect.bottom <= chronoSettingsDoc.defaultView.innerHeight;
+    }, "visible Chrono selector " + name);
+    return control;
+  };
+  const calendarChoice = await showChronoControl("calendar-extension-0");
+  check(calendarChoice.value === "" && chronoPlugin.settings.calendarExtensions.length === 0,
+    "Calendar selection did not start empty");
+  check(chronoPlugin.settings.holidayRegions.length === 0, "Holiday selection did not start empty");
+  result.chronoEmptySelections = { before: { calendarExtensions: [], holidayRegions: [] } };
+  await screenshot("chrono-first-calendar-before", chronoSettingsDoc);
+  calendarChoice.value = "chinese-lunar";
+  calendarChoice.dispatchEvent(new Event("change", { bubbles: true }));
+  await until(() => chronoPlugin.settings.calendarExtensions.length === 1
+    && chronoPlugin.settings.calendarExtensions[0] === "chinese-lunar", "saved first calendar selection");
+  check((await showChronoControl("calendar-extension-0")).value === "chinese-lunar", "Calendar control did not retain its choice");
+  await screenshot("chrono-first-calendar-after", chronoSettingsDoc);
+  const holidayRegion = await showChronoControl("holiday-region-0");
+  check(holidayRegion.value === "", "Holiday control did not start empty");
   await screenshot("chrono-first-holiday-region-before", chronoSettings.containerEl.ownerDocument);
   holidayRegion.value = "cn";
   holidayRegion.dispatchEvent(new Event("change", { bubbles: true }));
-  await until(() => chronoPlugin.settings.holidayRegions.includes("cn"), "saved Mainland China holiday selection");
-  await paint(chronoSettings.containerEl.ownerDocument);
+  await until(() => chronoPlugin.settings.holidayRegions.length === 1
+    && chronoPlugin.settings.holidayRegions[0] === "cn", "saved Mainland China holiday selection");
+  check((await showChronoControl("holiday-region-0")).value === "cn", "Holiday control did not retain its choice");
+  result.chronoEmptySelections.after = await until(async () => {
+    const saved = JSON.parse(await app.vault.adapter.read(".obsidian/plugins/chrono-notes/data.json"));
+    return saved.calendarExtensions?.length === 1 && saved.calendarExtensions[0] === "chinese-lunar"
+      && saved.holidayRegions?.length === 1 && saved.holidayRegions[0] === "cn"
+      ? { calendarExtensions: saved.calendarExtensions, holidayRegions: saved.holidayRegions } : null;
+  }, "both calendar choices persisted to the disposable vault");
   await screenshot("chrono-first-holiday-region-after", chronoSettings.containerEl.ownerDocument);
   await closeSettings();
-  checks.push("Chrono: selected and persisted a holiday region through the real first-use settings control");
+  checks.push("Chrono: selected and persisted a calendar and holiday region from empty real settings controls");
   check(app.commands.executeCommandById("chrono-notes:open-calendar"), "Chrono command unavailable");
   const calendar = await until(() => app.workspace.getLeavesOfType("chrono-notes-calendar")[0], "calendar command");
   await until(() => app.workspace.activeLeaf === calendar && calendar.view.contentEl.querySelector("button")

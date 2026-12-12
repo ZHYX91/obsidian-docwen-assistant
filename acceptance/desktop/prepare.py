@@ -119,6 +119,11 @@ if os.environ.get("DOCWEN_SOURCE_CORE_SHA"):
     "SUMMARY:Chrono Host ICS 317592\nEND:VEVENT\nEND:VCALENDAR\n"
 )
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
+    "schemaVersion": 22,
+    # Start the selection workflow empty; an unversioned partial settings file
+    # otherwise exercises legacy CN/SG migration instead of choosing a region.
+    "calendarExtensions": [],
+    "holidayRegions": [],
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
 
