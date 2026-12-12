@@ -7,15 +7,20 @@ import {
   samePath,
   sha256File,
   throwIfAborted,
+  isErrno,
 } from "./output-integrity";
+import { constants as fsConstants, lstatSync, realpathSync, type BigIntStats } from "node:fs";
 import {
+  copyFile,
   lstat,
   mkdtemp,
   realpath,
   rm,
+  rmdir,
 } from "node:fs/promises";
 import * as path from "node:path";
 import { tmpdir } from "node:os";
+import { clearTimeout, setTimeout } from "node:timers";
 import { TextDecoder } from "node:util";
 
 import { LocalCliError } from "./errors";
@@ -34,6 +39,7 @@ import {
   type JsonObject,
   type MachineCapability,
   type MachineInputHandle,
+  type MachineShutdownStatus,
   type MachineTaskCompleted,
   type ValidatedArtifactBundle,
   type ValidatedBundleArtifact,
@@ -214,11 +220,49 @@ export interface HealthReport {
   checks: Array<{ id: string; status: string; message?: string }>;
 }
 
+export type InspectionShutdownStatus = "settled" | "cleanup_failed" | "deadline_exceeded";
+
+type InspectionDirectory = {
+  readonly directory: string;
+  readonly snapshot: string;
+  identity: BigIntStats | null;
+  snapshotIdentity: BigIntStats | null;
+};
+
 export class DocWenClient {
+  private readonly inspectionShutdown = new AbortController();
+  private readonly pendingInspections = new Set<Promise<FileInspection>>();
+  private readonly inspectionDirectories = new Set<InspectionDirectory>();
+  private inspectionSettling: Promise<"settled" | "cleanup_failed"> | null = null;
+
   constructor(readonly machine: DocWenMachineClient) {}
 
-  dispose(): void {
+  dispose(): Promise<InspectionShutdownStatus> | null {
+    const settling = this.inspectionShutdown.signal.aborted ? null : this.shutdownInspections();
     this.machine.dispose();
+    return settling;
+  }
+
+  shutdownMachineSessions(timeoutMs?: number): Promise<MachineShutdownStatus> | null {
+    return this.machine.shutdownSessions(timeoutMs);
+  }
+
+  /** Stop admitting temporary copies and allow host quit to wait for their cleanup. */
+  shutdownInspections(timeoutMs = 10_000): Promise<InspectionShutdownStatus> | null {
+    this.inspectionShutdown.abort();
+    if (this.pendingInspections.size === 0 && this.inspectionDirectories.size === 0) return null;
+    this.inspectionSettling ??= this.retryInspectionCleanup().finally(() => { this.inspectionSettling = null; });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const deadline = new Promise<"deadline_exceeded">((resolve) => {
+      timer = setTimeout(() => resolve("deadline_exceeded"), timeoutMs);
+    });
+    return Promise.race([this.inspectionSettling, deadline]).finally(() => clearTimeout(timer));
+  }
+
+  private async retryInspectionCleanup(): Promise<"settled" | "cleanup_failed"> {
+    await Promise.allSettled(this.pendingInspections);
+    await Promise.allSettled([...this.inspectionDirectories].map(owner => this.removeInspectionDirectory(owner)));
+    return this.inspectionDirectories.size === 0 ? "settled" : "cleanup_failed";
   }
 
   async doctor(signal?: AbortSignal): Promise<HealthReport> {
@@ -238,8 +282,81 @@ export class DocWenClient {
   }
 
   async inspect(input: InputReference, signal?: AbortSignal): Promise<FileInspection> {
-    const source = typeof input === "string" ? sourceTaskInput(input, "document") : input;
-    const handle = await inputHandle(source, "input.inspect", await inspectInputFile(source), signal);
+    if (typeof input !== "string") return this.inspectSnapshot(input, signal);
+    const ownedSignal = signal ? AbortSignal.any([signal, this.inspectionShutdown.signal]) : this.inspectionShutdown.signal;
+    throwIfAborted(ownedSignal);
+    const request = this.inspectTemporaryCopy(input, ownedSignal);
+    this.pendingInspections.add(request);
+    try {
+      return await request;
+    } finally {
+      this.pendingInspections.delete(request);
+    }
+  }
+
+  private async inspectTemporaryCopy(input: string, signal: AbortSignal): Promise<FileInspection> {
+    const source = sourceTaskInput(input, "document");
+    const selected = await inspectInputFile(source);
+    throwIfAborted(signal);
+    const directory = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-assistant-inspect-"));
+    const owner: InspectionDirectory = {
+      directory, snapshot: path.join(directory, "input" + path.extname(input)), identity: null, snapshotIdentity: null,
+    };
+    this.inspectionDirectories.add(owner);
+    let result: FileInspection;
+    try {
+      owner.identity = lstatSync(directory, { bigint: true });
+      if (!owner.identity.isDirectory() || !samePath(realpathSync(directory), directory)) throw inspectionOwnershipChanged();
+      const snapshot = { ...source, path: owner.snapshot };
+      throwIfAborted(signal);
+      await copyFile(selected.absolutePath, snapshot.path, fsConstants.COPYFILE_EXCL);
+      owner.snapshotIdentity = lstatSync(snapshot.path, { bigint: true });
+      throwIfAborted(signal);
+      assertInputUnchanged(selected, await inspectInputFile(source));
+      const captured = await inspectInputFile(snapshot);
+      if (captured.identity.size !== selected.identity.size) {
+        throw new LocalCliError("cli_input_invalid", "DocWen inspection could not copy the selected file.");
+      }
+      result = await this.inspectSnapshot(snapshot, signal, captured);
+    } catch (error) {
+      await this.removeInspectionDirectory(owner).catch((cleanupError: unknown) => {
+        recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+      });
+      throw error;
+    }
+    try {
+      await this.removeInspectionDirectory(owner);
+    } catch (cleanupError) {
+      const error = new LocalCliError("cli_cleanup_failed", "The temporary inspection copy could not be removed.", {
+        cleanupState: "confirmed",
+      });
+      throw recordFailureWarning(error, operationWarning("input_cleanup_failed", cleanupError));
+    }
+    return result;
+  }
+
+  private async removeInspectionDirectory(owner: InspectionDirectory): Promise<void> {
+    if (ownedInspectionDirectoryExists(owner)) {
+      const file = lstatSync(owner.snapshot, { bigint: true, throwIfNoEntry: false });
+      if (file) {
+        if (!file.isFile() || !matchesInspectionIdentity(owner.snapshotIdentity, file)) throw inspectionOwnershipChanged();
+        await rm(owner.snapshot, { force: true });
+      }
+      if (ownedInspectionDirectoryExists(owner)) {
+        await rmdir(owner.directory).catch((error: unknown) => {
+          if (!isErrno(error, "ENOENT")) throw error;
+        });
+      }
+    }
+    this.inspectionDirectories.delete(owner);
+  }
+
+  private async inspectSnapshot(
+    source: TaskInput,
+    signal?: AbortSignal,
+    inspected?: InputFileInspection,
+  ): Promise<FileInspection> {
+    const handle = await inputHandle(source, "input.inspect", inspected ?? await inspectInputFile(source), signal);
     const result = await this.machine.query("file/inspect", { input: handle }, signal);
     return normalizeFileInspection(result);
   }
@@ -451,6 +568,25 @@ export class DocWenClient {
 
 }
 
+function matchesInspectionIdentity(expected: BigIntStats | null, current: BigIntStats): boolean {
+  return expected !== null && expected.dev === current.dev && expected.ino === current.ino
+    && expected.birthtimeNs === current.birthtimeNs;
+}
+
+function ownedInspectionDirectoryExists(owner: InspectionDirectory): boolean {
+  const current = lstatSync(owner.directory, { bigint: true, throwIfNoEntry: false });
+  if (!current) return false;
+  if (!current.isDirectory() || !matchesInspectionIdentity(owner.identity, current)
+    || !samePath(realpathSync(owner.directory), owner.directory)) throw inspectionOwnershipChanged();
+  return true;
+}
+
+function inspectionOwnershipChanged(): LocalCliError {
+  return new LocalCliError("cli_cleanup_failed", "The temporary inspection directory or its contents changed.", {
+    cleanupState: "confirmed",
+  });
+}
+
 async function validateNumberingOutput(bundle: ValidatedArtifactBundle, signal?: AbortSignal): Promise<void> {
   const artifact = bundle.artifacts[0];
   const entry = bundle.entries[0];
@@ -598,15 +734,7 @@ async function inputHandle(
     const logicalPath = normalizeLogicalPath(input.logicalPath);
     const digest = await sha256File(inspected.absolutePath, inspected.identity.size, signal);
     throwIfAborted(signal);
-    const finalInspection = await inspectInputFile(input);
-    if (
-      !sameFileIdentity(inspected.identity, finalInspection.identity)
-      || !samePath(inspected.canonicalPath, finalInspection.canonicalPath)
-    ) {
-      throw new LocalCliError("cli_input_invalid", "DocWen input changed while its handle was prepared.", {
-        filePath: inspected.absolutePath,
-      });
-    }
+    assertInputUnchanged(inspected, await inspectInputFile(input));
     return {
       input_id: inputId,
       locator: { kind: "local_path", path: inspected.absolutePath },
@@ -622,6 +750,14 @@ async function inputHandle(
     throw new LocalCliError("cli_input_invalid", "Unable to read the DocWen input file.", {
       filePath: inspected.absolutePath,
       cause: errorMessage(error),
+    });
+  }
+}
+
+function assertInputUnchanged(initial: InputFileInspection, current: InputFileInspection): void {
+  if (!sameFileIdentity(initial.identity, current.identity) || !samePath(initial.canonicalPath, current.canonicalPath)) {
+    throw new LocalCliError("cli_input_invalid", "DocWen input changed while its handle was prepared.", {
+      filePath: initial.absolutePath,
     });
   }
 }

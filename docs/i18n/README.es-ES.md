@@ -100,7 +100,9 @@ Convertir a Word y volver a Markdown no sustituye una copia del original. El con
 
 ## Privacidad y seguridad
 
-Tus documentos permanecen en tu equipo. El complemento pasa a DocWen local una copia temporal del archivo elegido, incluidos los cambios sin guardar si hay un único editor correspondiente. Añade las imágenes referenciadas expresamente; no busca archivos ajenos por todo el Vault ni sube documentos a Internet.
+Tus documentos permanecen en tu equipo. Para exportar, revisar o numerar encabezados, el complemento envía a DocWen local una copia temporal del archivo elegido. Si la nota está abierta en un solo editor, la copia incluye los cambios sin guardar. Añade las imágenes referenciadas expresamente; no busca archivos ajenos por todo el Vault ni sube documentos a Internet.
+
+Para detectar los formatos de exportación disponibles, el complemento examina una copia temporal del archivo guardado. Al elegir **Abrir en DocWen**, el complemento pasa la ruta local del archivo original a la aplicación de escritorio de DocWen.
 
 La exportación escribe en la carpeta que elijas y la revisión no modifica la nota. Los números de encabezado solo se guardan si la nota original sigue en la misma ruta y su texto no ha cambiado. Si renombras o sustituyes la nota durante el proceso, vuelve a ejecutar la acción sobre la nota actual. La ruta de instalación de Store no se guarda en los ajustes del complemento. Consulta la [especificación de integración](../cli-integration.md) para los detalles técnicos.
 

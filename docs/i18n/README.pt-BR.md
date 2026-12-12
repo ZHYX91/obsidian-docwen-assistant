@@ -100,7 +100,9 @@ Converter para Word e voltar não substitui uma cópia do Markdown original. O c
 
 ## Privacidade e segurança
 
-Seus documentos ficam no seu computador. O plugin fornece ao DocWen local uma cópia temporária do arquivo selecionado, incluindo alterações não salvas quando há um único editor correspondente. Ele inclui as imagens referenciadas pela nota; não procura arquivos sem relação em todo o Vault nem envia documentos à Internet.
+Seus documentos ficam no seu computador. Para exportar, revisar ou numerar títulos, o plugin fornece ao DocWen local uma cópia temporária do arquivo selecionado. Se a nota estiver aberta em um único editor, a cópia inclui as alterações não salvas. O plugin inclui as imagens referenciadas pela nota; não procura arquivos sem relação em todo o Vault nem envia documentos à Internet.
+
+Para identificar os formatos de exportação disponíveis, o plugin verifica uma cópia temporária do arquivo salvo. Ao escolher **Abrir no DocWen**, o plugin passa o caminho local do arquivo original ao aplicativo de desktop do DocWen.
 
 A exportação grava na pasta escolhida e a revisão não modifica a nota. A numeração de títulos só é aplicada enquanto a nota original continua no mesmo local e seu texto não mudou. Se a nota for renomeada ou substituída durante o processamento, execute a ação novamente na nota atual. O caminho de instalação da Store não é salvo nas configurações do plugin. Veja a [especificação de integração](../cli-integration.md) para detalhes técnicos.
 

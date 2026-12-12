@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FileSystemAdapter, MarkdownView, TFile, type App, type WorkspaceLeaf } from "obsidian";
 import { AssistantView, ASSISTANT_VIEW_TYPE } from "../src/assistant-view";
-import { createAssistantSidebarOpener, AssistantSidebarClosedError } from "../src/host/assistant-sidebar";
+import { createAssistantExportActions, createAssistantSidebarOpener, AssistantSidebarClosedError } from "../src/host/assistant-sidebar";
+import { DocWenCapabilityService } from "../src/docwen/capability-service";
 import { initI18n, t, getSupportedLocales } from "../src/i18n";
 import { OperationCoordinator } from "../src/runtime/operation-coordinator";
 import { createAssistantViewActions, useObsidianDom } from "./helpers/obsidian-dom";
@@ -22,6 +23,9 @@ function createFixture() {
   const operations = new OperationCoordinator();
   const actions = createAssistantViewActions();
   const views: AssistantView[] = [];
+  vi.mocked(actions.refreshExportCapabilities).mockImplementation(() => {
+    for (const view of views) view.refreshActiveFile(true);
+  });
   const leaves: WorkspaceLeaf[] = [];
   const attached = new Set<WorkspaceLeaf>();
   const current = { file: null as TFile | null, active: true };
@@ -394,6 +398,7 @@ describe("Assistant sidebar layout and exports", () => {
     expect(button(view, "export-docx")).toBeNull();
     vi.mocked(fixture.actions.getExportTargets).mockImplementation(() => new Promise((resolve) => { complete = resolve; }));
     button(view, "refresh-exports").click();
+    expect(fixture.actions.refreshExportCapabilities).toHaveBeenCalledOnce();
     const closedSignal = vi.mocked(fixture.actions.getExportTargets).mock.calls.at(-1)![1];
     await view.onClose();
     expect(closedSignal.aborted).toBe(true);
@@ -428,6 +433,27 @@ describe("Assistant sidebar layout and exports", () => {
     expect(button(view, "export-xlsx")).not.toBeNull();
     expect(button(view, "export-docx")).toBeNull();
     expect(button(view, "export-retry")).toBeNull();
+  });
+
+  it("shows no available formats for a successfully inspected file without matching routes", async () => {
+    const fixture = createFixture();
+    fixture.current.file = file("Plain.txt");
+    const capabilities = new DocWenCapabilityService({
+      inspect: vi.fn().mockResolvedValue({
+        detectedFormat: "txt", workflowCategory: "markdown", mediaType: "text/plain",
+        decision: "allow", supportedActions: ["inspect"],
+      }),
+      runtimeCapabilities: vi.fn().mockResolvedValue({ capabilities: [] }),
+    } as never);
+    const integration = createAssistantExportActions(
+      fixture.app as unknown as App, capabilities, {} as never, {} as never, () => {},
+    );
+    vi.mocked(fixture.actions.getExportTargets).mockImplementation(integration.getExportTargets);
+
+    const view = await fixture.open();
+    await vi.waitFor(() => expect(root(view).textContent).toContain(t("sidebarNoExports")));
+    expect(button(view, "export-retry")).toBeNull();
+    expect(button(view, "export-details")).toBeNull();
   });
 
   it("shows query failures with retry and details while GUI actions remain available", async () => {

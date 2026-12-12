@@ -1,13 +1,13 @@
 /** File-only output transactions; directory conversions use output-directory. */
 import { randomUUID } from "node:crypto";
-import { constants as fsConstants } from "node:fs";
+import { constants as fsConstants, lstatSync } from "node:fs";
 import { copyFile, link, mkdir, rm } from "node:fs/promises";
 import * as path from "node:path";
 import { LocalCliError } from "./errors";
 import type { ValidatedArtifactBundle } from "./machine-client";
 import { operationWarning, publishOnce, type OperationWarning, type Completed, type PublicationCommit } from "./operation-outcome";
 import {
-  type FileIdentity, preferredArtifact, verifyArtifactIdentity, regularFileIdentity,
+  type FileIdentity, fileIdentity, preferredArtifact, verifyArtifactIdentity, regularFileIdentity,
   sameFileIdentity, sha256File, throwIfAborted, isErrno,
 } from "./output-integrity";
 
@@ -16,7 +16,7 @@ type PreparedOutput = {
   expectedTarget: FileIdentity | null;
   target: string;
   temporary: string;
-  temporaryIdentity: FileIdentity;
+  readonly temporaryIdentity: FileIdentity;
 };
 
 /** Capture the user-selected destination before conversion or other preparation. */
@@ -91,7 +91,10 @@ export async function atomicCommitBundle(
         temporaryIdentity: initialTemporaryIdentity,
       };
       prepared.push(preparedOutput);
-      preparedOutput.temporaryIdentity = await verifyArtifactIdentity(artifact, temporary, false);
+      const verifiedIdentity = await verifyArtifactIdentity(artifact, temporary, false);
+      if (!sameFileIdentity(verifiedIdentity, initialTemporaryIdentity)) {
+        throw new LocalCliError("cli_integrity_error", "A prepared artifact changed during verification.");
+      }
       await verifyArtifactIdentity(artifact, artifact.absolutePath, true);
     }
     const commit: PublicationCommit<string[]> = async (beforePublish) => {
@@ -116,24 +119,20 @@ export async function atomicCommitBundle(
         }
       }
       for (const item of prepared) {
-        const current = await regularFileIdentity(item.temporary);
-        if (!sameFileIdentity(current, item.temporaryIdentity)) {
-          throw new LocalCliError("cli_integrity_error", "A prepared artifact changed during publication checks.");
-        }
         await assertOutputDirectoryCurrent?.();
         throwIfAborted(signal);
+        const current = lstatSync(item.temporary, { bigint: true });
+        if (!current.isFile() || !sameFileIdentity(fileIdentity(current), item.temporaryIdentity)) {
+          throw new LocalCliError("cli_integrity_error", "A prepared artifact changed during publication checks.");
+        }
         beforePublish?.();
         throwIfAborted(signal);
         commitStarted = true;
         await link(item.temporary, item.target);
         committed.push({ identity: item.temporaryIdentity, target: item.target });
-        const [targetIdentity, temporaryIdentity] = await Promise.all([
-          regularFileIdentity(item.target),
-          regularFileIdentity(item.temporary),
-        ]);
-        item.temporaryIdentity = temporaryIdentity;
-        if (!sameFileIdentity(targetIdentity, temporaryIdentity)) {
-          throw new Error(`Committed output identity does not match its prepared artifact: ${item.target}`);
+        const targetIdentity = await regularFileIdentity(item.target);
+        if (!sameFileIdentity(targetIdentity, item.temporaryIdentity)) {
+          throw new LocalCliError("cli_integrity_error", "The linked output does not match its verified artifact.");
         }
       }
       return targets.map(({ target }) => target);

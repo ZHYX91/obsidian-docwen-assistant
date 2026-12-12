@@ -20,6 +20,7 @@ import { captureExportTarget } from "../host/export-target-snapshot";
 import { showNotice } from "../host/notices";
 import { VaultReadSnapshot } from "../host/vault-read-snapshot";
 import { resolveAbsoluteFilePath } from "../host/vault-files";
+import { VaultWriteError } from "../host/vault-write-transaction";
 import { t } from "../i18n";
 import type { PluginSettings } from "../settings-model";
 import { pickItem, type PickerItem } from "../utils/suggest-modal";
@@ -58,8 +59,9 @@ export class ExportActions {
   }
 
   private async prepare(file: TFile, target: ConvertTarget): Promise<void> {
+    const originalPath = file.path;
     await this.runner.run(
-      { key: `export:${file.path}`, kind: "export" },
+      { key: `export:${originalPath}`, kind: "export" },
       "noticeExportFailed",
       async (lease) => {
         const { signal } = lease;
@@ -68,7 +70,10 @@ export class ExportActions {
           const capability = await this.capabilities.requireAction(sourceInput, "convert", signal);
           const route = this.capabilities.requireConversionRoute(capability, target);
           if (route.options.includes("template_name")) {
-            return { kind: "template" as const, items: await this.docwen.templates(target, signal) };
+            return {
+              kind: "template" as const,
+              items: await this.docwen.templates(target, signal),
+            };
           }
           const actionIds = this.capabilities.optimizationActionIds(capability, target);
           const resources = actionIds.length > 0 ? await this.docwen.optimizations(signal) : [];
@@ -77,7 +82,10 @@ export class ExportActions {
             items: this.capabilities.findApplicableOptimizations(capability, resources, target),
           };
         });
-        if (!lease.isCurrent()) return;
+        if (!lease.isCurrent()) {
+          if (prepared.warnings.length) this.runner.presentWarnings(prepared.warnings, "", "cancelled");
+          return;
+        }
         this.runner.presentWarnings(prepared.warnings);
         const selection = prepared.value;
         const selected: Pick<ConvertOptions, "template" | "optimization"> = {};
@@ -111,23 +119,32 @@ export class ExportActions {
             selectedOptimization = selection.items.find((item) => item.id === chosen.id);
           }
         }
-        if (lease.isCurrent()) await this.execute(file, target, selected, signal, {
-          template: selectedTemplate,
-          optimization: selectedOptimization,
-          numberingSchemeName: async (id, lookupSignal) =>
-            (await this.docwen.numberingSchemes(lookupSignal)).find((scheme) => scheme.id === id)?.name,
-        });
+        if (lease.isCurrent()) {
+          await this.execute(file, originalPath, target, selected, signal, {
+            template: selectedTemplate,
+            optimization: selectedOptimization,
+            numberingSchemeName: async (id, lookupSignal) =>
+              (await this.docwen.numberingSchemes(lookupSignal)).find((scheme) => scheme.id === id)?.name,
+          });
+        }
       },
     );
   }
 
   private async execute(
     file: TFile,
+    originalPath: string,
     target: ConvertTarget,
     selected: Pick<ConvertOptions, "template" | "optimization">,
     signal: AbortSignal,
     labels: ExportResourceLabels,
   ): Promise<void> {
+    const assertOriginalPath = () => {
+      if (file.path !== originalPath) {
+        throw new VaultWriteError("vault_target_changed", "The source was renamed while preparing the export.");
+      }
+    };
+    assertOriginalPath();
     const filePath = resolveAbsoluteFilePath(this.app.vault, file);
     if (!filePath) {
       throw new LocalCliError("cli_not_file", "The selected Vault file has no local filesystem path.");
@@ -136,6 +153,7 @@ export class ExportActions {
     if (!outputDirectory || signal.aborted) return;
 
     const destination = await captureExportTarget(this.app, outputDirectory, signal);
+    assertOriginalPath();
     const completed = await this.snapshots.run(file, signal, async (snapshot) => {
       const capturedSource = snapshot.sourceInput ?? snapshot.inputs[0];
       const capability = await this.capabilities.requireAction(capturedSource, "convert", signal);

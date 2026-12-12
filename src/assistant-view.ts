@@ -100,7 +100,7 @@ export class AssistantView extends ItemView {
   ) {
     super(leaf);
     this.notes = notes ?? new AssistantNoteContext(this.app);
-    this.exports = new AssistantExports(actions, () => this.currentLocalFile(), refresh => this.refreshActiveFile(refresh), () => {
+    this.exports = new AssistantExports(actions, () => this.currentLocalFile(), () => this.refreshActiveFile(), () => {
       if (this.restoringPresentation) this.restorePresentation();
     });
   }

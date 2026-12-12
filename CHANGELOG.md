@@ -4,6 +4,9 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Reload the available formats and options when checking the DocWen connection or refreshing the sidebar. Operations already in progress can finish.
+- Check file formats using temporary copies so DocWen receives no original Vault path during format discovery.
+
 ## [3.7.0] - 2026-12-02
 
 - Put sidebar actions above proofreading on one page, with responsive two-column buttons and one proofreading/cancel control beside sorting.

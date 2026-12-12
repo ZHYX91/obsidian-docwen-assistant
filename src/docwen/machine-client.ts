@@ -6,7 +6,7 @@ import * as path from "node:path";
 import { clearTimeout as cancelTimeout, setTimeout as scheduleTimeout } from "node:timers";
 
 import packageJson from "../../package.json";
-import { LocalCliError, RemoteMachineError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError, RemoteMachineError } from "./errors";
 import type { DocWenProcessCoordinator } from "./process-coordinator";
 import {
   docWenChildEnvironment,
@@ -507,7 +507,7 @@ class MachineSession {
     const closeResult = await waitForExit(this.closed, CLEAN_CLOSE_GRACE_MS);
     if (closeResult === EXIT_WAIT_EXPIRED) {
       await this.terminate();
-      throw new LocalCliError("cli_cleanup_failed", "DocWen did not exit after its stdin was closed.");
+      throw new LocalCliError("cli_cleanup_failed", "DocWen did not exit after its stdin was closed.", { cleanupState: "confirmed" });
     }
     const code = closeResult;
     if (this.linuxOwnership) await this.confirmLinuxOwnership();
@@ -635,8 +635,11 @@ class MachineSession {
   }
 }
 
+export type MachineShutdownStatus = "settled" | "cleanup_failed" | "deadline_exceeded";
+
 export class DocWenMachineClient {
   private readonly activeSessions = new Set<MachineSession>();
+  private readonly pendingRequests = new Set<Promise<void>>();
   private disposed = false;
   private blockedCleanupError: LocalCliError | null = null;
   private readonly shutdown = new AbortController();
@@ -722,12 +725,30 @@ export class DocWenMachineClient {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.stopSessions();
+  }
+
+  shutdownSessions(timeoutMs = 10_000): Promise<MachineShutdownStatus> | null {
+    this.stopSessions();
+    if (this.pendingRequests.size === 0) {
+      return this.blockedCleanupError ? Promise.resolve("cleanup_failed") : null;
+    }
+    let timer: ReturnType<typeof scheduleTimeout> | undefined;
+    const deadline = new Promise<"deadline_exceeded">((resolve) => {
+      timer = scheduleTimeout(() => resolve("deadline_exceeded"), timeoutMs);
+    });
+    const settled = Promise.all(this.pendingRequests).then((): MachineShutdownStatus =>
+      this.blockedCleanupError ? "cleanup_failed" : "settled");
+    return Promise.race([settled, deadline]).finally(() => cancelTimeout(timer));
+  }
+
+  private stopSessions(): void {
+    if (this.shutdown.signal.aborted) return;
     this.shutdown.abort();
     for (const session of this.activeSessions) {
       session.fail(new LocalCliError("cli_cancelled", "DocWen operation was cancelled during plugin unload."));
       void session.terminate().catch(() => undefined);
     }
-    this.activeSessions.clear();
   }
 
   private async withSession<T>(
@@ -735,11 +756,25 @@ export class DocWenMachineClient {
     timeoutMs: number,
     body: (session: MachineSession, setTaskId: (taskId: string) => void, productVersion: string) => Promise<T>,
   ): Promise<T> {
+    if (this.disposed) throw new LocalCliError("cli_spawn_failed", "DocWen client has been disposed.");
+    if (this.shutdown.signal.aborted) {
+      throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled during plugin unload.");
+    }
+    // Admission owns the request before the queue or spawn can hand it off.
+    let finish!: () => void;
+    const settled = new Promise<void>((resolve) => { finish = resolve; });
+    this.pendingRequests.add(settled);
     const deadline = performance.now() + timeoutMs;
     const run = (): Promise<T> => this.withUncoordinatedSession(signal, timeoutMs, deadline, body);
-    return this.processCoordinator
-      ? this.processCoordinator.run(run, [signal, this.shutdown.signal], timeoutMs)
-      : run();
+    try {
+      return await (this.processCoordinator ? this.processCoordinator.run(run, [signal, this.shutdown.signal], timeoutMs) : run());
+    } catch (error) {
+      if (isUnconfirmedCleanupFailure(error)) this.blockedCleanupError ??= error;
+      throw error;
+    } finally {
+      this.pendingRequests.delete(settled);
+      finish();
+    }
   }
 
   private async withUncoordinatedSession<T>(
@@ -758,7 +793,7 @@ export class DocWenMachineClient {
     const timeoutError = () => new LocalCliError("cli_timeout", "DocWen Machine Protocol timed out.", { timeoutMs });
     const assertStartAllowed = (): void => {
       if (this.blockedCleanupError) throw this.blockedCleanupError;
-      if (this.disposed) {
+      if (this.shutdown.signal.aborted) {
         throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled during plugin unload.");
       }
       if (signal?.aborted) throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled.");
@@ -805,7 +840,7 @@ export class DocWenMachineClient {
     try {
       assertStartAllowed();
       const productVersion = await session.initialize(this.expectedProductVersion);
-      if (this.disposed) {
+      if (this.shutdown.signal.aborted) {
         throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled during plugin unload.");
       }
       if (signal?.aborted) throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled.");
@@ -813,7 +848,7 @@ export class DocWenMachineClient {
       if (signal?.aborted) throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled.");
       await session.close();
       session.throwIfFailed();
-      if (this.disposed) {
+      if (this.shutdown.signal.aborted) {
         throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled during plugin unload.");
       }
       if (signal?.aborted) throw new LocalCliError("cli_cancelled", "DocWen operation was cancelled.");
@@ -821,11 +856,11 @@ export class DocWenMachineClient {
       return result;
     } catch (error) {
       const primary = timedOut ? timeoutError() : error;
-      if (primary instanceof LocalCliError && primary.code === "cli_cleanup_failed") this.blockedCleanupError = primary;
+      if (isUnconfirmedCleanupFailure(primary)) this.blockedCleanupError = primary;
       try {
         await session.terminate();
       } catch (cleanupError) {
-        this.blockedCleanupError = cleanupError instanceof LocalCliError && cleanupError.code === "cli_cleanup_failed"
+        this.blockedCleanupError = isUnconfirmedCleanupFailure(cleanupError)
           ? cleanupError : new LocalCliError("cli_cleanup_failed", "Unable to confirm DocWen process cleanup.", { cleanupState: "unconfirmed" });
         if (cleanupError === primary) throw primary;
         if (

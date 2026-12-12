@@ -100,7 +100,9 @@ Chuyển sang Word rồi chuyển lại không thay thế bản sao lưu Markdow
 
 ## Quyền riêng tư và bảo mật
 
-Tài liệu ở lại trên máy tính của bạn. Plugin gửi bản sao tạm của tệp đã chọn cho DocWen cục bộ, gồm cả nội dung chưa lưu nếu chỉ có một trình soạn thảo tương ứng. Chỉ ảnh được ghi chú tham chiếu rõ ràng mới được đưa vào; plugin không tìm tệp không liên quan trong toàn bộ Vault hay tải tài liệu lên mạng.
+Tài liệu ở lại trên máy tính của bạn. Khi xuất, hiệu đính hoặc đánh số tiêu đề, plugin gửi bản sao tạm của tệp đã chọn cho DocWen trên cùng máy. Nếu ghi chú chỉ mở trong một trình soạn thảo, bản sao cũng chứa các thay đổi chưa lưu. Chỉ ảnh được ghi chú tham chiếu rõ ràng mới được đưa vào; plugin không tìm tệp không liên quan trong toàn bộ Vault hay tải tài liệu lên mạng.
+
+Để xác định các định dạng xuất có sẵn, plugin kiểm tra bản sao tạm của tệp đã lưu. Khi bạn chọn **Mở bằng DocWen**, plugin chuyển đường dẫn cục bộ của tệp gốc cho ứng dụng DocWen dành cho máy tính.
 
 Xuất ghi kết quả vào thư mục bạn chọn; soát lỗi không sửa ghi chú. Số thứ tự tiêu đề chỉ được ghi khi ghi chú gốc vẫn ở cùng đường dẫn và nội dung chưa thay đổi. Nếu đổi tên hoặc thay tệp trong lúc xử lý, hãy chạy lại trên ghi chú hiện tại. Đường dẫn cài đặt Store không được lưu trong thiết lập plugin. Xem [đặc tả tích hợp](../cli-integration.md) để biết chi tiết kỹ thuật.
 

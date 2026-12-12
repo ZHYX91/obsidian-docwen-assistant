@@ -16,6 +16,7 @@ export type OpenAssistantSidebar = (file?: TFile) => Promise<AssistantView>;
 /** Connect sidebar export discovery and execution to the existing file-action boundaries. */
 export function createAssistantExportActions(
   app: App, capabilities: DocWenCapabilityService, exports: ExportActions, runner: ActionRunner,
+  refreshExportCapabilities: () => void,
 ): AssistantExportActions {
   return {
     getExportTargets: async (file, signal, refresh) => {
@@ -25,6 +26,7 @@ export function createAssistantExportActions(
       return (["docx", "xlsx", "md"] as const).filter((target) =>
         capabilities.findConversionRoute(capability, target) !== null);
     },
+    refreshExportCapabilities,
     exportFile: (file, target) => {
       if (target === "docx") return exports.toDocx(file);
       if (target === "xlsx") return exports.toXlsx(file);

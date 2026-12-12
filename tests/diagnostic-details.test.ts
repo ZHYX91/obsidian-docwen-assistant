@@ -23,4 +23,24 @@ describe("shareable diagnostic facts", () => {
       expectedProductVersion: "0.12.0-rc.1", mode: "manual",
     });
   });
+
+  it("projects known health-check facts and omits private or unrecognized fields", () => {
+    const details = { checks: [
+      { id: "path.temp_directory", status: "ok" },
+      { id: "path.runtime_directory", status: "error", message: "/private/path" },
+      { id: "config.load", status: "error", message: "private_config_value" },
+      { id: "security.dependency_egress_guard", status: "ok" },
+      { id: "unknown.private_identifier", status: "error" },
+      { id: "config.load", status: "private" },
+      Object.create({ id: "config.load", status: "error" }),
+      { get id() { throw new Error("must not read accessors"); }, status: "error" },
+    ] };
+    expect(diagnosticDetails(details, "cli_health_failed")).toEqual({ checks: [
+      { id: "path.temp_directory", status: "ok" },
+      { id: "path.runtime_directory", status: "fail" },
+      { id: "config.load", status: "fail" },
+      { id: "security.dependency_egress_guard", status: "ok" },
+    ] });
+    expect(diagnosticDetails(details, "cli_timeout")).toEqual({});
+  });
 });

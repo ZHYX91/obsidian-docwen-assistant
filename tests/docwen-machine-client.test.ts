@@ -651,10 +651,15 @@ describe("DocWenMachineClient", () => {
   it("still terminates a server that never closes after stdin ends", async () => {
     const child = new FakeChild();
     child.stdin.removeAllListeners("finish");
-    spawnMock.mockReturnValue(child);
+    spawnMock.mockReturnValueOnce(child).mockReturnValueOnce(new FakeChild());
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
-    await expect(client.query("health/check", {})).rejects.toMatchObject({ code: "cli_cleanup_failed" });
+    await expect(client.query("health/check", {})).rejects.toMatchObject({
+      code: "cli_cleanup_failed", details: { cleanupState: "confirmed" },
+    });
     expect(child.killed).toBe(true);
+    await expect(client.query("health/check", {})).resolves.toMatchObject({ all_ok: true });
+    expect(spawnMock).toHaveBeenCalledTimes(2);
+    expect(client.shutdownSessions()).toBeNull();
   }, 10_000);
 
   it("bounds cancellation that arrives after normal close has ended stdin", async () => {
@@ -1073,6 +1078,95 @@ describe("DocWenMachineClient", () => {
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
     expect(child.killed).toBe(true);
+  });
+
+  it("awaits native close for a background capability projection during shutdown", async () => {
+    const child = new FakeChild();
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+    spawnMock.mockReturnValueOnce(child);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const background = expect(client.query("capability/list", {})).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      await vi.waitFor(() => expect(serverState.requests.some(request => request.method === "capability/list")).toBe(true));
+      await expect(client.shutdownSessions(1)).resolves.toBe("deadline_exceeded");
+      expect(kill).toHaveBeenCalledOnce();
+      const finished = vi.fn();
+      const settled = client.shutdownSessions()?.then(finished);
+      await Promise.resolve();
+      expect(finished).not.toHaveBeenCalled();
+
+      child.emit("close", 0);
+      await Promise.all([background, settled]);
+      expect(finished).toHaveBeenCalledExactlyOnceWith("settled");
+      expect(kill).toHaveBeenCalledOnce();
+      expect(client.shutdownSessions()).toBeNull();
+    } finally {
+      child.emit("close", 0);
+      client.dispose();
+    }
+  });
+
+  it("registers a spawning Machine request before quit can see the native child", async () => {
+    const child = new FakeChild();
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const finished = vi.fn();
+    let settled: Promise<void> | undefined;
+    spawnMock.mockImplementationOnce(() => {
+      settled = client.shutdownSessions()?.then(finished);
+      return child;
+    });
+    const pending = expect(client.query("capability/list", {})).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      await vi.waitFor(() => expect(kill).toHaveBeenCalledOnce());
+      expect(settled).toBeInstanceOf(Promise);
+      expect(finished).not.toHaveBeenCalled();
+      expect(serverState.requests).toEqual([]);
+      child.emit("close", 0);
+      await Promise.all([pending, settled]);
+      expect(finished).toHaveBeenCalledExactlyOnceWith("settled");
+    } finally {
+      child.emit("close", 0);
+      client.dispose();
+    }
+  });
+
+  it("settles queued Machine requests on shutdown without waiting on the preceding owner", async () => {
+    const coordinator = new DocWenProcessCoordinator();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
+    const preceding = coordinator.run(() => held, [], 5_000);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US", undefined, coordinator);
+    const pending = expect(client.query("capability/list", {})).rejects.toMatchObject({ code: "cli_cancelled" });
+    try {
+      await expect(client.shutdownSessions()).resolves.toBe("settled");
+      await pending;
+      expect(spawnMock).not.toHaveBeenCalled();
+    } finally {
+      release();
+      await preceding;
+      client.dispose();
+    }
+  });
+
+  it("reports native cleanup failure after the bounded owner-close wait", async () => {
+    const child = new FakeChild();
+    vi.spyOn(child, "kill").mockReturnValue(true);
+    spawnMock.mockReturnValueOnce(child);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const failure = vi.fn();
+    void client.query("capability/list", {}).catch(failure);
+    await vi.advanceTimersByTimeAsync(0);
+    const closing = client.shutdownSessions();
+    await vi.advanceTimersByTimeAsync(2_500);
+    await expect(closing).resolves.toBe("cleanup_failed");
+    expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      code: "cli_cleanup_failed", details: expect.objectContaining({ cleanupState: "unconfirmed" }),
+    }));
+    await expect(client.shutdownSessions()).resolves.toBe("cleanup_failed");
+    child.emit("close", 0);
+    client.dispose();
   });
 
   it("requires the supported product line while exact identity remains package-acceptance-only", async () => {

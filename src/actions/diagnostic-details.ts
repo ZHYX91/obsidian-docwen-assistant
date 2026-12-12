@@ -3,13 +3,14 @@ export function diagnosticCode(value: unknown): string {
   return typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$/u.test(value) ? value : "";
 }
 
-export function diagnosticDetails(value: unknown): Record<string, unknown> {
+export function diagnosticDetails(value: unknown, errorCode?: string): Record<string, unknown> {
   const details: Record<string, unknown> = {};
   if (typeof value !== "object" || value === null) return details;
-  const read = (key: string): unknown => {
-    const descriptor = Object.getOwnPropertyDescriptor(value, key);
-    return descriptor && "value" in descriptor ? descriptor.value : undefined;
-  };
+  const read = (key: string): unknown => ownValue(value, key);
+  if (errorCode === "cli_health_failed") {
+    const checks = healthCheckDetails(read("checks"));
+    if (checks.length > 0) details.checks = checks;
+  }
   for (const key of ["actualProductVersion", "expectedProductVersion", "minimumProductVersion"]) {
     const version = read(key);
     if (typeof version === "string" && /^\d{1,8}(?:\.\d{1,8}){1,3}(?:[-+][a-zA-Z0-9.-]{1,32})?$/u.test(version)) {
@@ -75,6 +76,26 @@ export function diagnosticDetails(value: unknown): Record<string, unknown> {
   return details;
 }
 
+function ownValue(value: object, key: string): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  return descriptor && "value" in descriptor ? descriptor.value : undefined;
+}
+
+// Machine health/check reports these identifiers. Other input strings are private.
+const HEALTH_CHECK_IDS = new Set([
+  "path.temp_directory", "path.runtime_directory", "config.load", "security.dependency_egress_guard",
+]);
+
+function healthCheckDetails(value: unknown): Array<{ id: string; status: "ok" | "fail" }> {
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((check: unknown) => {
+    if (typeof check !== "object" || check === null || Array.isArray(check)) return [];
+    const id = ownValue(check, "id");
+    const status = ownValue(check, "status");
+    if (typeof id !== "string" || !HEALTH_CHECK_IDS.has(id) || (status !== "ok" && status !== "error")) return [];
+    return [{ id, status: status === "ok" ? "ok" : "fail" }];
+  });
+}
 
 function safeProtocolIdentity(value: unknown): Record<string, unknown> | null {
   if (typeof value !== "object" || value === null) return null;

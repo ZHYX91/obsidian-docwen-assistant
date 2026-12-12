@@ -102,7 +102,11 @@ describe("Markdown edit and proofreading sources", () => {
     const state = fixture("docx");
     await state.number();
     expect(confirm.mock.calls[0][2]).toMatchObject({ sourceName: "Notes/Source.docx", changesHeadings: true });
-    expect(state.inspect.mock.calls.map(([input]) => extname(typeof input === "string" ? input : input.path))).toEqual([".docx", ".markdown"]);
+    const inputs = state.inspect.mock.calls.map(([input]) => input);
+    expect(inputs).toEqual([
+      expect.objectContaining({ path: expect.stringMatching(/\.docx$/u), logicalPath: "Notes/Source.docx", role: "source" }),
+      expect.objectContaining({ path: expect.stringMatching(/\.markdown$/u), role: "source" }),
+    ]);
     expect(state.current().toString()).toBe(cleaned);
   });
   it.each(["txt", "docx"])("numbers detected Markdown named .%s with an aliased temporary directory", async (extension) => {

@@ -6,6 +6,7 @@ export type AssistantExportTarget = "docx" | "xlsx" | "md";
 
 export interface AssistantExportActions {
   getExportTargets(file: TFile, signal: AbortSignal, refresh: boolean): Promise<readonly AssistantExportTarget[]>;
+  refreshExportCapabilities(): void;
   exportFile(file: TFile, target: AssistantExportTarget): Promise<void>;
   showExportFailure(error: unknown): void;
 }
@@ -28,7 +29,7 @@ export class AssistantExports {
   constructor(
     private readonly actions: AssistantExportActions,
     private readonly getFile: () => TFile | null,
-    private readonly refreshContext: (refresh?: boolean) => void,
+    private readonly refreshContext: () => void,
     private readonly onSettled: () => void = () => {},
   ) {}
 
@@ -75,7 +76,7 @@ export class AssistantExports {
   }
 
   reload(): void {
-    this.refreshContext(true);
+    this.actions.refreshExportCapabilities();
   }
 
   private async discover(file: TFile, signature: string, refresh: boolean): Promise<void> {

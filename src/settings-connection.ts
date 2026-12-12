@@ -78,7 +78,9 @@ export function configureConnectionActions(setting: Setting, plugin: DocWenPlugi
     const statuses = [plugin.getGuiConnectionStatus(), plugin.getDocWenConnectionStatus()].map((status) => ({
       state: status.state,
       ...(status.state === "connected" ? { productVersion: status.productVersion } : {}),
-      ...(status.state === "error" ? { code: diagnosticCode(status.code), details: diagnosticDetails(status.details) } : {}),
+      ...(status.state === "error" ? {
+        code: diagnosticCode(status.code), details: diagnosticDetails(status.details, status.code),
+      } : {}),
     }));
     const details = {
       redacted: true,

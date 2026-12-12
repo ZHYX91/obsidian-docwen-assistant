@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { lstat, mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -91,19 +92,10 @@ describe("public conversion client flat output", () => {
 
   it("does not replace an external file created after the last absence check", async () => {
     const f = await fixture("docx");
-    const original = integrity.regularFileIdentity;
-    let preparedChecks = 0;
-    vi.spyOn(integrity, "regularFileIdentity").mockImplementation(async (file) => {
-      const result = await original(file);
-      if (path.basename(file).endsWith(".new")) {
-        // The publisher's second identity read follows its final target absence check.
-        preparedChecks += 1;
-        if (preparedChecks === 2) await writeFile(f.target, "external bytes");
-      }
-      return result;
+    f.request.publish = async (_target, commit) => commit(() => {
+      writeFileSync(f.target, "external bytes", { flag: "wx" });
     });
     await expect(f.client.convert(f.request)).rejects.toMatchObject({ code: "cli_commit_failed" });
-    expect(preparedChecks).toBeGreaterThanOrEqual(2);
     expect(await readFile(f.target, "utf8")).toBe("external bytes");
     expect(await readdir(f.output)).toEqual([path.basename(f.target)]);
   });
@@ -180,6 +172,24 @@ describe("public conversion client flat output", () => {
     expect(result.resultDirectory).toBe(path.join(f.output, "node"));
     expect(await readFile(result.output, "utf8")).toBe("converted");
     expect(await readdir(f.output)).toEqual(["node"]);
+  });
+
+  it.each(["media type", "logical filename"])("rejects a grouped result whose preferred %s does not match the requested format", async (change) => {
+    const f = await fixture("md", (raw) => {
+      raw.layout_schema = "docwen.document_node.v1";
+      const [artifact] = raw.artifacts as Array<{ logical_path: string; suggested_name: string; media_type: string }>;
+      artifact.logical_path = `node/${change === "logical filename" ? "report.txt" : artifact.suggested_name}`;
+      if (change === "media type") artifact.media_type = "text/plain";
+    });
+    const publish = vi.fn();
+    f.request.publish = async (_target, commit) => {
+      publish();
+      return commit();
+    };
+
+    await expect(f.client.convert(f.request)).rejects.toMatchObject({ code: "cli_integrity_error" });
+    expect(publish).not.toHaveBeenCalled();
+    expect(await readdir(f.output)).toEqual([]);
   });
 
   it("preserves an attachment and each document's independently owned resources", async () => {

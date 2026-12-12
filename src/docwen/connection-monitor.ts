@@ -1,7 +1,9 @@
+import { clearTimeout as cancelTimeout, setTimeout as scheduleTimeout } from "node:timers";
+
 import type { DocWenConnectionMode } from "../settings-model";
 import type { HealthReport } from "./client";
 import type { DocWenConnectionStatus } from "./connection-status";
-import { LocalCliError, RemoteMachineError } from "./errors";
+import { isUnconfirmedCleanupFailure, LocalCliError, RemoteMachineError } from "./errors";
 
 type ConnectionCheckRequest = {
   readonly abortCleanups: Set<() => void>;
@@ -14,6 +16,9 @@ export class DocWenConnectionMonitor {
   private status: DocWenConnectionStatus = { state: "unchecked" };
   private generation = 0;
   private request: ConnectionCheckRequest | null = null;
+  private readonly pending = new Set<Promise<HealthReport>>();
+  private closing = false;
+  private cleanupUnconfirmed = false;
 
   constructor(
     private readonly resolveMode: () => DocWenConnectionMode,
@@ -33,7 +38,7 @@ export class DocWenConnectionMonitor {
   }
 
   check(signal?: AbortSignal): Promise<HealthReport> {
-    if (signal?.aborted) {
+    if (this.closing || signal?.aborted) {
       return Promise.reject(new LocalCliError("cli_cancelled", "DocWen connection check was cancelled."));
     }
     const current = this.request;
@@ -53,18 +58,34 @@ export class DocWenConnectionMonitor {
     this.status = { state: "checking", mode };
     let request!: ConnectionCheckRequest;
     const promise = this.runCheck(mode, generation, controller).finally(() => {
+      this.pending.delete(promise);
       for (const cleanup of abortCleanups) cleanup();
       abortCleanups.clear();
       if (this.request === request) this.request = null;
     });
     request = { abortCleanups, controller, generation, promise };
     this.request = request;
+    this.pending.add(promise);
     this.linkAbortSignal(signal, request);
     return promise;
   }
 
   dispose(): void {
     this.reset();
+  }
+
+  shutdown(timeoutMs = 10_000): Promise<boolean> | null {
+    this.closing = true;
+    this.reset();
+    if (this.pending.size === 0) return this.cleanupUnconfirmed ? Promise.resolve(false) : null;
+    const settled = Promise.allSettled(this.pending);
+    return new Promise((resolve) => {
+      const timer = scheduleTimeout(() => resolve(false), timeoutMs);
+      void settled.then(() => {
+        cancelTimeout(timer);
+        resolve(!this.cleanupUnconfirmed);
+      });
+    });
   }
 
   private async runCheck(
@@ -89,6 +110,7 @@ export class DocWenConnectionMonitor {
       }
       return report;
     } catch (error) {
+      if (isUnconfirmedCleanupFailure(error)) this.cleanupUnconfirmed = true;
       if (generation === this.generation) {
         const cancelled = controller.signal.aborted || (error instanceof LocalCliError && error.code === "cli_cancelled");
         this.status = cancelled

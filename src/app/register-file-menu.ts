@@ -5,7 +5,8 @@ import type { GuiActions } from "../actions/gui-actions";
 import type { NumberingActions } from "../actions/numbering-actions";
 import type { ProofreadActions } from "../actions/proofread-actions";
 import type { ActionRunner } from "../actions/action-runner";
-import { type DocWenCapabilityService, type FileCapability } from "../docwen";
+import { LocalCliError, type DocWenCapabilityService, type FileCapability } from "../docwen";
+import { getFailureWarnings, recordFailureWarning } from "../docwen/operation-outcome";
 import { resolveAbsoluteFilePath, resolveTargetFile } from "../host/vault-files";
 import { showNotice } from "../host/notices";
 import { t } from "../i18n";
@@ -55,14 +56,19 @@ export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void
         if (!isActive()) return;
         const action = await actions.runner.run({ key: `file-menu:${filePath}`, kind: "choose-action" }, "noticeCapabilityFailed", async (lease) => {
           showNotice(t("contextMenuLoading"));
-          await actions.capabilities.preload(filePath);
-          if (!lease.isCurrent() || !isActive()) return;
-          const current = actions.capabilities.peek(filePath);
-          if (current instanceof Error) {
-            actions.presentCapabilityFailure(current);
-            return;
+          let current: FileCapability;
+          try {
+            current = await actions.capabilities.forFile(filePath, lease.signal);
+          } catch (error) {
+            if (lease.isCurrent() && isActive()) throw error;
+            if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") throw error;
+            const warnings = getFailureWarnings(error).filter((warning) => warning.phase === "cleanup");
+            if (warnings.length === 0) return;
+            const cancelled = new LocalCliError("cli_cancelled", "The file-menu lookup was cancelled.");
+            for (const warning of warnings) recordFailureWarning(cancelled, warning);
+            throw cancelled;
           }
-          if (!current) return;
+          if (!lease.isCurrent() || !isActive()) return;
           const available = actionSections(current, targetFile, folderTargetPath, actions, chooseActions, isActive)
             .flat().filter((entry) => entry.action !== undefined);
           if (available.length === 0) {
