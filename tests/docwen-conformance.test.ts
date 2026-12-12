@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 
@@ -51,7 +51,7 @@ describe("pinned DocWen normative contract snapshot", () => {
 
   it("accepts an explicit audit manifest owned by the preferred resource", async () => {
     const bundle = structuredClone(readJson("fixtures/valid/artifact-bundle.gongwen.json")) as JsonObject;
-    const root = await mkdtemp(path.join(tmpdir(), "docwen-audit-conformance-"));
+    const root = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-audit-conformance-"));
     roots.push(root);
     const bytes = Buffer.from("{}\n");
     const resource = {
@@ -110,7 +110,7 @@ describe("pinned DocWen normative contract snapshot", () => {
 
   it.each(fixtures.filter((fixture) => fixture.document_type === "bundle"))("$path: actual bundle validator", async (fixture) => {
     const bundle = structuredClone(fixture.data) as JsonObject;
-    const root = await mkdtemp(path.join(tmpdir(), "docwen-conformance-"));
+    const root = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-conformance-"));
     roots.push(root);
     // Fixture bytes are symbolic. Change only size/hash in the test copy; keep the graph unchanged.
     for (const artifact of bundle.artifacts as JsonObject[]) {

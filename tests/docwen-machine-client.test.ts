@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import packageJson from "../package.json";
 import { EventEmitter } from "node:events";
 import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
 import { PassThrough } from "node:stream";
@@ -75,7 +75,7 @@ afterEach(async () => {
 });
 
 async function temporaryRoot(): Promise<string> {
-  const root = await mkdtemp(path.join(tmpdir(), "docwen-machine-test-"));
+  const root = await mkdtemp(path.join(await realpath(tmpdir()), "docwen-machine-test-"));
   temporaryRoots.push(root);
   return root;
 }

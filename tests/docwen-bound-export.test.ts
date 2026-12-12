@@ -118,6 +118,7 @@ it("binds identical tokens to distinct note-local resources within one 2.1 sessi
   expect(test.create).toHaveBeenCalledTimes(1);
   expect(test.executions).toEqual(["analyze.markdown_source.resources", "convert.markdown_bound.to_docx"]);
   expect(test.plans[0].inputs).toHaveLength(1);
+  expect(test.plans[1].inputs[0]).toEqual(test.plans[0].inputs[0]);
   expect(test.plans[1].inputs.slice(1).map(input => input.logical_path)).toEqual(["note0/a.png", "note1/a.png"]);
   expect(test.plans[0].output.staging_root.path).not.toBe(test.plans[1].output.staging_root.path);
   expect(test.review).toHaveBeenCalledTimes(1);

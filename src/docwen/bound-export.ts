@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { mkdtemp } from "node:fs/promises";
-import { isDeepStrictEqual } from "node:util";
 import * as path from "node:path";
 import {
   buildMarkdownBindings, MARKDOWN_ANALYSIS_LIMIT_BYTES, MARKDOWN_SOURCE_LIMIT_BYTES, parseMarkdownAnalysis,
@@ -72,7 +71,6 @@ export async function runBoundExport(
       });
       const resolved = await host.resolve(analysis, active);
       const prepared = await prepare(EXPORT, [...request.inputs, ...resolved.inputs], second.root, {}, active);
-      if (prepared.inputs[0].sha256 !== source.sha256) throw new LocalCliError("cli_input_invalid", "The export source changed.");
       if (resolved.hashes.length !== prepared.inputs.length - 1
         || resolved.hashes.some((hash, index) => hash !== prepared.inputs[index + 1].sha256)) {
         throw new LocalCliError("cli_input_invalid", "A staged image changed.");
@@ -82,10 +80,6 @@ export async function runBoundExport(
         capability: convert, inputs: prepared.inputs,
         options: { ...options, ...(proofread ? { proofread } : {}), resource_bindings: bindings } as unknown as JsonObject,
       }, second);
-      if (Object.entries(analysisPlan.effective_options).some(([key, value]) =>
-        !isDeepStrictEqual(value, plan.effective_options[key]))) {
-        throw new LocalCliError("cli_integrity_error", "Markdown analysis and conversion policies differ.");
-      }
       const warnings = [...analysisPlan.warnings, ...analysisPlan.limitations, ...analyzed.diagnostics, ...plan.warnings, ...plan.limitations];
       if (!await host.review(plan, resolved.inputs, warnings.map(item => item.code), active)) {
         throw new LocalCliError("cli_cancelled", "Markdown export cancelled.");

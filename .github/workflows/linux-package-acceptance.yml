@@ -70,8 +70,13 @@ jobs:
           if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $env:ARCHIVE_SHA256) {
             throw "Unexpected release archive digest"
           }
-          tar -xf $archive -C $root.FullName
-          if ($LASTEXITCODE -ne 0) { throw "Release extraction failed" }
+          if ($IsWindows) {
+            # Windows tar can skip UTF-8 ZIP members under the runner's active code page.
+            [System.IO.Compression.ZipFile]::ExtractToDirectory($archive, $root.FullName, [System.Text.Encoding]::UTF8)
+          } else {
+            tar -xf $archive -C $root.FullName
+            if ($LASTEXITCODE -ne 0) { throw "Release extraction failed" }
+          }
           $name = if ($IsWindows) { "DocWenCLI.exe" } else { "DocWenCLI" }
           $cli = @(Get-ChildItem -LiteralPath $root.FullName -File -Recurse -Filter $name)
           if ($cli.Count -ne 1) { throw "Expected a single CLI in the verified package" }
