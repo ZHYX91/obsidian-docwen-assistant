@@ -9,13 +9,21 @@ translation_status: source
 
 ## 分层
 
-`src/main.ts` 只负责插件组合与生命周期。`src/actions/` 编排用户操作，`src/docwen/` 拥有路径、Machine 协议与 Artifact Bundle 边界，`src/host/` 封装 Obsidian、Electron 与文件系统，`src/runtime/` 管理并发与释放。顶部页签设置界面使用一个共享页面模型，且不依赖兄弟仓库。设置持久化使用 schema v2：无版本及 v1 数据规范化为拥有所有权的 v2 快照；已规范化的 v2 快照即使 JSON 字段顺序不同也不再迁移。同一个 Vault 在 Linux 打开时仍保留 Windows 的连接偏好，Linux 在本机使用手动选择。显式 schema 无效或高于当前版本时只读打开，绝不回写。本地化使用一个共享模型。`linux-native-owner.ts` 选择绑定架构的静态原生 lifetime owner，Linux 不再回退到 JavaScript 进程组／procfs 清理；`declared-markdown-snapshot.ts` 负责声明式图片与导航输入，`vault-read-snapshot.ts` 负责源捕获与发布检查。Assistant 不生成 resolved-document 或 Number Suite interop 快照。
+`src/main.ts` 只负责插件组合与生命周期。`src/actions/` 编排用户操作，`src/docwen/` 拥有路径、Machine 协议与 Artifact Bundle 边界，`src/host/` 封装 Obsidian、Electron 与文件系统，`src/runtime/` 管理并发与释放。顶部页签设置界面使用一个共享页面模型，且不依赖兄弟仓库。本地化使用一个共享模型。`linux-native-owner.ts` 选择绑定架构的静态原生 lifetime owner，Linux 不再回退到 JavaScript 进程组／procfs 清理；`declared-markdown-snapshot.ts` 负责声明式图片与导航输入，`vault-read-snapshot.ts` 负责源捕获与发布检查。Assistant 不生成 resolved-document 或 Number Suite interop 快照。
 
 `src/host/assistant-sidebar.ts` 是打开或聚焦侧栏的唯一宿主入口，按发起窗口合并尚未完成的同源打开请求，只复用该窗口的侧栏，使用 Obsidian 的正式 deferred-leaf 恢复接口，并在视图关闭或插件卸载后拒绝旧请求。独立窗口没有现有助手面板时，使用公开的 `createLeafBySplit` 接口在同窗口创建面板。迟到的清理只作用于本次运行时创建且生命周期仍有效的视图，不能关闭重载后替换的视图。`src/assistant-view.ts` 在同一页中渲染上方操作区和下方当前笔记校对区；视图类型保持 `docwen-proofread-view`，旧的 activeTab 布局字段只在读取边界忽略。打开侧栏不分配校对任务 lease；显示可用导出格式可以复用导航预检查或按需进行能力发现。`ProofreadActions` 显式指定文件时，侧栏入口先在发起窗口选中或打开目标文件并显示同窗口助手，再开始校对；任务完成不重新选择文件或抢回焦点。GUI 按钮继续委托 `GuiActions`。`src/host/assistant-note-context.ts` 从侧栏所属宿主容器取得最近文件 leaf，并重新验证 FileView、TFile 和 Vault 注册身份；侧栏焦点保留来源，另一窗口的活跃文件不改变本窗口对象。
 
 `src/runtime/proofread-report-cache.ts` 由插件运行时拥有，同一 Vault 的侧栏共享，最多保留 50 份最近报告和 8 MiB 的 UTF-8 序列化报告数据；先达到任一限制时淘汰最久未使用条目。这是缓存数据预算，不是进程 RSS 上限。单份超预算的成功报告仍可在当前视图查看，但不进入可复用缓存。缓存按 TFile 身份保存报告、正文摘要、校对环境与少量展示状态，不保存 DOM、编辑器或完整源正文。关闭重开侧栏保留缓存，插件卸载清空，报告不进入 `data.json` 或工作区布局。
 
 当前正文摘要复用校对的换行规范化，并从唯一匹配的编辑器或阅读视图读取未保存文本；无打开视图时才读取 Vault。旧异步读取在文件切换或来源身份变化后不能更新当前报告；同一路径多编辑器歧义继续失败关闭。报告环境绑定四项校对规则、连接配置、已知 Core 版本与运行代次；界面语言不属于校对条件。环境变化使旧结果失效，手动重新校对始终执行真实任务。外部词库或配置修订没有可靠的公开指纹，不能据缓存宣称这些变化已自动检测。任务发布继续遵循原快照与视图所有权核验，切换后的旧任务不得覆盖当前笔记的展示。
+
+## 设置升级与恢复
+
+启动只读加载，设置归 Obsidian 管理。无版本和 v1 的数据在内存中按 v2 解释。1.x 先取非空的 CLI 路径，再取 GUI 选择，仍经常规程序校验。显式的新版路径或连接方式优先，Windows 的自动连接偏好在 Linux 上保留，本机按手动方式连接。旧表格选项 `replicate` 对应 `fill`，缺失的渲染分辨率为 200 DPI。模板在导出时选择。插件不消费未知字段，写入时保留它们。损坏、不可读或版本过高时只读显示。
+
+首次编辑旧设置前，插件用 Obsidian 的 Vault 本机存储保留并回读原始设置对象，键为 `docwen-assistant:before-v2:` 加宿主给出的插件目录 `manifest.dir`。此记录可能包含本机路径，留在原设备，不加入报告。已有不同副本、存储不足或回读失败时不覆盖原件。每次保存先核对上次读取的数据，写入后重新读取验证。同一 App 内按队列串行执行。宿主没有跨进程条件写入接口，因此升级时应避免其他进程或设备同时写入。
+
+保存未确认时，先核对其他设备和本机空间。外部变更后保留当前文件并重新加载插件，再重新应用所需更改。回退前保留新版本的 `data.json` 和新增资料，暂停同步，停用插件。在同一 Vault、同一设备上使用 Obsidian 的 `App.loadLocalStorage` 读取上述键，核对版本和路径，在本机把原设置对象作为 JSON 恢复到原插件目录的 `data.json`，再启用对应旧版。没有可信副本时不要用默认值覆盖原件。
 
 ## DocWen 进程边界
 

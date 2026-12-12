@@ -62,7 +62,11 @@ class FakeElement {
 
 vi.mock("obsidian", () => ({
   Plugin: class Plugin {
+    manifest = { id: "docwen-assistant", dir: ".test/plugins/docwen-assistant" };
+    private local = new Map<string, unknown>();
     app = {
+      loadLocalStorage: (key: string) => this.local.get(key) ?? null,
+      saveLocalStorage: (key: string, value: unknown) => this.local.set(key, structuredClone(value)),
       workspace: {
         getActiveFile: () => state.activeFile,
         getMostRecentLeaf: () => null,
@@ -81,7 +85,11 @@ vi.mock("obsidian", () => ({
       },
     };
     loadData = () => state.loadData();
-    saveData = async (value: unknown) => { state.savedData.push(structuredClone(value)); };
+    saveData = async (value: unknown) => {
+      const stored = structuredClone(value);
+      state.savedData.push(stored);
+      state.loadData = async () => structuredClone(stored);
+    };
     registerEvent(): void {}
     addRibbonIcon(_icon: string, _title: string, callback: () => void): FakeElement {
       state.ribbon = callback;
@@ -1184,7 +1192,8 @@ describe("DocWenPlugin lifecycle", () => {
     await plugin.onload();
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
-    vi.spyOn(plugin, "saveData").mockImplementation(async () => pending);
+    const write = plugin.saveData.bind(plugin);
+    vi.spyOn(plugin, "saveData").mockImplementation(async (value: unknown) => { await pending; await write(value); });
     plugin.settings.extractImages = false;
     const saving = plugin.saveSettings();
     const promises: Promise<void>[] = [];
@@ -1209,7 +1218,8 @@ describe("DocWenPlugin lifecycle", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
-    const saving = vi.spyOn(plugin, "saveData").mockImplementationOnce(() => held);
+    const write = plugin.saveData.bind(plugin);
+    const saving = vi.spyOn(plugin, "saveData").mockImplementationOnce(async (value: unknown) => { await held; await write(value); });
     plugin.settings.extractImages = false;
     const first = plugin.saveSettings();
     plugin.settings.extractImages = true;
@@ -1388,15 +1398,32 @@ describe("DocWenPlugin lifecycle", () => {
     const plugin = new DocWenPlugin({} as never, {} as never);
 
     await plugin.onload();
-    await vi.waitFor(() => expect(state.savedData).toHaveLength(1));
+    expect(state.savedData).toEqual([]);
+    plugin.settings.proofreadTypo = false;
+    await plugin.saveSettings();
 
     expect(state.savedData[0]).toMatchObject({
       schemaVersion: 2,
+      proofreadTypo: false,
       docwenConnectionMode: "manual",
       docwenCliPath: "D:\\DocWen\\DocWenCLI.exe",
       extractImages: false,
     });
     expect(plugin.getSettingsSaveState()).toBe("saved");
+    plugin.onunload();
+  });
+
+  it("refuses a stale save and retry after another writer changes the settings", async () => {
+    const stored = createSettingsSnapshot(normalizeSettings(null));
+    state.loadData = async () => stored;
+    const { default: DocWenPlugin } = await import("../src/main");
+    const plugin = new DocWenPlugin({} as never, {} as never);
+    await plugin.onload();
+    stored.enableOcr = true;
+    plugin.settings.extractImages = false;
+    await expect(plugin.saveSettings()).rejects.toThrow();
+    await expect(plugin.retrySettingsSave()).rejects.toThrow();
+    expect(state.savedData).toEqual([]);
     plugin.onunload();
   });
 

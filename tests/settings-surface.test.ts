@@ -242,6 +242,21 @@ describe("settings surface lifecycle", () => {
     expect(settings.some((setting) => setting.nameEl.textContent === "General")).toBe(false);
   });
 
+  it("offers recovery guidance without editable settings for a damaged file", async () => {
+    const { loadSettingsData } = await import("../src/settings-model");
+    const { SettingTab } = await import("../src/settings");
+    const loaded = loadSettingsData({ schemaVersion: 2, extractImages: "false" });
+    const plugin = settingsPlugin({ ...loaded.settings }, vi.fn(), loaded.compatibility);
+    const tab = new SettingTab({} as never, plugin as never);
+    tab.display();
+    expect(settings[0].descEl.textContent).toContain("restore a valid copy");
+    expect(dropdowns.every((dropdown) => dropdown.disabled)).toBe(true);
+    await expect(tab.setControlValue("extractImages", false)).rejects.toMatchObject({
+      code: "settings_schema_incompatible",
+    });
+    expect(plugin.saveSettings).not.toHaveBeenCalled();
+  });
+
   it("shows future-schema settings as explicitly incompatible and read-only", async () => {
     const { DEFAULT_SETTINGS } = await import("../src/settings-model");
     const { SettingTab } = await import("../src/settings");
@@ -711,7 +726,7 @@ describe("settings surface lifecycle", () => {
     rejectSave(new Error("disk full"));
     const feedback = panel.children[0];
     await vi.waitFor(() => expect(feedback.children).toHaveLength(1));
-    expect(settings.find((row) => row.settingEl === feedback.children[0])?.descEl.textContent).toBe("Changes are not saved yet.");
+    expect(settings.find((row) => row.settingEl === feedback.children[0])?.descEl.textContent).toContain("Save unconfirmed.");
     const retry = buttons.find((btn) => btn.label === "Retry" && !btn.buttonEl.hidden)!;
     let rejectRetry!: () => void;
     plugin.retrySettingsSave.mockImplementationOnce(() => {

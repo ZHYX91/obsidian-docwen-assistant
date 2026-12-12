@@ -128,6 +128,7 @@ export interface Translations {
   settingsRetry: string;
   settingsSchemaReadOnlyTitle: string;
   settingsSchemaReadOnlyDesc: string;
+  settingsInvalidData: string;
   settingsDoctorDesc: string;
   settingsCheckConnection: string;
   dialogExportDirectory: string;

@@ -13,7 +13,6 @@ import {
   CURRENT_SETTINGS_SCHEMA_VERSION,
   createSettingsSnapshot,
   effectiveConnectionMode,
-  loadSettingsData,
   SettingsSchemaIncompatibleError,
   type PersistedPluginSettings,
   type PluginSettings,
@@ -27,6 +26,7 @@ import { NumberingActions } from "./actions/numbering-actions";
 import { ProofreadActions } from "./actions/proofread-actions";
 import { registerCommands } from "./app/register-commands";
 import { registerFileMenu } from "./app/register-file-menu";
+import { openSettingsStorage } from "./host/settings-storage";
 import { showNotice } from "./host/notices";
 import { createAssistantSidebarOpener, createAssistantExportActions, AssistantSidebarClosedError, type OpenAssistantSidebar } from "./host/assistant-sidebar";
 import { openPluginSettings } from "./host/settings-navigation";
@@ -258,7 +258,6 @@ export default class DocWenPlugin extends Plugin {
     this.noteContext.observe(this.app.workspace.getMostRecentLeaf());
     this.runtimeDisposer.add(() => this.noteContext.clear());
     try {
-    this.settingsSaves = new SettingsSaveCoordinator((snapshot) => this.saveData(snapshot), settingsStorageScheduler(this.app));
     // Load settings
     await this.loadSettings(epoch);
     if (epoch !== this.runtimeEpoch) return;
@@ -520,16 +519,14 @@ export default class DocWenPlugin extends Plugin {
   /**
    * Load plugin settings from storage
    */
-  async loadSettings(epoch = this.runtimeEpoch) {
-    await settingsStorageScheduler(this.app)(async () => {
-      const stored: unknown = await this.loadData();
+  private async loadSettings(epoch: number) {
+    const schedule = settingsStorageScheduler(this.app);
+    await schedule(async () => {
+      const loaded = await openSettingsStorage(this);
       if (this.unloaded || epoch !== this.runtimeEpoch) return;
-      const loaded = loadSettingsData(stored);
       this.settings = loaded.settings;
       this.settingsCompatibility = loaded.compatibility;
-      if (loaded.migration !== null) {
-        void this.settingsSaves.save(loaded.migration).catch(() => undefined);
-      }
+      this.settingsSaves = new SettingsSaveCoordinator(loaded.persist, schedule);
     });
   }
 

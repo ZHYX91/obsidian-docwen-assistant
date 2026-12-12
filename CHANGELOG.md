@@ -4,6 +4,7 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Open settings without rewriting them. Keep earlier DocWen paths, numbering choices and extension fields on edit. Before upgrading older settings, verify a recovery copy in Obsidian’s local storage for this Vault. Refuse to overwrite damaged, newer or externally changed settings.
 - Reload the available formats and options when checking the DocWen connection or refreshing the sidebar. Operations already in progress can finish.
 - Check file formats using temporary copies so DocWen receives no original Vault path during format discovery.
 - Check Folder Nodes Contents insertions in the real Obsidian host when another editor extension rejects or rewrites a transaction, including retained selections, recovery notices, exact retries and undo.

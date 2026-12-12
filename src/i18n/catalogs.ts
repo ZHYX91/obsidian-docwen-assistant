@@ -141,7 +141,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "设置保存状态",
     settingsChangesSaved: "更改已保存。",
-    settingsChangesPending: "更改尚未保存。",
+    settingsChangesPending: "无法确认更改已保存。请先检查 data.json 是否被其他设备更改。若有更改，请保留现有文件并重新加载插件。",
+    settingsInvalidData: "无法识别部分设置。请先保留 data.json，再恢复有效副本并重新加载插件。",
     settingsRetry: "重试",
     settingsSchemaReadOnlyTitle: "设置为只读",
     settingsSchemaReadOnlyDesc: "这些设置使用不受支持的 schema {stored}；当前插件只支持 schema {current}。请先更新插件再编辑。现有设置数据未被改写。",
@@ -427,7 +428,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "設定儲存狀態",
     settingsChangesSaved: "變更已儲存。",
-    settingsChangesPending: "變更尚未儲存。",
+    settingsChangesPending: "無法確認變更已儲存。請先檢查其他裝置是否變更了 data.json。若有變更，請保留現有檔案並重新載入外掛程式。",
+    settingsInvalidData: "無法辨識部分設定。請先保留 data.json，再還原有效副本並重新載入外掛程式。",
     settingsRetry: "重試",
     settingsSchemaReadOnlyTitle: "設定為唯讀",
     settingsSchemaReadOnlyDesc: "這些設定使用不支援的 schema {stored}；目前外掛程式只支援 schema {current}。請先更新外掛程式再編輯。現有設定資料未被改寫。",
@@ -713,7 +715,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Settings save status",
     settingsChangesSaved: "Changes are saved.",
-    settingsChangesPending: "Changes are not saved yet.",
+    settingsChangesPending: "Save unconfirmed. If another device changed data.json, keep the current file and reload the plugin before editing.",
+    settingsInvalidData: "Some settings are invalid. Keep the current data.json, restore a valid copy and reload the plugin.",
     settingsRetry: "Retry",
     settingsSchemaReadOnlyTitle: "Settings are read-only",
     settingsSchemaReadOnlyDesc: "These settings use unsupported schema {stored}; this plugin supports schema {current}. Update the plugin before editing. Existing settings data was not rewritten.",
@@ -1002,7 +1005,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Speicherstatus der Einstellungen",
     settingsChangesSaved: "Änderungen sind gespeichert.",
-    settingsChangesPending: "Änderungen sind noch nicht gespeichert.",
+    settingsChangesPending: "Speichern unbestätigt. Falls ein anderes Gerät data.json geändert hat, sichern Sie die Datei und laden Sie das Plugin neu.",
+    settingsInvalidData: "Einige Einstellungen sind ungültig. Sichern Sie data.json, stellen Sie eine gültige Kopie wieder her und laden Sie das Plugin neu.",
     settingsRetry: "Erneut versuchen",
     settingsSchemaReadOnlyTitle: "Einstellungen sind schreibgeschützt",
     settingsSchemaReadOnlyDesc: "Diese Einstellungen verwenden das nicht unterstützte Schema {stored}; dieses Plugin unterstützt Schema {current}. Aktualisieren Sie das Plugin vor dem Bearbeiten. Die vorhandenen Einstellungsdaten wurden nicht überschrieben.",
@@ -1288,7 +1292,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Enregistrement des paramètres",
     settingsChangesSaved: "Les modifications sont enregistrées.",
-    settingsChangesPending: "Les modifications ne sont pas encore enregistrées.",
+    settingsChangesPending: "Enregistrement non confirmé. Si un autre appareil a modifié data.json, conservez le fichier et rechargez le module.",
+    settingsInvalidData: "Certains paramètres sont invalides. Conservez data.json, restaurez une copie valide et rechargez le module.",
     settingsRetry: "Réessayer",
     settingsSchemaReadOnlyTitle: "Les paramètres sont en lecture seule",
     settingsSchemaReadOnlyDesc: "Ces paramètres utilisent le schéma non pris en charge {stored} ; ce module prend en charge le schéma {current}. Mettez le module à jour avant toute modification. Les données existantes n’ont pas été réécrites.",
@@ -1574,7 +1579,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Сохранение настроек",
     settingsChangesSaved: "Изменения сохранены.",
-    settingsChangesPending: "Изменения ещё не сохранены.",
+    settingsChangesPending: "Сохранение не подтверждено. Если другое устройство изменило data.json, сохраните файл и перезагрузите плагин.",
+    settingsInvalidData: "Некоторые настройки недопустимы. Сохраните data.json, восстановите корректную копию и перезагрузите плагин.",
     settingsRetry: "Повторить",
     settingsSchemaReadOnlyTitle: "Настройки доступны только для чтения",
     settingsSchemaReadOnlyDesc: "Эти настройки используют неподдерживаемую схему {stored}; плагин поддерживает схему {current}. Обновите плагин перед редактированием. Существующие данные настроек не были перезаписаны.",
@@ -1860,7 +1866,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Persistência das configurações",
     settingsChangesSaved: "As alterações foram salvas.",
-    settingsChangesPending: "As alterações ainda não foram salvas.",
+    settingsChangesPending: "Gravação não confirmada. Se outro dispositivo alterou data.json, guarde o arquivo e recarregue o plugin.",
+    settingsInvalidData: "Algumas configurações são inválidas. Guarde o data.json atual, restaure uma cópia válida e recarregue o plugin.",
     settingsRetry: "Tentar novamente",
     settingsSchemaReadOnlyTitle: "As configurações são somente leitura",
     settingsSchemaReadOnlyDesc: "Estas configurações usam o schema sem suporte {stored}; este plugin oferece suporte ao schema {current}. Atualize o plugin antes de editar. Os dados existentes não foram regravados.",
@@ -2146,7 +2153,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "設定の保存状態",
     settingsChangesSaved: "変更は保存されています。",
-    settingsChangesPending: "変更はまだ保存されていません。",
+    settingsChangesPending: "保存を確認できません。別の端末が data.json を変更した場合はファイルを保管し、プラグインを再読み込みしてください。",
+    settingsInvalidData: "一部の設定が無効です。現在の data.json を保管し、有効なコピーを復元してからプラグインを再読み込みしてください。",
     settingsRetry: "再試行",
     settingsSchemaReadOnlyTitle: "設定は読み取り専用です",
     settingsSchemaReadOnlyDesc: "この設定は未対応の schema {stored} を使用しています。このプラグインが対応するのは schema {current} です。編集する前にプラグインを更新してください。既存の設定データは書き換えられていません。",
@@ -2431,7 +2439,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "설정 저장 상태",
     settingsChangesSaved: "변경 사항이 저장되었습니다.",
-    settingsChangesPending: "변경 사항이 아직 저장되지 않았습니다.",
+    settingsChangesPending: "저장을 확인할 수 없습니다. 다른 기기에서 data.json을 변경했다면 파일을 보관하고 플러그인을 다시 로드하세요.",
+    settingsInvalidData: "일부 설정이 잘못되었습니다. 현재 data.json을 보관하고 유효한 복사본을 복원한 다음 플러그인을 다시 로드하세요.",
     settingsRetry: "다시 시도",
     settingsSchemaReadOnlyTitle: "설정이 읽기 전용입니다",
     settingsSchemaReadOnlyDesc: "이 설정은 지원되지 않는 schema {stored}을 사용합니다. 이 플러그인은 schema {current}을 지원합니다. 편집하기 전에 플러그인을 업데이트하세요. 기존 설정 데이터는 다시 쓰지 않았습니다.",
@@ -2716,7 +2725,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Persistencia de los ajustes",
     settingsChangesSaved: "Los cambios están guardados.",
-    settingsChangesPending: "Los cambios aún no están guardados.",
+    settingsChangesPending: "No se pudo confirmar el guardado. Si otro dispositivo modificó data.json, conserva el archivo y vuelve a cargar el complemento.",
+    settingsInvalidData: "Algunos ajustes no son válidos. Guarda el archivo data.json actual, restaura una copia válida y vuelve a cargar el complemento.",
     settingsRetry: "Reintentar",
     settingsSchemaReadOnlyTitle: "Los ajustes son de solo lectura",
     settingsSchemaReadOnlyDesc: "Estos ajustes usan el schema no compatible {stored}; este complemento admite el schema {current}. Actualice el complemento antes de editarlos. Los datos existentes no se reescribieron.",
@@ -3001,7 +3011,8 @@ export const translations: Record<string, Translations> = {
 
     settingsPersistence: "Trạng thái lưu cài đặt",
     settingsChangesSaved: "Các thay đổi đã được lưu.",
-    settingsChangesPending: "Các thay đổi chưa được lưu.",
+    settingsChangesPending: "Chưa xác nhận được việc lưu. Nếu thiết bị khác đã thay đổi data.json, hãy giữ lại tệp và tải lại tiện ích.",
+    settingsInvalidData: "Một số cài đặt không hợp lệ. Hãy giữ lại data.json hiện tại, khôi phục bản sao hợp lệ rồi tải lại tiện ích.",
     settingsRetry: "Thử lại",
     settingsSchemaReadOnlyTitle: "Cài đặt đang ở chế độ chỉ đọc",
     settingsSchemaReadOnlyDesc: "Các cài đặt này dùng schema {stored} không được hỗ trợ; plugin này hỗ trợ schema {current}. Hãy cập nhật plugin trước khi chỉnh sửa. Dữ liệu cài đặt hiện có không bị ghi lại.",
