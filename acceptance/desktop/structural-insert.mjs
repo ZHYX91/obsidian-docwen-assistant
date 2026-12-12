@@ -88,12 +88,12 @@ export async function runStructuralInsertHostProbes(app, hooks) {
       await hooks.screenshot("structural-insert-" + fixture.name + "-refused");
       await nativeUndo(editor);
       await hooks.paint(doc);
-      check(editor.getValue() === fixture.original, "Refused " + fixture.name + " insertion polluted host Undo history");
+      check(editor.getValue() === fixture.original, "Refused " + fixture.name + " insertion left changed text after Undo");
       result.observations.push({ scenario: fixture.name, command, original: fixture.original,
         selectionBefore: selection, afterRefusalAndUndo: editor.getValue(), notice: refused.textContent });
       result.checks.push("Structural Tables: its registered insert command refuses a real "
         + (fixture.name === "selection" ? "nonempty selection" : "empty line inside a fenced code block")
-        + " with guidance while preserving the exact note, selection, saved bytes and Undo history");
+        + " with guidance and preserves the exact note, selection and saved bytes; one subsequent native Undo also leaves the original text unchanged");
     }
   } catch (error) {
     error.hostProbeResult = result;
