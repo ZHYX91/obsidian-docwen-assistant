@@ -76,15 +76,15 @@ describe("file menu capability states", () => {
     expectValidSections(submenu);
   });
 
-  it("opens loaded operations on the first menu independently of the navigation cache", async () => {
+  it("shares the first menu preview and hands the selected command its own operation", async () => {
     const capability = { inspection: { supportedActions: ["convert"] } };
     let finish!: () => void;
     const loading = new Promise<void>((resolve) => { finish = resolve; });
-    const forFile = vi.fn(() => loading.then(() => capability));
+    const previewFile = vi.fn(() => loading.then(() => capability));
     const { handler, actions, operations } = await register({
       peek: () => null,
       preload: () => loading,
-      forFile,
+      previewFile,
       findConversionRoute: (_capability: unknown, target: string) => target === "md" ? {} : null,
     });
     const snapshots: string[][] = [];
@@ -96,7 +96,7 @@ describe("file menu capability states", () => {
     handler(menu, { path: "note.docx" });
     menu.items[0].submenu!.items[0].click?.();
     expect(menuState.pickers).toHaveLength(0);
-    expect(forFile).toHaveBeenCalledExactlyOnceWith("D:\\Vault\\note.docx", expect.any(AbortSignal));
+    expect(previewFile).toHaveBeenCalledExactlyOnceWith("D:\\Vault\\note.docx", expect.any(AbortSignal), false);
     finish();
     await vi.waitFor(() => expect(menuState.pickers).toHaveLength(1));
     expect(menuState.pickers[0].items.map((item) => item.label)).toEqual(["contextMenuConvertToMd"]);
@@ -112,7 +112,7 @@ describe("file menu capability states", () => {
     const { handler, actions, dispose, operations } = await register({
       peek: () => null,
       preload: () => loading,
-      forFile: () => loading.then(() => {
+      previewFile: () => loading.then(() => {
         if (outcome === "error") throw failure;
         return { inspection: { supportedActions: [] } };
       }),
@@ -175,7 +175,7 @@ describe("file menu capability states", () => {
     const { handler } = await register({
       peek: () => surface === "picker" ? null : capability,
       preload: async () => undefined,
-      forFile: async () => capability,
+      previewFile: async () => capability,
       findConversionRoute: (_capability: unknown, target: string) => target === "md" ? {} : null,
     });
     const menu = new FakeMenu(surface !== "fallback");
@@ -236,7 +236,7 @@ describe("file menu capability states", () => {
     const { handler, actions, files } = await register({
       peek: () => null,
       preload: () => loading,
-      forFile: () => loading.then(() => ({ inspection: { supportedActions: ["convert"] } })),
+      previewFile: () => loading.then(() => ({ inspection: { supportedActions: ["convert"] } })),
       findConversionRoute: (_capability: unknown, target: string) => target === "md" ? {} : null,
     });
     const menu = new FakeMenu();
@@ -261,7 +261,7 @@ describe("file menu capability states", () => {
     const { handler, actions, operations, files, dispose } = await register({
       peek: () => null,
       preload: async () => undefined,
-      forFile: async () => ({ inspection: { supportedActions: ["convert"] } }),
+      previewFile: async () => ({ inspection: { supportedActions: ["convert"] } }),
       findConversionRoute: (_capability: unknown, target: string) => target === "md" ? {} : null,
     });
     const menu = new FakeMenu();
@@ -294,7 +294,7 @@ describe("file menu capability states", () => {
     const { handler, actions, operations, files } = await register({
       peek: () => null,
       preload: async () => undefined,
-      forFile: () => inspection,
+      previewFile: () => inspection,
     });
     const reportFailure = vi.spyOn(actions.runner, "presentFailure").mockImplementation(() => {});
     const reportWarnings = vi.spyOn(actions.runner, "presentWarnings").mockImplementation(() => {});

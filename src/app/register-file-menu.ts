@@ -71,7 +71,9 @@ export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void
           showNotice(t("contextMenuLoading"));
           let current: FileCapability;
           try {
-            current = await actions.capabilities.forFile(filePath, lease.signal);
+            // The picker displays the same menu preview already requested above.
+            // The selected command still inspects its own frozen input before acting.
+            current = await actions.capabilities.previewFile(filePath, lease.signal, false);
           } catch (error) {
             if (lease.isCurrent() && isActive()) throw error;
             if (error instanceof LocalCliError && error.code === "cli_cleanup_failed") throw error;

@@ -234,12 +234,12 @@ export class DocWenCapabilityService {
     return cached;
   }
 
-  /** Sidebar discovery may share a file-open inspection; actions always inspect their own input. */
+  /** Sidebar and file-menu previews may share discovery. Commands always inspect their own input. */
   async previewFile(filePath: string, signal: AbortSignal, refresh: boolean): Promise<FileCapability> {
     signal.throwIfAborted();
     const pending = this.preloadRequests.get(filePath);
     if (pending) {
-      // Closing the panel releases this caller. Navigation still owns the inspection and its cache entry.
+      // Closing a preview releases this caller. The preload still owns inspection and its cache entry.
       await waitForDiscovery(pending.promise, signal);
       signal.throwIfAborted();
       pending.controller.signal.throwIfAborted();

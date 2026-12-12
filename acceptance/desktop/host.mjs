@@ -945,12 +945,30 @@ async function remote(url) {
   };
 }
 
-async function chooseNativeFolder(directory, format = "DOCX") {
+async function chooseNativeFolder(directory, format, target) {
   const xdo = (...args) => spawnSync("xdotool", args, { encoding: "utf8", timeout: 3000 });
   const dialog = () => xdo("search", "--onlyvisible", "--name", "^DocWen — " + format + " — Choose output folder$").stdout?.trim();
   const deadline = Date.now() + 20000;
   let id;
-  while (!(id = dialog()) && Date.now() < deadline) await delay(100);
+  while (!(id = dialog()) && Date.now() < deadline) {
+    // A failed menu lookup or export can show an error before any GTK dialog exists.
+    // Keep its redacted technical evidence instead of reporting a folder timeout.
+    const failure = await target.evaluate("document.querySelector('.modal .docwen-error-details pre')?.textContent");
+    if (failure) {
+      let diagnostic;
+      try { diagnostic = JSON.parse(failure); }
+      catch { throw new Error("DocWen showed invalid diagnostics before folder selection"); }
+      assert.ok(diagnostic?.redacted === true, "Expected redacted DocWen diagnostics");
+      const code = value => typeof value === "string" && /^[a-zA-Z][a-zA-Z0-9_.-]{0,95}$/u.test(value) ? value : undefined;
+      const summary = {
+        code: code(diagnostic.code), phase: code(diagnostic.details?.phase),
+        systemCode: code(diagnostic.details?.systemCode),
+        warnings: Array.isArray(diagnostic.warnings) ? diagnostic.warnings.map(item => code(item?.code)).filter(Boolean) : [],
+      };
+      throw new Error("DocWen stopped before the " + format + " folder dialog: " + JSON.stringify(summary));
+    }
+    await delay(100);
+  }
   assert.ok(id, "Native DocWen output folder dialog did not open");
   const send = (...args) => {
     const result = xdo(...args);
@@ -1115,7 +1133,7 @@ async function driveDesktop(stopped, outputDirectory) {
         const phase = await target.evaluate("globalThis.desktopProbeInput");
         if (phase === "folder") {
           await target.evaluate("globalThis.desktopProbeInput = 'sent folder'");
-          try { await chooseNativeFolder(outputDirectory); }
+          try { await chooseNativeFolder(outputDirectory, "DOCX", target); }
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
           continue;
         }
@@ -1123,7 +1141,7 @@ async function driveDesktop(stopped, outputDirectory) {
           const name = phase.slice("assistant-output:".length);
           assert.match(name, /^grouped-(?:control|extra|edited|occupied)$/u);
           await target.evaluate("globalThis.desktopProbeInput = 'sent assistant output folder'");
-          try { await chooseNativeFolder(path.join(outputDirectory, name), "MD"); }
+          try { await chooseNativeFolder(path.join(outputDirectory, name), "MD", target); }
           catch (error) { await target.evaluate("globalThis.desktopFolderError = " + JSON.stringify(error.message)); }
           continue;
         }

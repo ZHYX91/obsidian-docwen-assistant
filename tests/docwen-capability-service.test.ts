@@ -454,6 +454,25 @@ describe("DocWenCapabilityService", () => {
     expect(inspect).toHaveBeenCalledTimes(129);
   });
 
+  it("shares a pending file menu lookup while the selected command inspects fresh content", async () => {
+    const loading = deferred<ReturnType<typeof inspection>>();
+    const inspect = vi.fn().mockReturnValueOnce(loading.promise)
+      .mockResolvedValueOnce(inspection({ contentSha256: "b".repeat(64) }));
+    const service = new DocWenCapabilityService({
+      inspect, runtimeCapabilities: vi.fn().mockResolvedValue(projection()),
+    } as unknown as DocWenClient);
+    const signal = new AbortController().signal;
+    const opened = service.preload("A.md");
+    const clicked = service.previewFile("A.md", signal, false);
+    loading.resolve(inspection());
+    await opened;
+    expect(await clicked).toBe(service.peek("A.md"));
+    expect(inspect).toHaveBeenCalledOnce();
+    const command = await service.requireAction("A.md", "convert", signal);
+    expect(command.inspection.contentSha256).toBe("b".repeat(64));
+    expect(inspect).toHaveBeenCalledTimes(2);
+  });
+
   it("shares a sidebar preview with navigation, keeps refresh live and propagates failures", async () => {
     const unavailable = new Error("cannot inspect");
     const inspect = vi.fn().mockResolvedValue(inspection());
