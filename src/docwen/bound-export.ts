@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import * as path from "node:path";
 import {
   buildMarkdownBindings, MARKDOWN_ANALYSIS_LIMIT_BYTES, MARKDOWN_SOURCE_LIMIT_BYTES, parseMarkdownAnalysis,
-  sourceSegments, verifyText, type JsonObject, type MarkdownAnalysis, type MarkdownBinding, type Plan, type VerifiedText,
+  sourceSegments, verifyText, type Session, type JsonObject, type MarkdownAnalysis, type MarkdownBinding, type Plan, type VerifiedText,
 } from "@zhyx91/docwen-machine-client";
 import type { ConvertRequest, TaskInput } from "./client";
 import { LocalCliError, requireMarkdownUpgrade } from "./errors";
@@ -29,6 +29,14 @@ export const digest = (bytes: Uint8Array): string => createHash("sha256").update
 const ANALYZE = "analyze.markdown_source.resources";
 const EXPORT = "convert.markdown_bound.to_docx";
 
+export async function boundCapabilities(session: Session) {
+  const capabilities = await supportedCatalog(session);
+  const analyze = capabilities.find(item => item.capability_id === ANALYZE);
+  const convert = capabilities.find(item => item.capability_id === EXPORT);
+  if (!analyze || !convert || analyze.availability === "unavailable" || convert.availability === "unavailable") requireMarkdownUpgrade();
+  return { analyze, convert };
+}
+
 type Prepare = (id: string, inputs: readonly TaskInput[], root: string, options: JsonObject, signal: AbortSignal) => Promise<MachineTaskRequest>;
 
 /** The service receives only the frozen source until every request has an authorized host target. */
@@ -40,10 +48,7 @@ export async function runBoundExport(
   return machine.runMarkdownExport(async (session, active, lengths, files) => {
     const first = new MachineStage(root, files);
     const second = new MachineStage(await mkdtemp(path.join(path.dirname(root), "export-")), files);
-    const capabilities = await supportedCatalog(session);
-    const analyze = capabilities.find(item => item.capability_id === ANALYZE);
-    const convert = capabilities.find(item => item.capability_id === EXPORT);
-    if (!analyze || !convert || analyze.availability === "unavailable" || convert.availability === "unavailable") requireMarkdownUpgrade();
+    const { analyze, convert } = await boundCapabilities(session);
     const { inputs } = await prepare(ANALYZE, request.inputs, first.root, {}, active);
     const text = host.parts.map(part => part.text).join("\n\n");
     const source = await verifyText(inputs[0], text, { sha256: digest, maxBytes: MARKDOWN_SOURCE_LIMIT_BYTES, signal: active });

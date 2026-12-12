@@ -186,6 +186,15 @@ export class DocWenCapabilityService {
     return route;
   }
 
+  async combinedWord(signal: AbortSignal) {
+    const { items, capability } = await this.client.combinedWordTemplates(signal);
+    const route = toRuntimeRoute(capability);
+    if (!route?.available || route.target !== "docx" || route.source !== CONVERSION_MEDIA_TYPES.md
+      || !route.options.includes("template_name") || !route.options.includes("source_segments")
+      || !route.options.includes("resource_bindings")) requireMarkdownUpgrade();
+    return { items, route };
+  }
+
   requireTaskInputs(route: RuntimeRoute, inputs: readonly TaskInput[]): void {
     const logicalPaths = new Set<string>();
     for (const input of inputs) {

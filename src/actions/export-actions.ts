@@ -13,6 +13,8 @@ import {
   LocalCliError,
   RemoteMachineError,
 } from "../docwen";
+import type { RuntimeRoute } from "../docwen/client";
+import { CONVERSION_MEDIA_TYPES, mediaTypeForPath } from "../docwen/formats";
 import { admittedActionInput } from "./admitted-input";
 import { getElectronOpenDialog } from "../host/electron-dialogs";
 import { confirmExport } from "../host/export-review";
@@ -86,7 +88,14 @@ export class ExportActions {
           throw new VaultWriteError("vault_input_invalid", "Invalid Markdown selection.");
         }
         assertSelection();
-        const prepared = await this.snapshots.run(file, signal, async (snapshot) => {
+        // A collection is one segmented Markdown source. Its first note may be empty.
+        if (files.length > 1 && files.some(item => mediaTypeForPath(item.path) !== CONVERSION_MEDIA_TYPES.md)) {
+          throw new VaultWriteError("vault_input_invalid", "Expected Markdown notes.");
+        }
+        const combined = files.length > 1 ? await this.capabilities.combinedWord(signal) : undefined;
+        const prepared = combined ? {
+          value: { kind: "template" as const, items: combined.items }, warnings: [],
+        } : await this.snapshots.run(file, signal, async (snapshot) => {
           const sourceInput = snapshot.sourceInput ?? snapshot.inputs[0];
           const capability = await this.capabilities.requireAction(sourceInput, "convert", signal);
           const route = this.capabilities.requireConversionRoute(capability, target);
@@ -146,7 +155,7 @@ export class ExportActions {
             optimization: selectedOptimization,
             numberingSchemeName: async (id, lookupSignal) =>
               (await this.docwen.numberingSchemes(lookupSignal)).find((scheme) => scheme.id === id)?.name,
-          });
+          }, combined?.route);
         }
       },
     );
@@ -159,6 +168,7 @@ export class ExportActions {
     selected: Pick<ConvertOptions, "template" | "optimization">,
     signal: AbortSignal,
     labels: ExportResourceLabels,
+    combined?: RuntimeRoute,
   ): Promise<void> {
     const file = files[0];
     assertSelection();
@@ -174,25 +184,17 @@ export class ExportActions {
     const completed = await withSelection(this.snapshots, files, signal, async (group) => {
       const snapshot = group[0];
       const capturedSource = snapshot.sourceInput ?? snapshot.inputs[0];
-      const capability = await this.capabilities.requireAction(capturedSource, "convert", signal);
-      const route = this.capabilities.requireConversionRoute(capability, target, selected.optimization);
-      const { mediaType, binding } = capability.admittedFormat;
-      const useDetectedFormat = binding !== "original";
-      const sourceInput = await admittedActionInput(this.app, capturedSource, capability, route, signal, selectedRoute =>
-        snapshot.getAcceptedDetectedSource(capability.inspection, selectedRoute, input => this.docwen.inspect(input, signal)));
+      const capability = combined ? undefined : await this.capabilities.requireAction(capturedSource, "convert", signal);
+      const route = combined ?? this.capabilities.requireConversionRoute(capability!, target, selected.optimization);
+      const mediaType = capability?.admittedFormat.mediaType ?? CONVERSION_MEDIA_TYPES.md;
+      const useDetectedFormat = capability !== undefined && capability.admittedFormat.binding !== "original";
+      const sourceInput = capability ? await admittedActionInput(this.app, capturedSource, capability, route, signal, selectedRoute =>
+        snapshot.getAcceptedDetectedSource(capability.inspection, selectedRoute, input => this.docwen.inspect(input, signal))) : capturedSource;
       if (!sourceInput) return;
 
       const settings = { ...this.getSettings() };
-      const markdownToWord = target === "docx" && capability.source.category === "markdown";
-      if (group.length > 1) {
-        if (!markdownToWord || useDetectedFormat) throw new VaultWriteError("vault_input_invalid", "Expected Markdown notes.");
-        for (const next of group.slice(1)) {
-          const additional = await this.capabilities.requireAction(next.sourceInput, "convert", signal);
-          if (additional.source.category !== "markdown" || additional.admittedFormat.binding !== "original") {
-            throw new VaultWriteError("vault_input_invalid", "Expected Markdown notes.");
-          }
-        }
-      }
+      const markdown = combined !== undefined || capability?.source.category === "markdown";
+      const markdownToWord = target === "docx" && markdown;
       const options: ConvertOptions = {
         target,
         ...selected,
@@ -222,7 +224,7 @@ export class ExportActions {
           ),
         );
       }
-      if (capability.source.category === "markdown") {
+      if (markdown) {
         Object.assign(options, buildHeadingMergeOptions(settings));
       }
 
@@ -259,6 +261,7 @@ export class ExportActions {
             return confirmExport(this.app, rows, active);
           });
         request.inputs = [prepared.input];
+        if (combined) request.sourceInput = prepared.input;
         request.markdown = prepared.markdown;
       } else {
         const accepted = await confirmExport(this.app, buildExportSummary(request, mediaType, labels), signal);

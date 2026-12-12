@@ -1,4 +1,4 @@
-import { runBoundExport, type MarkdownExport } from "./bound-export";
+import { boundCapabilities, runBoundExport, type MarkdownExport } from "./bound-export";
 import { createHash } from "node:crypto";
 import { parseProofreadReport, PROOFREAD_REPORT_LIMIT_BYTES, verifyProofreadSource } from "@zhyx91/docwen-machine-client";
 import {
@@ -383,8 +383,21 @@ export class DocWenClient {
     return projection;
   }
 
+  async combinedWordTemplates(signal?: AbortSignal) {
+    return this.machine.queryMarkdown(async session => {
+      const { convert } = await boundCapabilities(session);
+      const result = await session.query("resource/list", { kind: "templates", target: "docx", locale: this.machine.locale() });
+      const items = this.templateItems(this.resourceItems(result, "templates"), "docx");
+      return { items, capability: normalizeCapability(convert) };
+    }, signal);
+  }
+
   async templates(target?: string, signal?: AbortSignal): Promise<TemplateItem[]> {
     const resources = await this.listResources("templates", target, signal);
+    return this.templateItems(resources, target);
+  }
+
+  private templateItems(resources: JsonObject[], target?: string): TemplateItem[] {
     const ids = new Set<string>();
     const defaults = new Set<string>();
     return resources.map((item) => {
@@ -559,6 +572,10 @@ export class DocWenClient {
       { kind, locale: this.machine.locale(), ...(target ? { target } : {}) },
       signal,
     );
+    return this.resourceItems(result, kind);
+  }
+
+  private resourceItems(result: JsonObject, kind: string): JsonObject[] {
     if (result.kind !== kind || Object.keys(result).some((key) => !["kind", "resources"].includes(key))) {
       throw invalidResponse("resource/list.kind");
     }

@@ -232,6 +232,10 @@ export class DocWenMachineClient {
     });
   }
 
+  queryMarkdown<T>(work: (session: Session) => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return this.withSession(signal, DEFAULT_QUERY_TIMEOUT_MS, work, "2.1");
+  }
+
   runMarkdownExport<T>(work: Work<T>, signal?: AbortSignal): Promise<T> {
     return this.withSession(signal, 10 * 60_000, work, "2.1");
   }

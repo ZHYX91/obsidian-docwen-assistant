@@ -17,13 +17,28 @@ import { encodeMachineFrame, methods } from "./machine-fixtures";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-async function scenario(mode = "ok", note?: string) {
+const dialogs = vi.hoisted(() => ({ folder: "", confirm: vi.fn(async () => true) }));
+vi.mock("../src/host/electron-dialogs", () => ({
+  getElectronOpenDialog: () => ({ showOpenDialog: async () => ({ canceled: false, filePaths: [dialogs.folder] }) }),
+}));
+vi.mock("../src/host/export-target-snapshot", () => ({
+  captureExportTarget: async () => ({
+    publish: async <T>(_root: string, commit: (guard: () => void) => Promise<T>, guard: () => void) => commit(guard),
+  }),
+}));
+vi.mock("../src/host/confirm", () => ({ confirmDetectedFormat: vi.fn() }));
+vi.mock("../src/host/notices", () => ({ showNotice: vi.fn() }));
+vi.mock("../src/host/export-review", () => ({ confirmExport: dialogs.confirm }));
+vi.mock("../src/utils/suggest-modal", () => ({ pickItem: async (_app: unknown, items: unknown[]) => items[0] }));
+vi.mock("../src/i18n", () => ({ t: (key: string) => key }));
+
+async function scenario(mode = "ok", note?: string, collection?: string[]) {
   const targets = note ? [note, "100%.png"] : ["a.png", "a.png"];
-  const tokens = targets.map((target, i) => (note && i === 0 ? "[[" : "![[") + target + "]]");
+  const tokens = collection ?? targets.map((target, i) => (note && i === 0 ? "[[" : "![[") + target + "]]");
   const fixture = await host(tokens);
   const requests: JsonObject[] = [];
   let start = 0;
-  for (const [index, token] of tokens.entries()) {
+  for (const [index, token] of (collection ? [] : tokens).entries()) {
     const target = targets[index];
     const navigation = note && index === 0;
     const kind = navigation ? "wiki_navigation" : "image";
@@ -39,82 +54,92 @@ async function scenario(mode = "ok", note?: string) {
     });
     start = end + 2;
   }
-  const stdout = new PassThrough();
-  const stderr = new PassThrough();
   const plans: MachineTaskRequest[] = [];
   const executions: string[] = [];
-  let resolveExit: () => void;
-  const exit = new Promise(resolve => { resolveExit = () => resolve({ code: 0, signal: null }); });
-  const stop = async () => { stdout.end(); stderr.end(); resolveExit(); };
-  const send = (message: JsonObject) => queueMicrotask(() => { stdout.write(encodeMachineFrame({ jsonrpc: "2.0", ...message })); });
-  const write = async (frame: Uint8Array) => {
-    const bytes = Buffer.from(frame);
-    const { id, method, params } = parseJsonObject(bytes.subarray(bytes.indexOf("\r\n\r\n") + 4));
-    const reply = (result: unknown) => send({ id, result });
-    if (method === "initialize") return reply({
-      protocol: { name: "docwen.machine", major: 2, minor: mode === "old" ? 0 : 1 },
-      server: { name: "DocWen", version: "1.0.0" }, artifact_bundle_schema: "docwen.artifact_bundle.v3",
-      methods, features: { progress: true, cancellation: true }, max_concurrent_tasks: 1,
-    });
-    if (method === "resource/list") {
-      expect(params).toEqual({ kind: "numbering-schemes", locale: "en_US" });
-      return reply({ kind: "numbering-schemes", resources: [{ id: "gongwen_standard", name: "Official headings", description: "" }] });
-    }
-    if (method === "capability/list") {
-      const result = structuredClone(catalog.result);
-      if (mode === "missing") result.capabilities.pop();
-      if (mode === "unsupported-default") Object.assign(result.capabilities[1].options_schema.properties.locale, { default: "zh_CN" });
-      if (mode === "unsupported-relations") Object.assign(result.capabilities[0].output_shape, { relation_payloads: ["page_resource"] });
-      return reply(result);
-    }
-    if (method === "task/plan") plans.push(params as unknown as MachineTaskRequest);
-    const current = plans.at(-1)!;
-    if (mode === "fence") {
-      const input = current.inputs[0];
-      const details = {
-        source: { ...sample.source, input_id: input.input_id, sha256: input.sha256 },
-        locations: [{ segment_id: "s2", range: { start: 12, end: 16 } }],
-      };
-      return send({ id, error: { code: -32602, message: "invalid", data: { task_error: {
-        category: "invalid_request", code: "segment_unclosed_fence", message: "private", retryable: false, details,
-      } } } });
-    }
-    const capability = catalog.result.capabilities.find(item => item.capability_id === current.capability_id)!;
-    const defaults = Object.fromEntries(Object.entries(capability.options_schema.properties)
-      .flatMap(([key, rule]) => "default" in rule ? [[key, rule.default]] : []));
-    const analysis = plans.length === 1;
-    if (method === "task/plan") return reply({
-      plan_id: "plan." + plans.length, capability_id: current.capability_id,
-      effective_options: { ...defaults, ...current.options, markdown_extensions: sample.markdown_extensions },
-      warnings: [], limitations: [], requires_confirmation: !analysis, output_shape: capability.output_shape,
-    });
-    if (method !== "task/execute") throw new Error("Unexpected method");
-    executions.push(current.capability_id);
-    const task_id = "task." + plans.length;
-    reply({ task_id, state: "accepted" });
-    const source = current.inputs[0];
-    const locator = analysis ? "analysis.json" : "book.docx";
-    const data = Buffer.from(analysis ? JSON.stringify({
-      ...sample, source: { ...sample.source, input_id: source.input_id, sha256: mode === "stale" ? "0".repeat(64) : source.sha256 },
-      source_segments: current.options.source_segments,
-      requests,
-    }) : "document");
-    writeFileSync(path.join(current.output.staging_root.path, locator), data);
-    send({ method: "task/completed", params: {
-      task_id, sequence: 1, diagnostics: [], metrics: { duration_ms: 1, input_bytes: 1, output_bytes: data.length },
-      bundle: {
-        schema: "docwen.artifact_bundle.v3", bundle_id: "bundle." + plans.length, task_id,
-        producer: { name: "DocWen", product_version: "1.0.0", machine_protocol: "docwen.machine.v2" },
-        layout_schema: "docwen.artifact_layout.v1",
-        entries: [{ artifact_id: "artifact.1", role: "primary", ordinal: 0, preferred: true }], relations: [],
-        artifacts: [{ artifact_id: "artifact.1", kind: "document", locator, logical_path: locator,
-          suggested_name: locator, media_type: capability.output_media_types[0], sha256: digest(data), size_bytes: data.length }],
-      },
-    } });
-  };
-  const create = vi.spyOn(MachineOwner, "create").mockReturnValue({
-    stdout, stderr, exit, write, ready: Promise.resolve(), endInput: stop, terminate: stop, confirmStopped: async () => true,
-  } as unknown as MachineOwner);
+  const calls: string[] = [];
+  const create = vi.spyOn(MachineOwner, "create").mockImplementation(() => {
+    const stdout = new PassThrough();
+    const stderr = new PassThrough();
+    let resolveExit: () => void;
+    const exit = new Promise(resolve => { resolveExit = () => resolve({ code: 0, signal: null }); });
+    const stop = async () => { stdout.end(); stderr.end(); resolveExit(); };
+    const send = (message: JsonObject) => queueMicrotask(() => { stdout.write(encodeMachineFrame({ jsonrpc: "2.0", ...message })); });
+    const write = async (frame: Uint8Array) => {
+      const bytes = Buffer.from(frame);
+      const { id, method, params } = parseJsonObject(bytes.subarray(bytes.indexOf("\r\n\r\n") + 4));
+      calls.push(String(method));
+      const reply = (result: unknown) => send({ id, result });
+      if (method === "initialize") return reply({
+        protocol: { name: "docwen.machine", major: 2, minor: mode === "old" ? 0 : 1 },
+        server: { name: "DocWen", version: "1.0.0" }, artifact_bundle_schema: "docwen.artifact_bundle.v3",
+        methods, features: { progress: true, cancellation: true }, max_concurrent_tasks: 1,
+      });
+      if (method === "resource/list") {
+        if (collection) {
+          expect(params).toEqual({ kind: "templates", target: "docx", locale: "en_US" });
+          return reply({ kind: "templates", resources: [{
+            id: sample.consumption.template_id, target: "docx", name: "Word", description: "", origin: "builtin", is_default: true,
+          }] });
+        }
+        expect(params).toEqual({ kind: "numbering-schemes", locale: "en_US" });
+        return reply({ kind: "numbering-schemes", resources: [{ id: "gongwen_standard", name: "Official headings", description: "" }] });
+      }
+      if (method === "capability/list") {
+        const result = structuredClone(catalog.result);
+        if (mode === "missing") result.capabilities.pop();
+        if (mode === "unsupported-default") Object.assign(result.capabilities[1].options_schema.properties.locale, { default: "zh_CN" });
+        if (mode === "unsupported-relations") Object.assign(result.capabilities[0].output_shape, { relation_payloads: ["page_resource"] });
+        return reply(result);
+      }
+      if (method === "task/plan") plans.push(params as unknown as MachineTaskRequest);
+      const current = plans.at(-1)!;
+      if (mode === "fence") {
+        const input = current.inputs[0];
+        const details = {
+          source: { ...sample.source, input_id: input.input_id, sha256: input.sha256 },
+          locations: [{ segment_id: "s2", range: { start: 12, end: 16 } }],
+        };
+        return send({ id, error: { code: -32602, message: "invalid", data: { task_error: {
+          category: "invalid_request", code: "segment_unclosed_fence", message: "private", retryable: false, details,
+        } } } });
+      }
+      const capability = catalog.result.capabilities.find(item => item.capability_id === current.capability_id)!;
+      const defaults = Object.fromEntries(Object.entries(capability.options_schema.properties)
+        .flatMap(([key, rule]) => "default" in rule ? [[key, rule.default]] : []));
+      const analysis = plans.length === 1;
+      if (method === "task/plan") return reply({
+        plan_id: "plan." + plans.length, capability_id: current.capability_id,
+        effective_options: { ...defaults, ...current.options, markdown_extensions: sample.markdown_extensions },
+        warnings: [], limitations: [], requires_confirmation: !analysis, output_shape: capability.output_shape,
+      });
+      if (method !== "task/execute") throw new Error("Unexpected method");
+      executions.push(current.capability_id);
+      const task_id = "task." + plans.length;
+      reply({ task_id, state: "accepted" });
+      const source = current.inputs[0];
+      const locator = analysis ? "analysis.json" : "book.docx";
+      const data = Buffer.from(analysis ? JSON.stringify({
+        ...sample, source: { ...sample.source, input_id: source.input_id, sha256: mode === "stale" ? "0".repeat(64) : source.sha256 },
+        source_segments: current.options.source_segments,
+        requests,
+      }) : "document");
+      writeFileSync(path.join(current.output.staging_root.path, locator), data);
+      send({ method: "task/completed", params: {
+        task_id, sequence: 1, diagnostics: [], metrics: { duration_ms: 1, input_bytes: 1, output_bytes: data.length },
+        bundle: {
+          schema: "docwen.artifact_bundle.v3", bundle_id: "bundle." + plans.length, task_id,
+          producer: { name: "DocWen", product_version: "1.0.0", machine_protocol: "docwen.machine.v2" },
+          layout_schema: "docwen.artifact_layout.v1",
+          entries: [{ artifact_id: "artifact.1", role: "primary", ordinal: 0, preferred: true }], relations: [],
+          artifacts: [{ artifact_id: "artifact.1", kind: "document", locator, logical_path: locator,
+            suggested_name: locator, media_type: capability.output_media_types[0], sha256: digest(data), size_bytes: data.length }],
+        },
+      } });
+    };
+    return {
+      stdout, stderr, exit, write, ready: Promise.resolve(), endInput: stop, terminate: stop, confirmStopped: async () => true,
+    } as unknown as MachineOwner;
+  });
   const client = new DocWenClient(new DocWenMachineClient(() => "fixture", () => "en_US"));
   const file = path.join(fixture.root, "combined.md");
   writeFileSync(file, tokens.join("\n\n"));
@@ -131,7 +156,7 @@ async function scenario(mode = "ok", note?: string) {
       resolve: (analysis, signal) => bindMarkdownResources(fixture.app, fixture.files, fixture.parts, analysis, fixture.root, signal),
     },
   }, fixture.controller.signal);
-  return { run, review, plans, executions, create, fixture };
+  return { run, review, plans, executions, create, fixture, calls, client };
 }
 
 it("binds identical tokens to distinct note-local resources within one 2.1 session", async () => {
@@ -212,4 +237,62 @@ it("gets the explicit numbering scheme name inside the existing 2.1 session", as
   expect(test.review).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), expect.anything(),
     expect.objectContaining({ id: "gongwen_standard", name: "Official headings" }));
   expect(test.create).toHaveBeenCalledOnce();
+});
+
+async function combine(texts: string[], mode = "ok", corrupt = false) {
+  const { ExportActions } = await import("../src/actions/export-actions");
+  const { DocWenCapabilityService } = await import("../src/docwen/capability-service");
+  const { DEFAULT_SETTINGS } = await import("../src/settings-model");
+  const test = await scenario(mode, undefined, texts);
+  const { client, fixture } = test;
+  if (corrupt) writeFileSync(path.join(fixture.root, fixture.files[1].path), Buffer.from([0xff]));
+  dialogs.folder = fixture.root;
+  dialogs.confirm.mockClear();
+  const actions = new ExportActions(fixture.app, client, new DocWenCapabilityService(client), () => DEFAULT_SETTINGS, {
+    presentWarnings: vi.fn(), presentCompletion: vi.fn(),
+    run: async (_key: unknown, _message: string, action: (lease: unknown) => Promise<void>) =>
+      action({ signal: fixture.controller.signal, isCurrent: () => true }),
+  } as never);
+  const run = () => actions.combine(fixture.files);
+  return { ...test, run };
+}
+
+it.each([
+  ["first", ["", "# A"]],
+  ["middle", ["# A", "", "# B"]],
+  ["last", ["# A", ""]],
+  ["maximum", Array.from({ length: 256 }, (_, i) => i % 2 ? "# 😀" : "")],
+] as const)("combines notes with empty segments (%s) in exactly two Machine sessions", async (_, texts) => {
+  const test = await combine([...texts]);
+  await test.run();
+  expect(test.create).toHaveBeenCalledTimes(2);
+  expect(test.calls).not.toContain("file/inspect");
+  expect(test.calls.slice(0, 5)).toEqual(["initialize", "capability/list", "resource/list", "initialize", "capability/list"]);
+  expect(test.executions).toEqual(["analyze.markdown_source.resources", "convert.markdown_bound.to_docx"]);
+  expect(dialogs.confirm).toHaveBeenCalledOnce();
+  let offset = 0;
+  const segments = texts.map((text, index) => {
+    const start = offset;
+    const end = start + [...text].length;
+    offset = end + 2;
+    return { id: "s" + (index + 1), range: { start, end }, sha256: digest(Buffer.from(text)) };
+  });
+  for (const plan of test.plans) {
+    expect(plan.options.source_segments).toEqual(segments);
+    expect(plan.inputs[0].sha256).toBe(digest(Buffer.from(texts.join("\n\n"))));
+  }
+}, 20_000);
+
+it("rejects invalid UTF-8 before starting the combined analysis", async () => {
+  const test = await combine(["", "x"], "ok", true);
+  await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid" });
+  expect(test.create).toHaveBeenCalledTimes(1);
+  expect(test.plans).toHaveLength(0);
+});
+
+it("requires both 2.1 capabilities before choosing a collection template", async () => {
+  const test = await combine(["", "# B"], "missing");
+  await expect(test.run()).rejects.toMatchObject({ code: "cli_incompatible_version" });
+  expect(test.calls).toEqual(["initialize", "capability/list"]);
+  expect(test.fixture.readBinary).not.toHaveBeenCalled();
 });
