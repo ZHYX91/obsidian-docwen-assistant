@@ -1,3 +1,4 @@
+import { runBoundExport, type MarkdownExport } from "./bound-export";
 import { createHash } from "node:crypto";
 import { parseProofreadReport, PROOFREAD_REPORT_LIMIT_BYTES, verifyProofreadSource } from "@zhyx91/docwen-machine-client";
 import {
@@ -65,14 +66,7 @@ export { PROOFREAD_REPORT_LIMIT_BYTES };
 
 export type ProofreadCheck = "typo" | "symbol" | "punct" | "sensitive" | "all" | "none";
 
-export interface MarkdownResourceBindings {
-  readonly authored_sha256: string;
-  readonly images: readonly { readonly authored_token: string; readonly logical_path: string }[];
-  readonly wiki_links?: readonly { readonly authored_token: string; readonly href: string }[];
-}
-
 export interface ConvertOptions {
-  markdownResourceBindings?: MarkdownResourceBindings;
   target: ConvertTarget;
   template?: string;
   optimization?: string;
@@ -98,6 +92,7 @@ export interface ConvertOptions {
 }
 
 export interface ConvertRequest extends ConvertOptions {
+  markdown?: MarkdownExport;
   inputs: readonly TaskInput[];
   /** Original user-selected input used only for inspection and route selection. */
   sourceInput?: TaskInput;
@@ -427,7 +422,9 @@ export class DocWenClient {
     const inspectionHandle = await inputHandle(source, "input.inspect", await inspectInputFile(source), signal);
     return this.withTaskStaging(async (stagingRoot) => {
       let capabilityId = "";
-      const result = await this.machine.runTask(async (query) => {
+      const result = request.markdown
+        ? await runBoundExport(this.machine, request, request.markdown, stagingRoot, taskRequest, signal)
+        : await this.machine.runTask(async (query) => {
         const inspection = normalizeFileInspection(await query("file/inspect", { input: inspectionHandle }));
         const prepared = await taskRequest("", request.inputs, stagingRoot, {}, signal);
         const capabilities = request.selectedCapability
@@ -443,7 +440,7 @@ export class DocWenClient {
         return prepared;
       }, signal);
       if (
-        capabilityId === "convert.markdown.to_docx"
+        request.markdown || capabilityId === "convert.markdown.to_docx"
         || capabilityId === "convert.markdown_source.to_docx"
       ) requireSingleDocx(result.bundle);
       const outputs = await atomicCommitConversion(result.bundle, destination, request.target, signal, request.publish);

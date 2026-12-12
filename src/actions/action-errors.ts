@@ -4,23 +4,29 @@ import { VaultWriteError } from "../host/vault-write-transaction";
 import { t } from "../i18n";
 import { diagnosticCode, diagnosticDetails } from "./diagnostic-details";
 
-export function getErrorMessage(error: unknown, showImageName = false): string {
+export function getErrorMessage(error: unknown, showLocalNames = false): string {
   const code = getLocalErrorCode(error);
   const details = getErrorDetails(error);
   if (typeof details === "object" && details !== null && "outputState" in details && details.outputState === "unconfirmed") {
     return t("errorOutputUnconfirmed");
   }
   if (error instanceof VaultWriteError && code === "vault_input_invalid") {
+    if (error.details.combine) return t("errorCombineConflict");
     const { imageIssue, imageName } = error.details;
     if (imageIssue === "metadata" || imageIssue === "missing") {
       const message = t(imageIssue === "missing" ? "errorImageMissing" : "errorImageMetadata");
-      return showImageName && typeof imageName === "string" && imageName
+      return showLocalNames && typeof imageName === "string" && imageName
         ? message + " (" + imageName + ")" : message;
     }
   }
   const recovery = getWindowsOwnerRecoveryMessage(code, details);
   if (recovery) return recovery;
   if (error instanceof RemoteMachineError) {
+    if (error.segmentEvidence) {
+      const message = t(error.code === "segment_unclosed_fence" ? "errorCombineFence" : "errorCombineDuplicate");
+      const positions = error.details.positions;
+      return showLocalNames && Array.isArray(positions) ? message + "\n" + positions.join("\n") : message;
+    }
     if (error.category === "internal") return t("errorDocWenInternal");
     if (["unsupported", "unavailable", "dependency"].includes(error.category)) {
       return t("errorCapabilityUnavailable");
@@ -28,7 +34,11 @@ export function getErrorMessage(error: unknown, showImageName = false): string {
     if (error.category === "timeout") return t("errorOperationTimeout");
     if (error.category === "conflict") return t("errorContentConflict");
   }
-  if (code === "cli_incompatible_version") return t("settingsConnectionIncompatible");
+  if (code === "cli_incompatible_version") {
+    const sent = error instanceof LocalCliError ? error.details.sentProtocol : undefined;
+    if (typeof sent === "object" && sent && "minor" in sent && sent.minor === 1) return t("errorBoundExportUnavailable");
+    return t("settingsConnectionIncompatible");
+  }
   if (code === "cli_platform_unsupported") return getUnsupportedPlatformMessage(details);
   if (code === "cli_health_failed") return t("settingsConnectionHealthFailed");
   if (code === "cli_document_proofread_unavailable") return t("errorDocumentProofreadUnavailable");

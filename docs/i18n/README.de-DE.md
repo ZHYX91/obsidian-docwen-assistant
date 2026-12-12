@@ -12,6 +12,8 @@ Verwenden Sie Obsidian Desktop ab 1.12.7 unter Windows oder Linux. Unter Linux e
 
 Unter Windows erkennt das Plugin die Store-Installation über den Alias `docwen.exe`. Bei manueller Auswahl wählen Sie den entpackten Ordner oder eine Programmdatei (`DocWen.exe` / `DocWenCLI.exe` unter Windows, `DocWen` / `DocWenCLI` unter Linux). Fordert die Verbindungsprüfung ein Update an, aktualisieren Sie DocWen und versuchen Sie es erneut. Die DocWen-Desktop-App lässt sich separat öffnen.
 
+**Für den Export von Markdown nach Word ist Machine 2.1 erforderlich.** Auch bei erfolgreicher Verbindungsprüfung kann ein Update erforderlich sein. Aktualisieren Sie DocWen bei entsprechender Aufforderung und versuchen Sie es erneut.
+
 ## Installation
 
 ### DocWen und das Plugin installieren
@@ -49,6 +51,10 @@ Die letzten Ergebnisse liegen in einem begrenzten Arbeitsspeicher-Cache für die
 Klicken Sie mit der rechten Maustaste auf eine Datei. Im Untermenü **DocWen** finden Sie die verfügbaren Aktionen für Export, Korrekturlesen und Überschriftennummerierung. Wählen Sie in der Befehlspalette **DocWen-Verbindung prüfen**. Dort können Sie DocWen auch ohne Datei starten.
 
 Wählen Sie eine Vorlage oder ein Konvertierungsprofil, falls angeboten, und danach den Ausgabeordner. Prüfen Sie Quelldatei, Format, Ziel und Optionen und klicken Sie auf **Exportieren**. Die Übersicht verwendet die für diesen Auftrag erfassten Einstellungen; beim Abbrechen startet keine Konvertierung. Ein einzelnes DOCX oder XLSX wird direkt im gewählten Ordner gespeichert, wenn DocWen eine Datei liefert. Markdown und gruppierte Ergebnisse behalten ihren eigenen Ordner mit Bildern und Anhängen. Klicken Sie nach Abschluss in der Meldung auf **Ergebnisordner öffnen**. Dies öffnet den Ordner mit der Ausgabe. Vorhandene Dateien und Ordner bleiben erhalten.
+
+Markieren Sie im Datei-Explorer mehrere Markdown-Notizen und wählen Sie im Kontextmenü **Ausgewählte Notizen in einem Word-Dokument zusammenführen**. Wählen Sie eine Vorlage und einen Ausgabeordner. Bei einer oder mehreren Notizen ermittelt DocWen zunächst, welche Bilder und Links die Vorlage benötigt. Assistant prüft die Verweise. Prüfen Sie die Reihenfolge, die Anzahl externer Bilder und die Warnungen. Nach Ihrer Bestätigung erstellt DocWen eine DOCX-Datei.
+
+Obsidian gibt die Reihenfolge vor. Um sie zu ändern, brechen Sie ab und wählen Sie die Notizen erneut aus. Nur die erste Notiz liefert die Vorlagenfelder. Exportieren Sie die Notizen einzeln, um die jeweiligen Felder zu behalten.
 
 ## Screenshots
 

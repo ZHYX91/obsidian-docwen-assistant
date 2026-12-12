@@ -1,10 +1,7 @@
 import { readVaultInput, validateMarkdownInput } from "./vault-input";
-import {
-  buildDeclaredMarkdownInputs,
-  logicalPathFor,
-  type DeclaredMarkdownSnapshot,
-} from "./declared-markdown-snapshot";
-export type { DeclaredMarkdownSnapshot } from "./declared-markdown-snapshot";
+import { MARKDOWN_SOURCE_LIMIT_BYTES, verifyText, type VerifiedText } from "@zhyx91/docwen-machine-client";
+import { digest } from "../docwen/bound-export";
+import { logicalPathFor } from "./declared-markdown-snapshot";
 import { operationWarning, recordFailureWarning, type Completed, type OperationWarning } from "../docwen/operation-outcome";
 import { createHash } from "node:crypto";
 import { rm, writeFile } from "node:fs/promises";
@@ -38,7 +35,8 @@ export interface IsolatedSnapshot {
     route: RuntimeRoute,
     inspect: (input: TaskInput) => Promise<FileInspection>,
   ) => Promise<TaskInput>;
-  readonly getDeclaredMarkdownInputs: (mediaType?: string) => Promise<DeclaredMarkdownSnapshot | undefined>;
+  readonly markdownPart: () => Promise<VerifiedText>;
+  readonly check: () => Promise<void>;
   /** Validate the captured source immediately before publishing visible results. */
   readonly publish: <T>(commit: (assertIdentity: () => void) => Promise<T>) => Promise<T>;
 }
@@ -155,16 +153,17 @@ export class VaultReadSnapshot {
       const getAcceptedDetectedSource: IsolatedSnapshot["getAcceptedDetectedSource"] = async (inspection, route, inspect) => {
         return materializeDetectedSource(sourceInput, contentSha256, inspection, route, inspect, assertCurrent, signal);
       };
-      let declaredMarkdownInputs: Promise<DeclaredMarkdownSnapshot> | undefined;
-      const getDeclaredMarkdownInputs = async (mediaType = sourceInput.mediaType): Promise<DeclaredMarkdownSnapshot | undefined> => {
-        if (mediaType !== "text/markdown") return undefined;
+      let part: Promise<VerifiedText> | undefined;
+      const markdownPart = async (): Promise<VerifiedText> => {
         await assertCurrent();
-        // Inspection may identify binary content despite a Markdown filename.
-        // Decode only when the conversion actually consumes Markdown resources.
-        declaredMarkdownInputs ??= buildDeclaredMarkdownInputs(this.app, file, decodeMarkdown(original), workspace, signal, sourceInput, contentSha256);
-        const declared = await declaredMarkdownInputs;
-        await assertCurrent();
-        return declared;
+        const bytes = typeof original === "string" ? Buffer.from(original) : new Uint8Array(original);
+        part ??= verifyText({ input_id: "input.source.1", size_bytes: bytes.length, sha256: contentSha256 }, bytes, {
+          maxBytes: MARKDOWN_SOURCE_LIMIT_BYTES, sha256: digest, signal,
+        }).catch(() => {
+          signal.throwIfAborted();
+          throw new VaultWriteError("vault_input_invalid", "Invalid or oversized Markdown input.");
+        });
+        return part;
       };
       result = await work({
         inputPath,
@@ -174,7 +173,8 @@ export class VaultReadSnapshot {
         sourceInput,
         inputs: [sourceInput],
         getAcceptedDetectedSource,
-        getDeclaredMarkdownInputs,
+        markdownPart,
+        check: assertCurrent,
       });
       // After publication the source may legitimately change again. The
       // publication boundary above owns validation, so do not report a late
@@ -202,19 +202,6 @@ function assertNoOpenMarkdownTarget(app: App, path: string): void {
     throw new VaultWriteError(
       "vault_target_changed",
       "The Markdown editor opened or became ambiguous during the DocWen operation.",
-    );
-  }
-}
-
-function decodeMarkdown(value: string | ArrayBuffer): string {
-  if (typeof value === "string") return value;
-  try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(value);
-  } catch (error) {
-    throw new VaultWriteError(
-      "vault_input_invalid",
-      "The Markdown file is not valid UTF-8.",
-      { cause: error instanceof Error ? error.message : String(error) },
     );
   }
 }

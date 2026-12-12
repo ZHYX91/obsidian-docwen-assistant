@@ -1,3 +1,5 @@
+import type { SegmentEvidence } from "@zhyx91/docwen-machine-client";
+
 export type LocalCliErrorCode =
   | "cli_path_not_configured"
   | "cli_alias_not_found"
@@ -49,6 +51,7 @@ export class RemoteMachineError extends Error {
     message: string,
     readonly retryable = false,
     readonly details: Record<string, unknown> = {},
+    readonly segmentEvidence?: SegmentEvidence,
   ) {
     super(message);
     this.name = "RemoteMachineError";

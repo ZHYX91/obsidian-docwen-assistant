@@ -1,8 +1,8 @@
 {
   "schema": "docwen.consumer_contract_snapshot.v1",
   "source_repository": "https://github.com/ZHYX91/DocWen",
-  "source_commit": "bd4182a00b4e5583f804154759cdbbcbe9b5b2a2",
-  "normalization": "JSON: UTF-8, two-space indentation, one LF; data unchanged. Other files: original Git blob bytes.",
+  "source_commit": "e2a5e4cfa3972b19e488e4bbc0f9125fc2814dbb",
+  "normalization": "Markdown resource request and binding fixtures and non-JSON files: original Git blob bytes. Other JSON: UTF-8, two-space indentation, one LF, data unchanged.",
   "license": "AGPL-3.0-or-later (vendored test data only; see LICENSE)",
   "files": [
     {
@@ -15,9 +15,9 @@
     {
       "path": "conformance-manifest.json",
       "source_path": "contracts/conformance-manifest.json",
-      "source_sha256": "b6b5a7b757785e93a54c84016e76497221268d44d2bde27798abf1aa442b7a70",
-      "sha256": "b6b5a7b757785e93a54c84016e76497221268d44d2bde27798abf1aa442b7a70",
-      "size_bytes": 21506
+      "source_sha256": "3723e16168f454228cc2802e13440dc1c7e3c40162f2ec8f701a73560a029d08",
+      "sha256": "3723e16168f454228cc2802e13440dc1c7e3c40162f2ec8f701a73560a029d08",
+      "size_bytes": 25754
     },
     {
       "path": "fixtures/invalid/artifact-bundle.dangling-entry.json",
@@ -302,8 +302,8 @@
     {
       "path": "fixtures/invalid/machine.initialize.future-minor.json",
       "source_path": "contracts/fixtures/invalid/machine.initialize.future-minor.json",
-      "source_sha256": "0f9384608e14a55aa51a0b24e968d3dc78e8bdff26e12ee031a537e741ec5791",
-      "sha256": "0f9384608e14a55aa51a0b24e968d3dc78e8bdff26e12ee031a537e741ec5791",
+      "source_sha256": "7a5ffbc9f202520d4976f191c42e2d9d538de26a5e54ccda4dd983187b1e30ac",
+      "sha256": "7a5ffbc9f202520d4976f191c42e2d9d538de26a5e54ccda4dd983187b1e30ac",
       "size_bytes": 337
     },
     {
@@ -475,6 +475,62 @@
       "size_bytes": 139
     },
     {
+      "path": "fixtures/invalid/markdown-resource-bindings.bad-mixed.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-bindings.bad-mixed.json",
+      "source_sha256": "587443b02e24320c55bfd87655d2e3bc95c648646ad83de83158802a2cddfe0c",
+      "sha256": "587443b02e24320c55bfd87655d2e3bc95c648646ad83de83158802a2cddfe0c",
+      "size_bytes": 411
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-bindings.stale.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-bindings.stale.json",
+      "source_sha256": "ad9e6a3157fd1a8a2c78ea9144e31631e4e1646076d3220e759e96fa56824bac",
+      "sha256": "ad9e6a3157fd1a8a2c78ea9144e31631e4e1646076d3220e759e96fa56824bac",
+      "size_bytes": 382
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-bindings.wrong-kind.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-bindings.wrong-kind.json",
+      "source_sha256": "81de056cea8ad8dca2a347197335529720afd6ee477f7b9c289e45f2a2d57088",
+      "sha256": "81de056cea8ad8dca2a347197335529720afd6ee477f7b9c289e45f2a2d57088",
+      "size_bytes": 382
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-requests.bad-definition.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-requests.bad-definition.json",
+      "source_sha256": "ed5dcee6e277f73e749256bfede81cb96c8c9875cb43071496d5f5dbbd9fd507",
+      "sha256": "ed5dcee6e277f73e749256bfede81cb96c8c9875cb43071496d5f5dbbd9fd507",
+      "size_bytes": 1089
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-requests.bad-unknown.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-requests.bad-unknown.json",
+      "source_sha256": "f285bde0dac48379a4523694de519951c6707cfa54ac0ecf77d281ca3826f700",
+      "sha256": "f285bde0dac48379a4523694de519951c6707cfa54ac0ecf77d281ca3826f700",
+      "size_bytes": 1108
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-requests.bad-wiki.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-requests.bad-wiki.json",
+      "source_sha256": "347153b9df7fc35f6ee6b4bc70757e0be2f23d3db746e2ff3e18da4f786be19f",
+      "sha256": "347153b9df7fc35f6ee6b4bc70757e0be2f23d3db746e2ff3e18da4f786be19f",
+      "size_bytes": 1101
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-requests.cross-segment.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-requests.cross-segment.json",
+      "source_sha256": "8fee97baed921f5ad345e7787fe80db06d84d6791cdd6b7683eba2ae45b28cbe",
+      "sha256": "8fee97baed921f5ad345e7787fe80db06d84d6791cdd6b7683eba2ae45b28cbe",
+      "size_bytes": 1712
+    },
+    {
+      "path": "fixtures/invalid/markdown-resource-requests.token-digest.json",
+      "source_path": "contracts/fixtures/invalid/markdown-resource-requests.token-digest.json",
+      "source_sha256": "b7bf322b092c9f2546715c29f0a207cb0c5fc91a960b80a1fdb91a9c261c099d",
+      "sha256": "b7bf322b092c9f2546715c29f0a207cb0c5fc91a960b80a1fdb91a9c261c099d",
+      "size_bytes": 1091
+    },
+    {
       "path": "fixtures/invalid/numbering-export-plan.chapter-level-10.json",
       "source_path": "contracts/fixtures/invalid/numbering-export-plan.chapter-level-10.json",
       "source_sha256": "fb2247c753d02f262dfffbc3c8ecd3b423467773a547921c4ce483a92614767b",
@@ -594,6 +650,20 @@
       "size_bytes": 639
     },
     {
+      "path": "fixtures/valid/machine.initialize.v2-1.request.json",
+      "source_path": "contracts/fixtures/valid/machine.initialize.v2-1.request.json",
+      "source_sha256": "0f9384608e14a55aa51a0b24e968d3dc78e8bdff26e12ee031a537e741ec5791",
+      "sha256": "0f9384608e14a55aa51a0b24e968d3dc78e8bdff26e12ee031a537e741ec5791",
+      "size_bytes": 337
+    },
+    {
+      "path": "fixtures/valid/machine.markdown-bound.response.json",
+      "source_path": "contracts/fixtures/valid/machine.markdown-bound.response.json",
+      "source_sha256": "c27acf27bbbd418c1881db74fb7bd89173a0189ee844fcf48219df7c696da9bb",
+      "sha256": "c27acf27bbbd418c1881db74fb7bd89173a0189ee844fcf48219df7c696da9bb",
+      "size_bytes": 14900
+    },
+    {
       "path": "fixtures/valid/machine.optimization-capability.response.json",
       "source_path": "contracts/fixtures/valid/machine.optimization-capability.response.json",
       "source_sha256": "e81e6ed19f8a253530eb7f2f902724df4c0787a12ab559c4d9f171ff7130ae97",
@@ -648,6 +718,34 @@
       "source_sha256": "7bddf90e17ec7bb111f25b2652de18360095ffa27e4a6bf90d0b162f9e1f3532",
       "sha256": "7bddf90e17ec7bb111f25b2652de18360095ffa27e4a6bf90d0b162f9e1f3532",
       "size_bytes": 1344
+    },
+    {
+      "path": "fixtures/valid/markdown-resource-bindings.json",
+      "source_path": "contracts/fixtures/valid/markdown-resource-bindings.json",
+      "source_sha256": "c1501ab38ed174aae48dab9acba10e2787c3dc50b68bc6a14648f957d09ded50",
+      "sha256": "c1501ab38ed174aae48dab9acba10e2787c3dc50b68bc6a14648f957d09ded50",
+      "size_bytes": 382
+    },
+    {
+      "path": "fixtures/valid/markdown-resource-bindings.segments.json",
+      "source_path": "contracts/fixtures/valid/markdown-resource-bindings.segments.json",
+      "source_sha256": "106841d29d9394c3143dbffe5d51ddcee97281e81bb8db80fd76c11e4e0f6643",
+      "sha256": "106841d29d9394c3143dbffe5d51ddcee97281e81bb8db80fd76c11e4e0f6643",
+      "size_bytes": 485
+    },
+    {
+      "path": "fixtures/valid/markdown-resource-requests.json",
+      "source_path": "contracts/fixtures/valid/markdown-resource-requests.json",
+      "source_sha256": "aca049e007f8fd13229a72af5455c029a9eb45f5b8aa454d2aa900e062bd1f7d",
+      "sha256": "aca049e007f8fd13229a72af5455c029a9eb45f5b8aa454d2aa900e062bd1f7d",
+      "size_bytes": 1091
+    },
+    {
+      "path": "fixtures/valid/markdown-resource-requests.segments.json",
+      "source_path": "contracts/fixtures/valid/markdown-resource-requests.segments.json",
+      "source_sha256": "a08487cc11f5a8aab67fc311a4c9814d58fdfcbe02fa9760511a1c8a2796ce72",
+      "sha256": "a08487cc11f5a8aab67fc311a4c9814d58fdfcbe02fa9760511a1c8a2796ce72",
+      "size_bytes": 1712
     },
     {
       "path": "fixtures/valid/numbering-export-plan.numeric-source-id.json",
@@ -708,9 +806,23 @@
     {
       "path": "schemas/docwen.machine.v2.schema.json",
       "source_path": "contracts/schemas/docwen.machine.v2.schema.json",
-      "source_sha256": "a816d6b31140746f4cdacbac55aea04e4bc4da6ce9a94225a4da1459b336f26b",
-      "sha256": "a816d6b31140746f4cdacbac55aea04e4bc4da6ce9a94225a4da1459b336f26b",
-      "size_bytes": 43530
+      "source_sha256": "efbdbd05c2861ed8ea730fd5ea3591483da9409ac1070dbbe13b6e616ca847f5",
+      "sha256": "7748a75d57ec947a2f3dafa2fb0347e7b5f0faa74e4da01abf9ecc676d349a53",
+      "size_bytes": 43628
+    },
+    {
+      "path": "schemas/docwen.markdown_resource_bindings.v1.schema.json",
+      "source_path": "contracts/schemas/docwen.markdown_resource_bindings.v1.schema.json",
+      "source_sha256": "ae4a3a49dfba7c8cb2bd2a1d404234ded2fa449b2721f4acbc784545b8498fb5",
+      "sha256": "ae4a3a49dfba7c8cb2bd2a1d404234ded2fa449b2721f4acbc784545b8498fb5",
+      "size_bytes": 1614
+    },
+    {
+      "path": "schemas/docwen.markdown_resource_requests.v1.schema.json",
+      "source_path": "contracts/schemas/docwen.markdown_resource_requests.v1.schema.json",
+      "source_sha256": "98b3426a09d129d5c3510a54a586c9f89004523e9d872bd927f7821f67de9c6c",
+      "sha256": "98b3426a09d129d5c3510a54a586c9f89004523e9d872bd927f7821f67de9c6c",
+      "size_bytes": 5332
     },
     {
       "path": "schemas/docwen.numbering_export_plan.v1.schema.json",

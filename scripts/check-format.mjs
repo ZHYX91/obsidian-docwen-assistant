@@ -24,6 +24,8 @@ export async function checkFormatting(projectRoot = process.cwd()) {
   const failures = [];
   for (const filePath of files) {
     const relativePath = path.relative(root, filePath).replaceAll("\\", "/");
+    // These canonical Machine vectors are hashed as raw bytes, including the absence of a trailing LF.
+    const vector = /^contracts\/docwen\/fixtures\/(?:valid|invalid)\/markdown-resource-(?:bindings|requests)(?:\.[a-z-]+)?\.json$/u.test(relativePath);
     let source;
     try {
       const bytes = await readFile(filePath);
@@ -38,7 +40,7 @@ export async function checkFormatting(projectRoot = process.cwd()) {
     }
     if (source.includes("\0")) failures.push(`${relativePath}: NUL bytes are forbidden`);
     if (source.includes("\r")) failures.push(`${relativePath}: LF line endings are required`);
-    if (!source.endsWith("\n")) failures.push(`${relativePath}: final newline is required`);
+    if (!vector && !source.endsWith("\n")) failures.push(`${relativePath}: final newline is required`);
     if (source.endsWith("\n\n")) failures.push(`${relativePath}: exactly one final newline is required`);
     if (/[ \t]+$/mu.test(source)) failures.push(`${relativePath}: trailing whitespace is forbidden`);
     if (path.extname(filePath) === ".json") {
@@ -47,7 +49,8 @@ export async function checkFormatting(projectRoot = process.cwd()) {
         // Upstream schemas include exact int64 bounds that JSON.parse rounds in JavaScript.
         // Preserve their numeric tokens; conformance tests verify the export inventory and digests.
         const vendoredSchema = relativePath.startsWith("contracts/docwen/schemas/");
-        if (!vendoredSchema && `${JSON.stringify(parsed, null, 2)}\n` !== source) {
+        if (vector && JSON.stringify(parsed) !== source) failures.push(relativePath + ": expected compact binding vector");
+        if (!vector && !vendoredSchema && `${JSON.stringify(parsed, null, 2)}\n` !== source) {
           failures.push(`${relativePath}: JSON must use canonical 2-space formatting`);
         }
       } catch {

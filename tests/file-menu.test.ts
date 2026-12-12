@@ -9,7 +9,7 @@ const menuState = vi.hoisted(() => ({
   notices: [] as string[],
 }));
 
-vi.mock("obsidian", () => ({ Modal: class {} }));
+vi.mock("obsidian", () => ({ Modal: class {}, TFile: class {} }));
 vi.mock("../src/host/notices", () => ({ showNotice: (message: string) => menuState.notices.push(message) }));
 vi.mock("../src/utils/suggest-modal", () => ({
   pickItem: (_app: unknown, items: Array<{ id: string; label: string }>, _placeholder: string, signal: AbortSignal) =>
@@ -413,3 +413,30 @@ function expectValidSections(menu: FakeMenu): void {
     expect(menu.entries[index] === "separator" && menu.entries[index - 1] === "separator").toBe(false);
   }
 }
+
+it("keeps the multi-selection order and rejects moved notes or mixed types", async () => {
+  const { registerFileMenu } = await import("../src/app/register-file-menu");
+  const { TFile } = await import("obsidian");
+  const notes = ["z.md", "a.md"].map(path => Object.assign(new TFile(), { path, extension: "md" }));
+  const registry = new Map(notes.map(note => [note.path, note]));
+  const combine = vi.fn();
+  let open!: (menu: FakeMenu, files: typeof notes) => void;
+  registerFileMenu({
+    register: vi.fn(), registerEvent: vi.fn(), app: {
+      workspace: { on: (key: string, callback: typeof open) => { if (key === "files-menu") open = callback; } },
+      vault: { getFileByPath: (name: string) => registry.get(name) },
+    },
+  } as never, { exports: { combine } } as never);
+  const menu = new FakeMenu();
+  open(menu, notes);
+  notes.reverse();
+  menu.items[0].click!();
+  expect(combine).toHaveBeenCalledWith([notes[1], notes[0]]);
+  registry.clear();
+  menu.items[0].click!();
+  expect(combine).toHaveBeenCalledTimes(1);
+  const mixed = new FakeMenu();
+  notes[0].extension = "png";
+  open(mixed, notes);
+  expect(mixed.items).toHaveLength(0);
+});

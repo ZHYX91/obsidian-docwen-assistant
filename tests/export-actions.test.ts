@@ -1,3 +1,4 @@
+import type { ConvertRequest } from "../src/docwen/client";
 import { resolve } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OperationWarning } from "../src/docwen/operation-outcome";
@@ -10,7 +11,7 @@ const state = vi.hoisted(() => ({
   pickerItems: [] as Array<{ id: string }>,
   choose: undefined as ((item: { id: string } | null) => void) | undefined,
   openDialog: vi.fn(),
-  getDeclaredMarkdownInputs: vi.fn(),
+  markdownPart: vi.fn(),
   contentSha256: "a".repeat(64),
   afterSnapshot: vi.fn<() => OperationWarning[]>(),
 }));
@@ -49,7 +50,7 @@ vi.mock("../src/host/vault-read-snapshot", () => ({
         publish: <U>(commit: () => Promise<U>) => Promise<U>;
         sourceInput: unknown;
         inputs: unknown[];
-        getDeclaredMarkdownInputs: () => Promise<{ inputs: unknown[] }>;
+        markdownPart: () => Promise<unknown>;
       }) => Promise<T>,
     ): Promise<{ value: T; warnings: OperationWarning[] }> {
       const sourceInput = {
@@ -59,25 +60,15 @@ vi.mock("../src/host/vault-read-snapshot", () => ({
         logicalPath: "note.md",
         mediaType: "text/markdown",
       };
-      const declaredInputs = [
-        sourceInput,
-        {
-          path: "D:\\Temp\\linked-1.png",
-          kind: "resource",
-          role: "linked_resource",
-          logicalPath: "assets/chart.png",
-          mediaType: "image/png",
-        },
-      ];
       const contentSha256 = state.contentSha256;
-      state.getDeclaredMarkdownInputs.mockResolvedValue({ inputs: declaredInputs, resourceBindings: { authored_sha256: contentSha256, images: [{ authored_token: "![[chart.png]]", logical_path: "assets/chart.png" }] } });
+      state.markdownPart.mockResolvedValue({ sha256: contentSha256, text: "![[chart.png]]" });
       const value = await work({
         inputPath: "D:\\Temp\\input.bin",
         contentSha256,
         publish: async (commit) => commit(),
         sourceInput,
         inputs: [sourceInput],
-        getDeclaredMarkdownInputs: state.getDeclaredMarkdownInputs,
+        markdownPart: state.markdownPart,
       });
       return { value, warnings: state.afterSnapshot() };
     }
@@ -138,7 +129,7 @@ describe("ExportActions optimization discovery", () => {
     await actions.toDocx({ path: "note.bin", name: "note.bin" } as never);
 
     expect(docwen.optimizations).not.toHaveBeenCalled();
-    expect(state.getDeclaredMarkdownInputs).not.toHaveBeenCalled();
+    expect(state.markdownPart).not.toHaveBeenCalled();
     expect(docwen.convert).toHaveBeenCalledOnce();
     expect(state.notices).toEqual(["noticeExportSuccess:note.docx"]);
   });
@@ -308,6 +299,12 @@ describe("ExportActions optimization discovery", () => {
   });
 });
 
+async function simulatePlan(request: ConvertRequest, signal: AbortSignal) {
+  const accepted = await request.markdown!.review({} as never, [], [], signal);
+  if (!accepted) throw new DOMException("cancelled", "AbortError");
+  return { output: "note.docx", warnings: [] };
+}
+
 describe("ExportActions document proofreading", () => {
   beforeEach(() => {
     resetState();
@@ -319,7 +316,7 @@ describe("ExportActions document proofreading", () => {
     const signal = new AbortController().signal;
     const docwen = {
       validate: vi.fn(),
-      convert: vi.fn().mockResolvedValue({ output: "note.docx", warnings: [] }),
+      convert: vi.fn().mockImplementation(simulatePlan),
     };
     const settings = {
       ...markdownSettings(mode !== "disabled"),
@@ -332,7 +329,7 @@ describe("ExportActions document proofreading", () => {
     expect(docwen.validate).not.toHaveBeenCalled();
     const request = docwen.convert.mock.calls[0][0];
     expect(request.checks).toEqual(mode === "disabled" ? undefined : mode === "all" ? ["all"] : mode === "none" ? ["none"] : ["typo"]);
-    expect(vi.mocked(confirmExport).mock.lastCall?.[1].at(-1)?.label).toBe("settingsProofreadOnConvert");
+    expect(vi.mocked(confirmExport).mock.lastCall?.[1].map(item => item.label)).toContain("settingsProofreadOnConvert");
     expect(state.notices).toEqual(["noticeExportSuccess:note.docx"]);
   });
 
@@ -411,18 +408,15 @@ describe("ExportActions document proofreading", () => {
 
     await actions.toDocx({ path: "note.md", name: "note.md" } as never);
 
-    expect(state.getDeclaredMarkdownInputs).toHaveBeenCalledOnce();
+    expect(state.markdownPart).toHaveBeenCalledOnce();
     expect(docwen.convert).toHaveBeenCalledWith(expect.objectContaining({
       inputs: [
         expect.objectContaining({ role: "source", mediaType: "text/markdown" }),
-        expect.objectContaining({ role: "linked_resource", mediaType: "image/png" }),
       ],
       capabilityId: "convert.markdown_source.to_docx",
       selectedCapability,
       cleanNumbering: "remove",
-      markdownResourceBindings: expect.objectContaining({
-        images: [{ authored_token: "![[chart.png]]", logical_path: "assets/chart.png" }],
-      }),
+      markdown: expect.objectContaining({ parts: [expect.objectContaining({ text: "![[chart.png]]" })] }),
       addNumbering: "legal",
       headingNumberingRenderMode: "word_native",
       outputDirectory: resolve("D:\\Vault"),
@@ -440,24 +434,24 @@ function resetState(): void {
   state.pickerItems = [];
   state.choose = undefined;
   state.openDialog.mockReset().mockResolvedValue({ canceled: false, filePaths: ["D:\\Vault"] });
-  state.getDeclaredMarkdownInputs.mockReset();
+  state.markdownPart.mockReset();
 }
 
 describe("export review before content operations", () => {
   beforeEach(resetState);
 
-  it("starts neither proofreading nor conversion after cancelling review", async () => {
+  it("never executes the prepared plan after cancelling review", async () => {
     const { ExportActions } = await import("../src/actions/export-actions");
     const { confirmExport } = await import("../src/host/export-review");
     vi.mocked(confirmExport).mockResolvedValueOnce(false);
-    const docwen = { optimizations: vi.fn(), validate: vi.fn(), convert: vi.fn() };
+    const docwen = { optimizations: vi.fn(), validate: vi.fn(), convert: vi.fn().mockImplementation(simulatePlan) };
     const actions = new ExportActions(
       {} as never, docwen as never, advisoryCapabilities(markdownCapability()) as never,
       () => markdownSettings(true) as never, advisoryRunner(new AbortController().signal) as never,
     );
-    await actions.toDocx({ path: "note.md", name: "note.md" } as never);
+    await expect(actions.toDocx({ path: "note.md", name: "note.md" } as never)).rejects.toMatchObject({ name: "AbortError" });
     expect(docwen.validate).not.toHaveBeenCalled();
-    expect(docwen.convert).not.toHaveBeenCalled();
+    expect(confirmExport).toHaveBeenCalled();
     expect(state.notices).toEqual([]);
   });
 
@@ -474,7 +468,7 @@ describe("export review before content operations", () => {
     const docwen = {
       optimizations: vi.fn(),
       validate: vi.fn().mockResolvedValue({ issues: [], warnings: [] }),
-      convert: vi.fn().mockResolvedValue({ output: "/results/note.docx", warnings: [] }),
+      convert: vi.fn().mockImplementation(simulatePlan),
     };
     const actions = new ExportActions(
       {} as never, docwen as never, advisoryCapabilities(markdownCapability()) as never,
@@ -609,7 +603,7 @@ describe("export operation ownership", () => {
     } else {
       expect(docwen.convert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         template: "template.one",
-        markdownResourceBindings: expect.objectContaining({ authored_sha256: "b".repeat(64) }),
+        markdown: expect.objectContaining({ parts: [expect.objectContaining({ sha256: "b".repeat(64) })] }),
       }), expect.anything());
     }
   });

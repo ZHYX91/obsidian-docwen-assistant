@@ -12,6 +12,8 @@ Usa Obsidian de escritorio 1.12.7 o posterior en Windows o Linux. En Linux, toda
 
 En Windows, la instalación de la Store se detecta con el alias `docwen.exe`. En modo manual, selecciona la carpeta extraída o un ejecutable (`DocWen.exe` / `DocWenCLI.exe` en Windows, `DocWen` / `DocWenCLI` en Linux). Si la comprobación de conexión pide una actualización, actualiza DocWen y vuelve a probar. Puedes abrir la aplicación de escritorio de DocWen por separado.
 
+**La exportación de Markdown a Word requiere Machine 2.1.** Aunque la conexión funcione, puede que necesites actualizar DocWen. Si aparece el aviso, actualízalo y vuelve a intentarlo.
+
 ## Instalación
 
 ### Instalar DocWen y el complemento
@@ -49,6 +51,10 @@ Los resultados recientes se guardan en una caché de memoria limitada para esta 
 Haz clic con el botón derecho en un archivo y abre **DocWen** para ver las opciones disponibles de exportación, revisión y numeración de títulos. En la paleta de comandos, elige **Comprobar conexión con DocWen**. También puedes iniciar DocWen desde allí sin abrir un archivo.
 
 Elige una plantilla o un preajuste de conversión si se ofrece y, después, una carpeta de salida. Revisa el origen, formato, destino y opciones y pulsa **Exportar**. La ventana usa los ajustes capturados para esa tarea; al cancelar no comienza la conversión. Un DOCX o XLSX único se guarda directamente en la carpeta elegida cuando DocWen devuelve un archivo. Markdown y las salidas agrupadas conservan su propia carpeta con imágenes y adjuntos. Al terminar, pulsa **Abrir carpeta del resultado** en la notificación. Esta acción abre la carpeta que contiene la salida. No se sustituyen archivos ni carpetas existentes.
+
+Selecciona varias notas Markdown en el explorador de archivos, haz clic con el botón derecho y elige **Combinar las notas seleccionadas en un documento de Word**. Selecciona una plantilla y una carpeta de destino. Tanto para una nota como para varias, DocWen identifica primero las imágenes y los enlaces que necesita la plantilla. Assistant comprueba las referencias. Revisa el orden de las notas, el número de imágenes externas y las advertencias. Al confirmar, DocWen crea un único archivo DOCX.
+
+Obsidian determina el orden. Para cambiarlo, cancela y vuelve a seleccionar las notas. Solo la primera nota rellena los campos de la plantilla. Exporta las notas por separado para conservar los campos de cada una.
 
 ## Capturas de pantalla
 

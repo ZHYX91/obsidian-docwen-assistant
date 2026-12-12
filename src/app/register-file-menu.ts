@@ -1,4 +1,4 @@
-import { type Menu, type Plugin, type TAbstractFile } from "obsidian";
+import { TFile, type Menu, type Plugin, type TAbstractFile } from "obsidian";
 
 import type { ExportActions } from "../actions/export-actions";
 import type { GuiActions } from "../actions/gui-actions";
@@ -33,6 +33,19 @@ export interface FileMenuActions {
 export function registerFileMenu(plugin: Plugin, actions: FileMenuActions): void {
   let disposed = false;
   plugin.register(() => { disposed = true; });
+  plugin.registerEvent(plugin.app.workspace.on("files-menu", (menu, selected) => {
+    if (selected.length < 2 || !selected.every((item): item is TFile =>
+      item instanceof TFile && ["md", "markdown"].includes(item.extension.toLowerCase()))) return;
+    const files = [...selected];
+    const paths = files.map(file => file.path);
+    addEntry(menu, actionEntry("contextMenuCombineDocx", "file-output", async () => {
+      if (files.some((file, i) => file.path !== paths[i] || plugin.app.vault.getFileByPath(paths[i]) !== file)) {
+        showNotice(t("contextMenuTargetChanged"));
+        return;
+      }
+      await actions.exports.combine(files);
+    }), true, () => !disposed);
+  }));
   plugin.registerEvent(
     plugin.app.workspace.on("file-menu", (menu: Menu, abstractFile: TAbstractFile) => {
       const targetFile = resolveTargetFile(abstractFile);

@@ -19,9 +19,10 @@ export function buildExportSummary(
   request: ConvertRequest,
   mediaType: string,
   { template, optimization, numberingSchemeName }: ExportResourceLabels = {},
+  effectiveOptions?: Record<string, unknown>,
 ): ExportSummaryRow[] {
   // Resource bindings are validated by the client, not displayed as settings.
-  const options = buildConversionMachineOptions({ ...request, markdownResourceBindings: undefined }, mediaType);
+  const options = effectiveOptions ?? buildConversionMachineOptions(request, mediaType);
   const rows: ExportSummaryRow[] = [
     { label: t("exportReviewSource"), value: request.sourceInput?.logicalPath ?? request.inputs[0].logicalPath },
     { label: t("exportReviewTarget"), value: request.target.toUpperCase() },

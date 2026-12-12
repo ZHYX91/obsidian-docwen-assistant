@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const SHA256_PATTERN = /^[0-9a-f]{64}$/u;
 const DOCWEN_VERSION_PATTERN = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u;
 const MINIMUM_DOCWEN_VERSION = process.platform === "win32" ? "0.23.0" : "0.17.0";
-const ACCEPTANCE_RECEIPT_SCHEMA = "docwen.assistant.package_acceptance.v1";
+const ACCEPTANCE_RECEIPT_SCHEMA = "docwen.assistant.package_acceptance.v2";
 const ACCEPTANCE_RECEIPT_ENV = "DOCWEN_PACKAGE_ACCEPTANCE_RECEIPT";
 const ACCEPTANCE_TOKEN_ENV = "DOCWEN_PACKAGE_ACCEPTANCE_TOKEN";
 const RAW_ACCEPTANCE_ENVIRONMENT = Object.freeze([
@@ -138,8 +138,15 @@ export async function revalidateDocWenCandidateIdentity(expected) {
   return actual;
 }
 
-export async function createPackageAcceptanceReceipt(candidate) {
+function validateScope(scope, version) {
+  if (scope === "bound-export") return;
+  if (scope === "historical-upgrade" && [MINIMUM_DOCWEN_VERSION, "0.24.2"].includes(version)) return;
+  throw new Error("Unknown package acceptance scope or unsupported historical version.");
+}
+
+export async function createPackageAcceptanceReceipt(candidate, scope = "bound-export") {
   const validated = await revalidateDocWenCandidateIdentity(candidate);
+  validateScope(scope, validated.productVersion);
   const directory = await mkdtemp(path.join(tmpdir(), "docwen-assistant-package-receipt-"));
   const receiptPath = path.join(directory, "receipt.json");
   const token = randomBytes(32).toString("hex");
@@ -147,6 +154,7 @@ export async function createPackageAcceptanceReceipt(candidate) {
     schema: ACCEPTANCE_RECEIPT_SCHEMA,
     token_sha256: sha256(Buffer.from(token, "utf8")),
     candidate: {
+      scope,
       binary_path: validated.binaryPath,
       product_version: validated.productVersion,
       sha256: validated.sha256,
@@ -216,6 +224,7 @@ export async function loadPackageAcceptanceReceipt(environment) {
     throw new Error("Packaged acceptance receipt token does not match.");
   }
   if (!isPlainObject(receipt.candidate) || !hasExactKeys(receipt.candidate, [
+    "scope",
     "binary_path",
     "product_version",
     "sha256",
@@ -228,22 +237,30 @@ export async function loadPackageAcceptanceReceipt(environment) {
   if (!timingSafeEqual(expectedBinding, actualBinding)) {
     throw new Error("Packaged acceptance receipt candidate binding does not match.");
   }
-  return validateDocWenCandidateIdentity({
+  validateScope(receipt.candidate.scope, receipt.candidate.product_version);
+  const identity = await validateDocWenCandidateIdentity({
     binaryPath: receipt.candidate.binary_path,
     productVersion: receipt.candidate.product_version,
     sha256: receipt.candidate.sha256,
     sizeBytes: receipt.candidate.size_bytes,
   });
+  return Object.freeze({ ...identity, scope: receipt.candidate.scope });
 }
 
 async function run() {
+  const args = process.argv.slice(2);
+  if (args.length && (args.length !== 1 || args[0] !== "--historical-upgrade")) {
+    throw new Error("Expected no argument or --historical-upgrade.");
+  }
+  const scope = args.length ? "historical-upgrade" : "bound-export";
   const candidate = await validateDocWenPackageCandidate(process.env);
+  process.stdout.write(`DocWen package test scope: ${scope}.\n`);
   process.stdout.write(
     `Pinned DocWen package input: ${candidate.binaryPath} (${candidate.sizeBytes} bytes, ${candidate.sha256}, ${candidate.productVersion}).\n`,
   );
   const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
   const vitestEntrypoint = path.join(repositoryRoot, "node_modules", "vitest", "vitest.mjs");
-  const binding = await createPackageAcceptanceReceipt(candidate);
+  const binding = await createPackageAcceptanceReceipt(candidate, scope);
   try {
     const childEnvironment = Object.fromEntries(
       Object.entries(process.env).filter(([name]) => !RAW_ACCEPTANCE_ENVIRONMENT.some(
@@ -265,14 +282,14 @@ async function run() {
     const postflightCandidate = await revalidateDocWenCandidateIdentity(candidate);
     const postflightReceipt = await loadPackageAcceptanceReceipt(childEnvironment);
     if (postflightReceipt === null) throw new Error("Packaged acceptance receipt disappeared after execution.");
-    if (!sameCandidateIdentity(postflightCandidate, postflightReceipt)) {
+    if (postflightReceipt.scope !== scope || !sameCandidateIdentity(postflightCandidate, postflightReceipt)) {
       throw new Error("Packaged acceptance receipt changed candidate identity during execution.");
     }
     if (result.error) throw result.error;
     if (result.status !== 0) {
       throw new Error(`Packaged DocWen acceptance failed with exit code ${String(result.status)}.`);
     }
-    process.stdout.write("Packaged DocWen candidate identity remained exact after acceptance.\n");
+    process.stdout.write(`DocWen package identity remained exact after ${scope} checks.\n`);
   } finally {
     await rm(binding.directory, { recursive: true, force: true });
   }
@@ -298,6 +315,7 @@ function sha256(value) {
 
 function acceptanceBindingSha256(token, candidate) {
   const canonicalCandidate = JSON.stringify({
+    scope: candidate.scope,
     binary_path: candidate.binary_path,
     product_version: candidate.product_version,
     sha256: candidate.sha256,

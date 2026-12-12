@@ -1,17 +1,25 @@
 import { createHash } from "node:crypto";
-import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { inflateRawSync } from "node:zlib";
 
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { MARKDOWN_SOURCE_LIMIT_BYTES, verifyText } from "@zhyx91/docwen-machine-client";
 
 import { DocWenCapabilityService, DocWenClient, DocWenMachineClient, type TaskInput } from "../src/docwen";
 import { loadPackageAcceptanceReceipt } from "../scripts/run-docwen-package-acceptance.mjs";
 
-vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class TFile {} }));
+vi.mock("obsidian", () => ({
+  MarkdownView: class MarkdownView {}, TFile: class TFile {}, FileSystemAdapter: class FileSystemAdapter {},
+}));
 
 const packageBinding = await loadPackageAcceptanceReceipt(process.env);
+const historical = packageBinding?.scope === "historical-upgrade";
+const upgradeRequired = {
+  code: "cli_incompatible_version",
+  details: { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } },
+};
 const formatFixtures = join(import.meta.dirname, "../acceptance/fixtures/Formats");
 const formatFixtureNames = (await readdir(formatFixtures)).filter((name) => /^\d{2}-/u.test(name)).sort();
 
@@ -19,6 +27,13 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
   let root: string;
   let machine: DocWenMachineClient;
   let client: DocWenClient;
+
+  async function wordTemplate() {
+    const templates = await client.templates("docx");
+    const template = templates.find(item => item.name === "English General Template") ?? templates.find(item => item.isDefault);
+    if (!template) throw new Error("Expected an enabled Word template from the pinned Core.");
+    return template.id;
+  }
 
   beforeAll(async () => {
     if (packageBinding === null) throw new Error("Packaged acceptance requires a wrapper-bound receipt.");
@@ -108,7 +123,8 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
     expect(await readFile(output, "utf8")).toContain("Title");
   }, 120_000);
 
-  it("publishes one DOCX directly and round-trips extended headings and note domains into a Markdown document node", async () => {
+  it(historical ? "requires an upgrade before reviewing or exporting Markdown"
+    : "publishes one DOCX directly and round-trips extended headings and note domains into a Markdown document node", async () => {
     const caseRoot = join(root, "extended-heading-note-roundtrip");
     const source = join(caseRoot, "authored.md");
     const markdownParent = join(caseRoot, "published");
@@ -138,14 +154,35 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
       logicalPath: "notes/authored.md",
       mediaType: "text/markdown",
     };
-    const generated = await client.convert({
+    const data = Buffer.from(authored);
+    const part = await verifyText({ input_id: "input.source.1", sha256: sha256(data), size_bytes: data.length }, data, {
+      signal: new AbortController().signal,
+      maxBytes: MARKDOWN_SOURCE_LIMIT_BYTES,
+      sha256: bytes => sha256(Buffer.from(bytes)),
+    });
+    const review = vi.fn(async () => true);
+    const resolve = vi.fn(async () => ({ items: [], inputs: [], hashes: [], check: async () => {} }));
+    const conversion = client.convert({
       sourceInput,
       inputs: [sourceInput],
+      template: await wordTemplate(),
+      markdown: { parts: [part], review, resolve },
       outputDirectory: caseRoot,
       target: "docx",
       capabilityId: "convert.markdown_source.to_docx",
       markdownExtensions: { input: { structural_tables: true, captions_references: true, extended_headings: true, typed_endnotes: true } },
     });
+    if (historical) {
+      await expect(conversion).rejects.toMatchObject(upgradeRequired);
+      expect(resolve).not.toHaveBeenCalled();
+      expect(review).not.toHaveBeenCalled();
+      expect((await readdir(caseRoot)).sort()).toEqual(["authored.md", "published"]);
+      expect(await readFile(source, "utf8")).toBe(authored);
+      return;
+    }
+    const generated = await conversion;
+    expect(review).toHaveBeenCalledOnce();
+    expect(resolve).toHaveBeenCalledOnce();
     const docx = generated.output;
     expect(generated.outputs).toEqual([docx]);
     expect(dirname(docx)).toBe(await realpath(caseRoot));
@@ -202,12 +239,13 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
     expect(restored).not.toMatch(/\[\^endnote-/u);
   }, 240_000);
 
-  it("exports a cross-folder Wiki image between empty properties and a later rule through the packaged source route", async () => {
+  it(historical ? "requires an upgrade before reading a linked image or publishing a document"
+    : "binds a cross-folder Wiki image between empty properties and a later rule", async () => {
     const source = join(root, "physical-source", "typed-source.md");
-    const linked = join(root, "declared-pool", "typed linked.png");
+    const linked = join(root, "assets", "typed linked.png");
     const decoy = join(root, "physical-source", "assets", "typed linked.png");
     await mkdir(join(root, "physical-source", "assets"), { recursive: true });
-    await mkdir(join(root, "declared-pool"), { recursive: true });
+    await mkdir(join(root, "assets"), { recursive: true });
     const sourceBytes = Buffer.from("---\n---\n# Typed input\n\n![[typed linked.png]]\n\n---\nEnd\n", "utf8");
     const declaredBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGP8zwACTGCSAQANHQEDgslx/wAAAABJRU5ErkJggg==", "base64");
     const decoyBytes = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEklEQVR4nGNkYPjPwMDAxAAGAAsfAQMU4wsAAAAAAElFTkSuQmCC", "base64");
@@ -220,10 +258,15 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
       { path: decoy, bytes: decoyBytes, sha256: sha256(decoyBytes) },
     ];
 
-    const { TFile } = await import("obsidian");
+    const { TFile, FileSystemAdapter } = await import("obsidian");
     const { VaultReadSnapshot } = await import("../src/host/vault-read-snapshot");
+    const { prepareMarkdown } = await import("../src/host/markdown-selection");
     const note = Object.assign(new TFile(), { path: "notes/typed-source.md", extension: "md" });
-    const image = Object.assign(new TFile(), { path: "assets/typed linked.png", extension: "png" });
+    const info = await stat(linked);
+    const image = Object.assign(new TFile(), {
+      path: "assets/typed linked.png", extension: "png",
+      stat: { size: info.size, mtime: info.mtimeMs, ctime: info.ctimeMs },
+    });
     const vaultFiles = new Map([
       [note.path, { file: note, physicalPath: source }],
       [image.path, { file: image, physicalPath: linked }],
@@ -231,13 +274,17 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
     const token = "![[typed linked.png]]";
     const authored = sourceBytes.toString("utf8");
     const start = authored.indexOf(token);
+    let imageReads = 0;
     const app = {
       workspace: { getLeavesOfType: () => [] },
       vault: {
+        adapter: Object.assign(new FileSystemAdapter(), { getBasePath: () => root }),
+        getName: () => "Isolated package fixture",
         getFileByPath: (filePath: string) => vaultFiles.get(filePath)?.file ?? null,
         readBinary: async (file: typeof note) => {
           const record = vaultFiles.get(file.path);
           if (record?.file !== file) throw new Error("Cannot read an unregistered Vault file.");
+          if (file === image) imageReads++;
           return Uint8Array.from(await readFile(record.physicalPath)).buffer;
         },
       },
@@ -247,25 +294,44 @@ describe.skipIf(packageBinding === null)("fixed packaged DocWen Machine v2", () 
       },
       get plugins(): never { throw new Error("Source conversion must not consult Number Suite state"); },
     };
-    const completed = await new VaultReadSnapshot(app as never).run(note, new AbortController().signal, async (snapshot) => {
-      const declared = await snapshot.getDeclaredMarkdownInputs();
-      expect(declared?.resourceBindings?.authored_sha256).toBe(sha256(sourceBytes));
+    const signal = new AbortController().signal;
+    const before = (await readdir(root)).sort();
+    const review = vi.fn(async () => true);
+    const conversion = new VaultReadSnapshot(app as never).run(note, signal, async (snapshot) => {
+      expect(snapshot.contentSha256).toBe(sha256(sourceBytes));
+      const prepared = await prepareMarkdown(app as never, [note], [snapshot], snapshot.sourceInput, signal,
+        () => expect(app.vault.getFileByPath(note.path)).toBe(note), review);
       const service = new DocWenCapabilityService(client);
       const capability = await service.requireAction(snapshot.sourceInput, "convert");
       const route = service.requireConversionRoute(capability, "docx");
-      service.requireTaskInputs(route, declared!.inputs);
+      service.requireTaskInputs(route, [prepared.input]);
       return client.convert({
         sourceInput: snapshot.sourceInput,
-        inputs: declared!.inputs,
-        markdownResourceBindings: declared!.resourceBindings,
+        inputs: [prepared.input],
+        markdown: prepared.markdown,
+        template: await wordTemplate(),
+        publish: async (_, commit) => {
+          await prepared.check();
+          return snapshot.publish(guard => commit(() => { guard(); prepared.assertCurrent(); }));
+        },
         supportedOptions: route.options,
         selectedCapability: route.capability,
         outputDirectory: root,
         target: "docx",
         capabilityId: route.capabilityId,
-      });
+      }, signal);
     });
-    const generated = completed.value;
+    if (historical) {
+      await expect(conversion).rejects.toMatchObject(upgradeRequired);
+      expect(imageReads).toBe(0);
+      expect(review).not.toHaveBeenCalled();
+      expect((await readdir(root)).sort()).toEqual(before);
+      for (const input of originalInputs) expect(sha256(await readFile(input.path))).toBe(input.sha256);
+      return;
+    }
+    const generated = (await conversion).value;
+    expect(imageReads).toBeGreaterThan(0);
+    expect(review).toHaveBeenCalledOnce();
     const output = generated.output;
     expect(generated.outputs).toEqual([output]);
     expect(dirname(output)).toBe(await realpath(root));

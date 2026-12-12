@@ -9,18 +9,18 @@ translation_status: source
 
 ## 产品定位
 
-DocWen Assistant 是 Windows 与 Linux 桌面端 Obsidian 插件，将当前笔记或用户明确选择的 Vault 文件连接到本机的 DocWen · 博文简记。Windows 支持 Microsoft Store 自动检测或手动包路径；Linux 使用手动包路径。它面向希望在 Obsidian 中启动 DocWen、转换文档、管理单文件标题编号和查看校对建议的用户。
+DocWen Assistant 是 Windows 与 Linux 桌面端 Obsidian 插件，将当前笔记或用户明确选中的一个或多个 Vault 文件连接到本机的 DocWen · 博文简记。Windows 支持 Microsoft Store 自动检测或手动包路径；Linux 使用手动包路径。它面向希望在 Obsidian 中启动 DocWen、转换文档、管理单文件标题编号和查看校对建议的用户。
 
 ## 兼容性前提
 
-插件要求 Windows 或 Linux 桌面端、Obsidian 1.12.7 或更高版本，以及 Windows 上的 DocWen 0.23.0 或更高版本（Linux 为 0.17.0 或更高版本）。Windows 可使用 Microsoft Store 安装版或完整解压的便携包；Linux 使用手动选择的完整解压包。Linux 上的所有导出都要求 x64，包括单个 DOCX 或 XLSX。DocWen 返回输出形式前，助手就会检查文件系统能否安全创建结果目录而不覆盖已有内容。转换、校对、编号、发现和连接检查只接受 `docwen.machine.v2` 和 `docwen.artifact_bundle.v3`；其他 Bundle schema、低于最低产品版本以及不兼容的进程信封均失败关闭。启动或打开 DocWen 使用独立的本机 `gui open --json` 控制命令，不以 Machine 协商成功作为打开桌面应用的前提。
+Machine 2.0 连接检查通过后，单篇或合编 Markdown 导出为 Word 仍需 Machine 2.1 的资源分析与绑定转换能力。缺少支持时提示升级，不退回旧导出方式。插件要求 Windows 或 Linux 桌面端、Obsidian 1.12.7 或更高版本，以及 Windows 上的 DocWen 0.23.0 或更高版本（Linux 为 0.17.0 或更高版本）。Windows 可使用 Microsoft Store 安装版或完整解压的便携包；Linux 使用手动选择的完整解压包。Linux 上的所有导出都要求 x64，包括单个 DOCX 或 XLSX。DocWen 返回输出形式前，助手就会检查文件系统能否安全创建结果目录而不覆盖已有内容。转换、校对、编号、发现和连接检查只接受 `docwen.machine.v2` 和 `docwen.artifact_bundle.v3`；其他 Bundle schema、低于最低产品版本以及不兼容的进程信封均失败关闭。启动或打开 DocWen 使用独立的本机 `gui open --json` 控制命令，不以 Machine 协商成功作为打开桌面应用的前提。
 
 ## 核心能力
 
 - 左侧图标和独立命令打开或聚焦通用助手侧栏；无文件或尚未配置 DocWen 时也可打开，重复打开保留有效结果与视图状态。
 - 侧栏在同一页中将操作放在上方、校对放在下方，不常驻重复文件名与路径；按钮在空间足够时按两列排列，窄栏与长翻译按需换行。
 - 导出当前文件、打开博文简记或在博文简记中打开当前文件；点击时重新核对侧栏所属窗口的当前文件，右键菜单与命令面板入口保留。
-- 根据文件检查和 Machine capability 提供 Word、Excel、Markdown 导出；
+- 根据文件检查和 Machine 能力提供 Word、Excel、Markdown 导出。用户可选择 2 至 256 篇 Markdown 笔记，按 Obsidian 提供的顺序合编为一个 DOCX。模板字段只取自第一篇笔记。
 - 为一个 Markdown 文件添加或删除标题编号；
 - 在只读侧栏展示 Markdown 校对结果，并在当前 Vault 的有容量限制的内存缓存中保留最近结果；
 - 侧栏随当前笔记切换，有匹配的缓存时恢复结果，否则明确显示尚未校对或需要重新校对；切换不自动运行校对，开始或重新校对只处理当前笔记；
@@ -29,7 +29,7 @@ DocWen Assistant 是 Windows 与 Linux 桌面端 Obsidian 插件，将当前笔�
 
 ## 数据与写入边界
 
-插件只为用户选择的文件创建隔离快照：优先读取按路径唯一匹配的已打开 Markdown 编辑器内容（包括后台分栏中的未保存正文），文件关闭时才读取 Vault；同一路径打开多个编辑器则失败关闭。插件不为 DocWen 枚举整个 Vault，也不上传文档。Markdown 转 DOCX 时，通过 Obsidian 宿主 API 解析声明的图片与普通本地 Wiki 导航。Wiki 标记要求精确的缓存记录。缺少图片嵌入记录时，本地引用式图片可使用当前解析的定义，带明确相对路径的行内 Markdown 图片可从来源笔记所在目录按精确路径读取。记录冲突或陈旧时仍会中止导出。Obsidian 已确定的图片字节封装为中性资源；普通 Wiki 链接封装为经源哈希认证的 `obsidian://` 导航绑定，指向已确定的笔记、标题或块。不读取链接笔记正文，不展开内容嵌入，也不向 DocWen 暴露 Vault 的绝对路径。缺失、过大或不支持的图片失败关闭；所选 capability 未声明必要的绑定选项时也失败关闭。导出目标必须由用户明确选择；校对不改写源笔记；独立编号操作只在源快照和目标身份仍一致时，通过 Obsidian Editor 或 Vault API 一次提交。CLI 不直接写 Vault 路径。
+只为选中的文件创建快照。每篇笔记优先使用按路径唯一匹配的 Markdown 编辑器内容，包括后台分栏中的未保存正文。文件关闭时读取 Vault，同一路径有多个编辑器时停止。选择模板和输出目录后，重新读取同一批已登记的笔记，分析、确认与转换共用这份快照。只解析模板实际需要的引用，并按来源笔记分别处理。核实全部目标后才读取外部图片。助手不枚举 Vault，不上传文档，不读取链接笔记正文，不展开内容嵌入，也不向博文简记透露 Vault 绝对路径。分析文件只在私有目录中使用，仅将确认后的结果保存到所选目录。校对不改写笔记。独立编号操作仅在来源与目标身份仍匹配时通过 Obsidian 提交一次。CLI 不直接写入 Vault 路径。
 
 校对结果缓存不写入笔记、工作区布局或 `data.json`。同一次插件运行中关闭并重新打开侧栏可恢复仍有效的结果，重载或卸载插件、重启 Obsidian 后清空。正文摘要必须覆盖未保存编辑与阅读视图当前文本，不能只依赖磁盘修改时间。已知规则或 Core 连接环境变化使结果失效；Core 外部词库或配置的修订并非总能自动感知，手动重新校对必须绕过结果缓存。
 

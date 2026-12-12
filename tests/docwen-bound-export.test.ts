@@ -1,0 +1,161 @@
+import { host } from "./markdown-host-fixture";
+import { PassThrough } from "node:stream";
+import { writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import * as path from "node:path";
+import { afterEach, expect, it, vi } from "vitest";
+import { parseJsonObject } from "@zhyx91/docwen-machine-client";
+import catalog from "../contracts/docwen/fixtures/valid/machine.markdown-bound.response.json";
+import sample from "../contracts/docwen/fixtures/valid/markdown-resource-requests.segments.json";
+import { MachineOwner } from "../src/docwen/machine-owner";
+import { DocWenMachineClient, type MachineTaskRequest, type JsonObject } from "../src/docwen/machine-client";
+import { DocWenClient } from "../src/docwen/client";
+import { conflictPositions } from "../src/host/markdown-selection";
+import { digest } from "../src/docwen/bound-export";
+import { bindMarkdownResources } from "../src/host/declared-markdown-snapshot";
+import { encodeMachineFrame, methods } from "./machine-fixtures";
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+const token = "![[a.png]]";
+async function scenario(mode = "ok") {
+  const fixture = await host([token, token]);
+  for (const index of [0, 1]) {
+    await fixture.add("note" + index + "/a.png");
+    fixture.request(index, token, "a.png");
+  }
+  const stdout = new PassThrough();
+  const stderr = new PassThrough();
+  const plans: MachineTaskRequest[] = [];
+  const executions: string[] = [];
+  let resolveExit: () => void;
+  const exit = new Promise(resolve => { resolveExit = () => resolve({ code: 0, signal: null }); });
+  const stop = async () => { stdout.end(); stderr.end(); resolveExit(); };
+  const send = (message: JsonObject) => queueMicrotask(() => { stdout.write(encodeMachineFrame({ jsonrpc: "2.0", ...message })); });
+  const write = async (frame: Uint8Array) => {
+    const bytes = Buffer.from(frame);
+    const { id, method, params } = parseJsonObject(bytes.subarray(bytes.indexOf("\r\n\r\n") + 4));
+    const reply = (result: unknown) => send({ id, result });
+    if (method === "initialize") return reply({
+      protocol: { name: "docwen.machine", major: 2, minor: mode === "old" ? 0 : 1 },
+      server: { name: "DocWen", version: "1.0.0" }, artifact_bundle_schema: "docwen.artifact_bundle.v3",
+      methods, features: { progress: true, cancellation: true }, max_concurrent_tasks: 1,
+    });
+    if (method === "capability/list") return reply(mode === "missing" ? { ...catalog.result, capabilities: catalog.result.capabilities.slice(0, 1) } : catalog.result);
+    if (method === "task/plan") plans.push(params as unknown as MachineTaskRequest);
+    const current = plans.at(-1)!;
+    if (mode === "fence") {
+      const input = current.inputs[0];
+      const details = {
+        source: { ...sample.source, input_id: input.input_id, sha256: input.sha256 },
+        locations: [{ segment_id: "s2", range: { start: 12, end: 16 } }],
+      };
+      return send({ id, error: { code: -32602, message: "invalid", data: { task_error: {
+        category: "invalid_request", code: "segment_unclosed_fence", message: "private", retryable: false, details,
+      } } } });
+    }
+    const capability = catalog.result.capabilities.find(item => item.capability_id === current.capability_id)!;
+    const defaults = Object.fromEntries(Object.entries(capability.options_schema.properties)
+      .flatMap(([key, rule]) => "default" in rule ? [[key, rule.default]] : []));
+    const analysis = plans.length === 1;
+    if (method === "task/plan") return reply({
+      plan_id: "plan." + plans.length, capability_id: current.capability_id,
+      effective_options: { ...defaults, ...current.options, markdown_extensions: sample.markdown_extensions },
+      warnings: [], limitations: [], requires_confirmation: !analysis, output_shape: capability.output_shape,
+    });
+    if (method !== "task/execute") throw new Error("Unexpected method");
+    executions.push(current.capability_id);
+    const task_id = "task." + plans.length;
+    reply({ task_id, state: "accepted" });
+    const source = current.inputs[0];
+    const locator = analysis ? "analysis.json" : "book.docx";
+    const data = Buffer.from(analysis ? JSON.stringify({
+      ...sample, source: { ...sample.source, input_id: source.input_id, sha256: mode === "stale" ? "0".repeat(64) : source.sha256 },
+      source_segments: current.options.source_segments,
+      requests: [0, 12].map((start, i) => ({
+        id: "r" + (i + 1), segment_id: "s" + (i + 1), kind: "image", syntax: "wiki", target: "a.png",
+        range: { start, end: start + 10 }, target_range: { start: start + 3, end: start + 8 }, token_sha256: digest(Buffer.from(token)),
+      })),
+    }) : "document");
+    writeFileSync(path.join(current.output.staging_root.path, locator), data);
+    send({ method: "task/completed", params: {
+      task_id, sequence: 1, diagnostics: [], metrics: { duration_ms: 1, input_bytes: 1, output_bytes: data.length },
+      bundle: {
+        schema: "docwen.artifact_bundle.v3", bundle_id: "bundle." + plans.length, task_id,
+        producer: { name: "DocWen", product_version: "1.0.0", machine_protocol: "docwen.machine.v2" },
+        layout_schema: "docwen.artifact_layout.v1",
+        entries: [{ artifact_id: "artifact.1", role: "primary", ordinal: 0, preferred: true }], relations: [],
+        artifacts: [{ artifact_id: "artifact.1", kind: "document", locator, logical_path: locator,
+          suggested_name: locator, media_type: capability.output_media_types[0], sha256: digest(data), size_bytes: data.length }],
+      },
+    } });
+  };
+  const create = vi.spyOn(MachineOwner, "create").mockReturnValue({
+    stdout, stderr, exit, write, ready: Promise.resolve(), endInput: stop, terminate: stop, confirmStopped: async () => true,
+  } as unknown as MachineOwner);
+  const client = new DocWenClient(new DocWenMachineClient(() => "fixture", () => "en"));
+  const file = path.join(fixture.root, "combined.md");
+  writeFileSync(file, token + "\n\n" + token);
+  const review = vi.fn(async () => {
+    if (mode === "changed") writeFileSync(path.join(fixture.root, "note1/a.png"), "edited");
+    return mode !== "cancel";
+  });
+  const run = () => client.convert({
+    target: "docx", template: sample.consumption.template_id, outputDirectory: fixture.root,
+    inputs: [{ role: "source", logicalPath: "combined.md", path: file, kind: "document", mediaType: "text/markdown" }],
+    markdown: {
+      parts: fixture.parts, review,
+      resolve: (analysis, signal) => bindMarkdownResources(fixture.app, fixture.files, fixture.parts, analysis, fixture.root, signal),
+    },
+  }, fixture.controller.signal);
+  return { run, review, plans, executions, create, fixture };
+}
+
+it("binds identical tokens to distinct note-local resources within one 2.1 session", async () => {
+  const test = await scenario();
+  const result = await test.run();
+  expect(await readFile(result.output, "utf8")).toBe("document");
+  expect(test.create).toHaveBeenCalledTimes(1);
+  expect(test.executions).toEqual(["analyze.markdown_source.resources", "convert.markdown_bound.to_docx"]);
+  expect(test.plans[0].inputs).toHaveLength(1);
+  expect(test.plans[1].inputs.slice(1).map(input => input.logical_path)).toEqual(["note0/a.png", "note1/a.png"]);
+  expect(test.plans[0].output.staging_root.path).not.toBe(test.plans[1].output.staging_root.path);
+  expect(test.review).toHaveBeenCalledTimes(1);
+});
+
+it.each(["old", "missing"])("requires an upgrade before binding for %s capabilities", async mode => {
+  const test = await scenario(mode);
+  await expect(test.run()).rejects.toMatchObject({ code: "cli_incompatible_version", details: { sentProtocol: { minor: 1 } } });
+  expect(test.plans).toHaveLength(0);
+  expect(test.fixture.readBinary).not.toHaveBeenCalled();
+});
+
+it.each(["stale", "cancel", "changed"])("stops before conversion on %s", async mode => {
+  const test = await scenario(mode);
+  await expect(test.run()).rejects.toThrow();
+  expect(test.executions).toEqual(["analyze.markdown_source.resources"]);
+  expect(test.review).toHaveBeenCalledTimes(mode === "stale" ? 0 : 1);
+  if (mode === "stale") expect(test.fixture.readBinary).not.toHaveBeenCalled();
+});
+
+it("maps both conflicting segments to the frozen notes using UTF-16 columns", async () => {
+  const { parts, files } = await host(["😀\r\ntag", "😀tag"]);
+  const paths = files.map(file => file.path);
+  expect(conflictPositions(parts, paths, {
+    source: { ...sample.source, encoding: "utf-8", coordinate_system: "unicode_code_point", offset_base: 0, range_end: "exclusive" },
+    locations: [
+      { segment_id: "s1", range: { start: 3, end: 6 } },
+      { segment_id: "s2", range: { start: 9, end: 12 } },
+    ],
+  })).toEqual(["note0/source.md:2:1", "note1/source.md:1:3"]);
+});
+
+it("preserves a verified fence location without exposing the server message or reading attachments", async () => {
+  const test = await scenario("fence");
+  await expect(test.run()).rejects.toMatchObject({
+    code: "segment_unclosed_fence", message: "DocWen rejected the operation.",
+    segmentEvidence: { locations: [{ segment_id: "s2", range: { start: 12, end: 16 } }] },
+  });
+  expect(test.fixture.readBinary).not.toHaveBeenCalled();
+  expect(test.executions).toHaveLength(0);
+});

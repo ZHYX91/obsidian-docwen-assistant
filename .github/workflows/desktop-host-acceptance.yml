@@ -27,6 +27,7 @@ on:
     paths:
       - .github/workflows/desktop-host-acceptance.yml
       - acceptance/desktop/**
+      - acceptance/fixtures/Formats/01-docx.docx
       - src/**
       - native/**
       - scripts/**
@@ -60,9 +61,8 @@ jobs:
       DESKTOP_PEER_COMMITS: ${{ inputs.peer_commits || '' }}
       OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
       OBSIDIAN_SETTINGS_SCREENSHOTS: ${{ inputs.settings_screenshots || 'representative' }}
-      # Retire this source default once a verified release with the Wiki
-      # escape fix passes the same checks on all three pinned hosts.
-      DOCWEN_SOURCE_CORE_SHA: ${{ matrix.core == 'source' && (inputs.source_core_sha || 'bf9dd7a37b7e0e9ea8fd80f77906c35e2e7bdfcd') || '' }}
+      # Test Machine 2.1 on a fixed source revision and upgrade guidance on the public 2.0 CLI.
+      DOCWEN_SOURCE_CORE_SHA: ${{ matrix.core == 'source' && (inputs.source_core_sha || '85a57b0c575f6a18cb13d4437e56dbada899f0be') || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

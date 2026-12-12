@@ -100,7 +100,7 @@ describe("export summary", () => {
     const rows = buildExportSummary(request({
       template: `template.docx.${"a".repeat(64)}`, cleanNumbering: "remove", addNumbering: "scheme.not.supported",
       supportedOptions: ["template_name", "remove_numbering"],
-      markdownResourceBindings: { authored_sha256: "a".repeat(64), images: [{ authored_token: "private token", logical_path: "private-image.png" }] },
+      markdown: { parts: [{ text: "private token" }] } as never,
     }), "text/markdown", { template: { id: `template.docx.${"a".repeat(64)}`, name: "Letter", origin: "builtin" } });
     expect(rows).toContainEqual({ label: t("exportReviewTemplate"), value: `Letter · ${t("pickerTemplateBuiltin")}` });
     expect(rows).toContainEqual({ label: t("settingsCleanNumbering"), value: t("settingsNumberingRemove") });

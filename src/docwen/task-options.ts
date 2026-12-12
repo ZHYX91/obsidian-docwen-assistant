@@ -20,7 +20,7 @@ export function buildConversionMachineOptions(request: ConvertRequest, inputMedi
     const proofread = proofreadOptions(request.checks);
     if (
       request.target !== "docx" || inputMediaType !== CONVERSION_MEDIA_TYPES.md
-      || capability?.capability_id !== "convert.markdown_source.to_docx"
+      || (capability?.capability_id !== "convert.markdown_source.to_docx" && capability?.capability_id !== "convert.markdown_bound.to_docx")
       || !accepts("proofread") || schema.type !== "object" || schema.additionalProperties !== false
       || Object.keys(proofread).length !== 4
       || Object.keys(proofread).some((key) => !isJsonObject(properties[key]) || properties[key].type !== "boolean")
@@ -32,12 +32,6 @@ export function buildConversionMachineOptions(request: ConvertRequest, inputMedi
 
   setOption("template_name", request.template);
   setOption("markdown_extensions", request.markdownExtensions);
-  if (request.markdownResourceBindings !== undefined) {
-    if (!accepts("markdown_resource_bindings")) {
-      throw new LocalCliError("cli_input_invalid", "This DocWen capability cannot bind authored Markdown resources.");
-    }
-    setOption("markdown_resource_bindings", request.markdownResourceBindings);
-  }
   if (request.target === "md") {
     const isWorkbook = inputMediaType === CONVERSION_MEDIA_TYPES.xlsx;
     const resourceOption = preferredSupportedOption(

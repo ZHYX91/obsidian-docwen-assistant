@@ -24,7 +24,6 @@ export type {
   ConversionOutcome,
   ConvertOptions,
   ConvertRequest,
-  MarkdownResourceBindings,
   HealthReport,
   NumberingSchemeItem,
   OptimizationItem,

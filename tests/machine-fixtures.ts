@@ -11,7 +11,7 @@ export const methods = ["initialize", "capability/list", "health/check", "file/i
   "gui/status", "gui/activate", "gui/open", "task/plan", "task/execute", "task/cancel"];
 export const capability = {
   capability_id: "transform.markdown.heading_numbering", operation: "transform",
-  input_shape: { slots: [{ role: "source", kind: "document", media_types: ["text/markdown"], min_items: 1 }], undeclared_roles: "reject" },
+  input_shape: { slots: [{ role: "source", kind: "document", media_types: ["text/markdown"], min_items: 1, max_items: 1 }], undeclared_roles: "reject" },
   output_shape: { cardinality: "one", artifact_kinds: ["document"], relation_types: [], atomic_bundle: true },
   output_media_types: ["text/markdown"], availability: "available",
   options_schema: { type: "object", properties: {}, additionalProperties: false },

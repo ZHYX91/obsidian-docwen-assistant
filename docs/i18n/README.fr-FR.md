@@ -12,6 +12,8 @@ Utilisez Obsidian Desktop 1.12.7 ou ultérieur sous Windows ou Linux. Sous Linux
 
 Sous Windows, l’installation du Store est détectée via l’alias `docwen.exe`. Pour une installation manuelle, sélectionnez le dossier extrait ou un exécutable (`DocWen.exe` / `DocWenCLI.exe` sous Windows, `DocWen` / `DocWenCLI` sous Linux). Si le contrôle de connexion demande une mise à jour, mettez DocWen à jour et réessayez. Vous pouvez ouvrir l’application DocWen séparément.
 
+**L’exportation de Markdown vers Word nécessite Machine 2.1.** Même si le test de connexion réussit, une mise à jour peut être nécessaire. Si un message vous y invite, mettez DocWen à jour et réessayez.
+
 ## Installation
 
 ### Installer DocWen et le plugin
@@ -49,6 +51,10 @@ Les résultats récents restent dans un cache mémoire limité pour ce coffre. F
 Faites un clic droit sur un fichier, puis ouvrez **DocWen** pour voir les actions disponibles : export, relecture et numérotation des titres. Dans la palette de commandes, choisissez **Vérifier la connexion à DocWen**. Vous pouvez aussi y lancer DocWen sans ouvrir de fichier.
 
 Choisissez un modèle ou un préréglage de conversion si proposé, puis un dossier de sortie. Vérifiez la source, le format, la destination et les options, puis cliquez sur **Exporter**. La fenêtre reprend les réglages capturés pour cette tâche ; l’annulation ne lance aucune conversion. Un DOCX ou XLSX unique est enregistré directement dans le dossier choisi lorsque DocWen renvoie un seul fichier. Markdown et les sorties groupées conservent leur propre dossier avec les images et pièces jointes. Après l’export, cliquez sur **Ouvrir le dossier du résultat** dans la notification. Cette action ouvre le dossier contenant la sortie. Les fichiers et dossiers existants ne sont pas remplacés.
+
+Dans l’explorateur de fichiers, sélectionnez plusieurs notes Markdown, faites un clic droit et choisissez **Regrouper les notes sélectionnées dans un document Word**. Choisissez un modèle et un dossier de destination. Pour une ou plusieurs notes, DocWen repère d’abord les images et les liens nécessaires au modèle. Assistant vérifie ces références. Vérifiez l’ordre des notes, le nombre d’images externes et les avertissements. Après confirmation, DocWen crée un seul fichier DOCX.
+
+Obsidian détermine l’ordre. Pour le modifier, annulez et sélectionnez à nouveau les notes. Seule la première note renseigne les champs du modèle. Exportez les notes séparément pour conserver les champs de chacune.
 
 ## Captures d’écran
 

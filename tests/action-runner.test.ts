@@ -596,3 +596,23 @@ function findByText(element: FakeElement, value: string): FakeElement | undefine
   }
   return undefined;
 }
+
+it.each(["zh-cn", "zh-tw", "en", "de", "fr", "ru", "pt", "ja", "ko", "es", "vi", "ar"])(
+  "keeps the 2.1 upgrade and combined conflict guidance local in %s", async locale => {
+    const { LocalCliError, RemoteMachineError } = await import("../src/docwen");
+    const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");
+    const { t } = await import("../src/i18n");
+    initI18n(locale);
+    const upgrade = new LocalCliError("cli_incompatible_version", "", { sentProtocol: { name: "docwen.machine", major: 2, minor: 1 } });
+    expect(getErrorMessage(upgrade)).toBe(t("errorBoundExportUnavailable"));
+    expect(getErrorMessage(upgrade)).toContain("2.1");
+    const positions = ["private/note.md:7:3"];
+    const error = new RemoteMachineError("invalid_request", "segment_duplicate_tag", "", false, { positions }, {
+      source: { input_id: "source", sha256: "1".repeat(64), encoding: "utf-8",
+        coordinate_system: "unicode_code_point", offset_base: 0, range_end: "exclusive" },
+      locations: [{ segment_id: "s1", range: { start: 0, end: 1 } }],
+    });
+    expect(getErrorMessage(error, true)).toBe(t("errorCombineDuplicate") + "\n" + positions[0]);
+    expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
+  },
+);

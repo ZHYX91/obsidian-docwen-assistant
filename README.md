@@ -12,6 +12,8 @@ Use Obsidian Desktop 1.12.7 or later on Windows or Linux. All Linux exports, inc
 
 Windows can detect the Store installation through the `docwen.exe` alias. For a portable installation, select the extracted folder or `DocWen.exe` / `DocWenCLI.exe` on Windows, or the folder or `DocWen` / `DocWenCLI` on Linux. If the connection check asks for an update, update DocWen and try again. You can still open the DocWen desktop app separately.
 
+**Markdown to Word requires Machine 2.1.** A successful connection check alone does not guarantee Word export. If prompted, update DocWen and try again.
+
 ## Installation
 
 ### Install DocWen and the plugin
@@ -54,6 +56,10 @@ Recent results use a bounded in-memory cache for this Vault. Closing and reopeni
 Right-click a file and open **DocWen** to see its export, proofreading and heading-numbering actions. In the command palette, choose **Check DocWen connection** to check the connection. You can also launch DocWen there without opening a file.
 
 Choose a template or conversion preset when offered, then an output folder. Review the source, format, destination and applicable options, then choose **Export**. The review uses the captured task settings; cancelling closes it without starting conversion. A single DOCX or XLSX is saved directly in that folder when DocWen returns one file. Markdown and grouped outputs retain their own result folder with linked resources and attachments. After completion, choose **Open result folder** in the notice to open the containing folder. Existing output files and result folders are never replaced.
+
+In the file explorer, select several Markdown notes, right-click and choose **Combine selected notes into one Word document**. Choose a template and output folder. For one note or several, DocWen first analyzes the text to identify the images and links the template needs. Assistant checks those references and shows the note order, external image count and warnings. After you confirm, DocWen creates one DOCX.
+
+Obsidian supplies the order. To change it, cancel and select the notes again. Only the first note supplies template fields. Export separately to keep each note’s fields.
 
 ## Screenshots
 

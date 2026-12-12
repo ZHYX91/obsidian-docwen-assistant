@@ -11,6 +11,7 @@ import {
   type TemplateItem,
   type OptimizationItem,
   LocalCliError,
+  RemoteMachineError,
 } from "../docwen";
 import { admittedActionInput } from "./admitted-input";
 import { getElectronOpenDialog } from "../host/electron-dialogs";
@@ -18,6 +19,7 @@ import { confirmExport } from "../host/export-review";
 import { openResultFolder } from "../host/result-folder";
 import { captureExportTarget } from "../host/export-target-snapshot";
 import { showNotice } from "../host/notices";
+import { conflictPositions, prepareMarkdown, publishSelection, withSelection } from "../host/markdown-selection";
 import { VaultReadSnapshot } from "../host/vault-read-snapshot";
 import { resolveAbsoluteFilePath } from "../host/vault-files";
 import { VaultWriteError } from "../host/vault-write-transaction";
@@ -50,6 +52,10 @@ export class ExportActions {
     return this.prepare(file, "docx");
   }
 
+  combine(files: readonly TFile[]): Promise<void> {
+    return this.prepare(files[0], "docx", files);
+  }
+
   toXlsx(file: TFile): Promise<void> {
     return this.prepare(file, "xlsx");
   }
@@ -58,13 +64,27 @@ export class ExportActions {
     return this.prepare(file, "md");
   }
 
-  private async prepare(file: TFile, target: ConvertTarget): Promise<void> {
+  private async prepare(file: TFile, target: ConvertTarget, files: readonly TFile[] = [file]): Promise<void> {
     const originalPath = file.path;
+    const paths = files.map(item => item.path);
+    const owner = typeof activeWindow === "undefined" ? undefined : activeWindow;
+    const assertSelection = () => {
+      if (owner && (owner.closed || activeWindow !== owner)) {
+        throw new VaultWriteError("vault_target_changed", "The initiating window changed.");
+      }
+      if (files.some((item, index) => item.path !== paths[index] || (files.length > 1 && this.app.vault.getFileByPath(paths[index]) !== item))) {
+        throw new VaultWriteError("vault_target_changed", "An export source moved or was replaced.");
+      }
+    };
     await this.runner.run(
       { key: `export:${originalPath}`, kind: "export" },
       "noticeExportFailed",
       async (lease) => {
         const { signal } = lease;
+        if (files.length > 256 || new Set(files).size !== files.length) {
+          throw new VaultWriteError("vault_input_invalid", "Invalid Markdown selection.");
+        }
+        assertSelection();
         const prepared = await this.snapshots.run(file, signal, async (snapshot) => {
           const sourceInput = snapshot.sourceInput ?? snapshot.inputs[0];
           const capability = await this.capabilities.requireAction(sourceInput, "convert", signal);
@@ -120,7 +140,7 @@ export class ExportActions {
           }
         }
         if (lease.isCurrent()) {
-          await this.execute(file, originalPath, target, selected, signal, {
+          await this.execute(files, assertSelection, target, selected, signal, {
             template: selectedTemplate,
             optimization: selectedOptimization,
             numberingSchemeName: async (id, lookupSignal) =>
@@ -132,19 +152,15 @@ export class ExportActions {
   }
 
   private async execute(
-    file: TFile,
-    originalPath: string,
+    files: readonly TFile[],
+    assertSelection: () => void,
     target: ConvertTarget,
     selected: Pick<ConvertOptions, "template" | "optimization">,
     signal: AbortSignal,
     labels: ExportResourceLabels,
   ): Promise<void> {
-    const assertOriginalPath = () => {
-      if (file.path !== originalPath) {
-        throw new VaultWriteError("vault_target_changed", "The source was renamed while preparing the export.");
-      }
-    };
-    assertOriginalPath();
+    const file = files[0];
+    assertSelection();
     const filePath = resolveAbsoluteFilePath(this.app.vault, file);
     if (!filePath) {
       throw new LocalCliError("cli_not_file", "The selected Vault file has no local filesystem path.");
@@ -153,8 +169,9 @@ export class ExportActions {
     if (!outputDirectory || signal.aborted) return;
 
     const destination = await captureExportTarget(this.app, outputDirectory, signal);
-    assertOriginalPath();
-    const completed = await this.snapshots.run(file, signal, async (snapshot) => {
+    assertSelection();
+    const completed = await withSelection(this.snapshots, files, signal, async (group) => {
+      const snapshot = group[0];
       const capturedSource = snapshot.sourceInput ?? snapshot.inputs[0];
       const capability = await this.capabilities.requireAction(capturedSource, "convert", signal);
       const route = this.capabilities.requireConversionRoute(capability, target, selected.optimization);
@@ -166,6 +183,15 @@ export class ExportActions {
 
       const settings = { ...this.getSettings() };
       const markdownToWord = target === "docx" && capability.source.category === "markdown";
+      if (group.length > 1) {
+        if (!markdownToWord || useDetectedFormat) throw new VaultWriteError("vault_input_invalid", "Expected Markdown notes.");
+        for (const next of group.slice(1)) {
+          const additional = await this.capabilities.requireAction(next.sourceInput, "convert", signal);
+          if (additional.source.category !== "markdown" || additional.admittedFormat.binding !== "original") {
+            throw new VaultWriteError("vault_input_invalid", "Expected Markdown notes.");
+          }
+        }
+      }
       const options: ConvertOptions = {
         target,
         ...selected,
@@ -199,32 +225,58 @@ export class ExportActions {
         Object.assign(options, buildHeadingMergeOptions(settings));
       }
 
-      // Preserve authored dialect syntax and let the same effective DocWen
-      // configuration govern direct conversion and Assistant export.
-      const declaredMarkdown = markdownToWord
-        ? await snapshot.getDeclaredMarkdownInputs(sourceInput.mediaType) : undefined;
-      const taskInputs = (declaredMarkdown?.inputs ?? snapshot.inputs).map((input) =>
-        useDetectedFormat && input === capturedSource ? sourceInput : input);
-      this.capabilities.requireTaskInputs(route, taskInputs);
-
+      this.capabilities.requireTaskInputs(route, [sourceInput]);
+      const originalPaths = files.map(item => item.path);
+      let prepared: Awaited<ReturnType<typeof prepareMarkdown>> | undefined;
       const request: ConvertRequest = {
-        ...options,
-        markdownResourceBindings: declaredMarkdown?.resourceBindings,
-        inputs: taskInputs,
-        sourceInput,
-        outputDirectory,
-        capabilityId: route.capabilityId,
-        selectedCapability: route.capability,
-        publish: (root, commit) => snapshot.publish((assertIdentity) => destination.publish(root, commit, assertIdentity)),
+        ...options, inputs: [sourceInput], sourceInput, outputDirectory,
+        capabilityId: route.capabilityId, selectedCapability: route.capability,
+        publish: async (root, commit) => {
+          await prepared?.check();
+          return publishSelection(group, guard => destination.publish(root, commit, () => {
+            guard();
+            prepared?.assertCurrent();
+          }));
+        },
       };
-      if (markdownToWord && settings.proofreadOnConvert) {
-        request.checks = buildProofreadChecks(settings);
+      if (markdownToWord) {
+        if (settings.proofreadOnConvert) request.checks = buildProofreadChecks(settings);
+        const initial = buildExportSummary(request, mediaType, { template: labels.template });
+        prepared = await prepareMarkdown(this.app, files, group, sourceInput, signal, assertSelection,
+          async (plan, images, warnings, active) => {
+            const rows = plan.effective_options
+              ? buildExportSummary(request, mediaType, { template: labels.template }, plan.effective_options) : initial;
+            assertSelection();
+            // Do not queue a new process while the pending plan owns the Windows queue.
+            if (files.length > 1) {
+              rows.splice(0, 1, ...originalPaths.map((item, i) => ({
+                label: t("exportReviewOrder") + " " + (i + 1), value: item,
+              })));
+              rows.push({ label: t("exportReviewTemplate"), value: t("exportReviewFirstNote") });
+            }
+            rows.push({ label: t("exportReviewImages"), value: String(images.length) });
+            if (warnings.length) rows.push({ label: t("exportReviewWarnings"), value: [...new Set(warnings)].join(", ") });
+            return confirmExport(this.app, rows, active);
+          });
+        request.inputs = [prepared.input];
+        request.markdown = prepared.markdown;
+      } else {
+        const accepted = await confirmExport(this.app, buildExportSummary(request, mediaType, labels), signal);
+        if (!accepted || signal.aborted) return;
       }
-      const accepted = await confirmExport(this.app, buildExportSummary(
-        request, mediaType, labels,
-      ), signal);
-      if (!accepted || signal.aborted) return;
-      return this.docwen.convert(request, signal);
+      assertSelection();
+      try {
+        return await this.docwen.convert(request, signal);
+      } catch (error) {
+        if (files.length > 1 && prepared) {
+          if (error instanceof RemoteMachineError && error.segmentEvidence) {
+            error.details.positions = conflictPositions(prepared.markdown.parts, originalPaths, error.segmentEvidence);
+          } else if (error instanceof VaultWriteError && error.code === "vault_input_invalid") {
+            error.details.combine = true;
+          }
+        }
+        throw error;
+      }
     });
     if (completed.value) {
       this.runner.presentCompletion(

@@ -114,7 +114,7 @@ describe("accepted detected-format exports", () => {
     ui.review.mockResolvedValue(true);
   });
 
-  it("declares image resources after accepting Markdown stored under a document suffix", async () => {
+  it("preserves the source for analysis after accepting Markdown stored under a document suffix", async () => {
     const { TFile } = await import("obsidian");
     const file = Object.assign(new TFile(), { path: "Notes/Disguised.docx", name: "Disguised.docx", extension: "docx" });
     const image = Object.assign(new TFile(), { path: "Notes/assets/p.png", extension: "png" });
@@ -154,8 +154,8 @@ describe("accepted detected-format exports", () => {
       expect(request.inputs[0]).toBe(request.sourceInput);
       expect(request.sourceInput).toMatchObject({ logicalPath: file.path, mediaType });
       expect(await readFile(request.inputs[0].path, "utf8")).toBe(source);
-      expect(request.markdownResourceBindings?.images).toEqual([{ authored_token: token, logical_path: image.path }]);
-      expect(await readFile(request.inputs[1].path)).toEqual(Buffer.from(png));
+      expect(request.markdown?.parts[0].text).toBe(source);
+      expect(request.inputs).toHaveLength(1);
       return { output: "/output/result.docx", warnings: [] };
     });
     const client = { inspect, convert, runtimeCapabilities: async () => ({ capabilities: [capability] }) };

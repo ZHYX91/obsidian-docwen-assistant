@@ -19,10 +19,19 @@ The acceptance matrix uses two packaged-DocWen evidence layers and keeps their c
    command with the CLI from the extracted package. Only this second layer supports a public distribution
    claim. A local build, private package, mutable asset, or tag without a published Release cannot do so.
 
-The packaged D2 case opens the produced DOCX as a ZIP, verifies that the exact declared PNG bytes are
+The default package gate requires Machine 2.1. It discovers a DOCX template, analyzes the original
+Markdown, binds requests to the captured Vault files, reviews the plan and exports the document.
+The packaged case opens the produced DOCX as a ZIP, verifies that the exact declared PNG bytes are
 present under `word/media/`, verifies that the physical sibling decoy bytes are absent, and re-hashes
 all three inputs after conversion. Ordinary `npm run check` intentionally skips this package-only suite
 and therefore must not be reported as packaged acceptance.
+
+For historical compatibility use `npm run acceptance:docwen-package -- --historical-upgrade`
+with the same four identity variables. This mode accepts only 0.24.2 or the platform minimum
+(Linux 0.17.0, Windows 0.23.0). The wrapper binds the expected result into the receipt. The suite
+still checks discovery, format admission, numbering and DOCX import. A Markdown to Word attempt
+must request a Machine 2.1 upgrade before reading an image or approving an export. No file may be
+published. This outcome cannot qualify the current package for release.
 
 ## Product scenario matrix
 
@@ -82,15 +91,16 @@ Reading view, have exact Obsidian metadata offsets, and remain an external Obsid
 independently opened exported DOCX. The visible Word hyperlink must reference that relationship, and
 the target note body must not appear as an embed. A visible export failure is retained with its public
 Technical details instead of being reported only as a completion timeout. The source lane always requires the escaped punctuation and its literal exclamation mark in Word.
-Only the pinned public 0.24.2 archive uses an ordinary WikiLink without that prefix. Its parser
-mistakes the escaped form for an embed and rejects the declared navigation. Its result cannot
-qualify the escaped case. All other package hashes require the escaped form. Both lanes require
-the actual export and the grouped-output checks. A conversion error fails the job.
+Only the pinned public 0.24.2 archive uses an ordinary WikiLink without that prefix. It must
+show the upgrade message after folder selection, before final review, and leave the output
+folder empty. Its grouped-output checks use the independently pinned `Formats/01-docx.docx`
+fixture. All other package hashes require the escaped form, a review showing one external image
+and an actual export. The delivered DOCX must contain the declared PNG bytes.
 The missing-metadata rejection is a separate source-level test;
 the successful host export does not prove an artificially delayed cache.
 
 Use `candidate_artifact_id` for the exact verified Assistant Bundle at the dispatched commit. Leaving it
-empty builds the checkout. Both paths convert the resulting DOCX back to Markdown in an isolated
+empty builds the checkout. Both paths convert the applicable DOCX to Markdown in an isolated
 folder and check controlled additions, edits and occupied destinations during publication.
 
 The following extended peer cases run only when `peer_commits` supplies a JSON object with the

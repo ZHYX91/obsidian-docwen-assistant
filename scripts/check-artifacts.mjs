@@ -121,9 +121,10 @@ for (const [arch, recordName, machine, maximum] of [
     from = index + chunk.length;
   }
 }
-for (const packageName of ["markdown", "common", "highlight"]) {
-  const license = (await readFile(new URL(`../node_modules/@lezer/${packageName}/LICENSE`, import.meta.url), "utf8")).trim();
-  if (!mainBundle.includes(license)) throw new Error(`Bundled @lezer/${packageName} license is missing`);
+const license = (await readFile(resolve(root, "node_modules/@zhyx91/docwen-machine-client/LICENSE"), "utf8")).trim();
+if (!mainBundle.includes(license) || !mainBundle.includes("docwen.markdown_resource_bindings.v1")
+  || /require\(["']@zhyx91\/docwen-machine-client["']\)/u.test(mainBundle)) {
+  throw new Error("The Machine client and its MIT license must be embedded in main.js");
 }
 console.log(
   `Production assets verified: ${PRODUCTION_ASSETS.join(", ")}; embedded Linux helpers and managed Windows CLI boundary verified`,

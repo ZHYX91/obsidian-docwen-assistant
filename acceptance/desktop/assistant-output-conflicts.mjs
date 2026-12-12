@@ -1,6 +1,6 @@
 /** Real DOCX -> Markdown exports in four isolated folders. The only injection is
  * a real filesystem write after the last observed absence check for that target. */
-export async function runAssistantOutputHostProbes(app, { outputDirectory, screenshot, paint, key }) {
+export async function runAssistantOutputHostProbes(app, { outputDirectory, historicalFixture, screenshot, paint, key }) {
   const doc = app.workspace.containerEl.ownerDocument;
   const win = doc.defaultView;
   const fs = win.require("node:fs/promises");
@@ -28,10 +28,16 @@ export async function runAssistantOutputHostProbes(app, { outputDirectory, scree
   const checks = [];
   const cases = [];
   const outputParent = await fs.realpath(outputDirectory);
-  const [wordOutput] = (await fs.readdir(outputParent)).filter(name => /\.docx$/iu.test(name));
-  check(wordOutput, "The previous real Word export did not create the DOCX fixture");
-  const wordBytes = await fs.readFile(path.join(outputParent, wordOutput));
+  const entries = await fs.readdir(outputParent);
+  const documents = entries.filter(name => /\.docx$/iu.test(name));
+  if (historicalFixture) check(entries.length === 0, "Upgrade path wrote to the output folder");
+  else check(documents.length === 1, "The previous Word export must produce exactly one DOCX");
+  const wordBytes = await fs.readFile(historicalFixture ?? path.join(outputParent, documents[0]));
   const wordHash = hash(wordBytes);
+  if (historicalFixture) {
+    check(wordHash === "dcd26f085a7a833a09ded3b95c33d3187cc8202aeb668dd2510ceb747212fd05",
+      "The independent DOCX control fixture changed");
+  }
   const fixtureName = "Grouped output witness.docx";
   check(!app.vault.getFileByPath(fixtureName), "Group fixture already exists");
   const source = await app.vault.createBinary(fixtureName, Uint8Array.from(wordBytes).buffer);
@@ -140,7 +146,8 @@ export async function runAssistantOutputHostProbes(app, { outputDirectory, scree
         check(outputEntries.length === 1 && outputEntries[0] === path.basename(target), "Unexpected successful Markdown publication");
         const [primary] = (await fs.readdir(target)).filter(file => file.endsWith(".md"));
         const markdown = await fs.readFile(path.join(target, primary));
-        check(markdown.toString().includes("317592"), "Published Markdown lost the real DOCX witness");
+        const text = historicalFixture ? "A short document with readable text and a small table." : "317592";
+        check(markdown.toString().includes(text), "Published Markdown lost the real DOCX witness");
         row.markdownSha256 = hash(markdown);
         const dismiss = [...notice.querySelectorAll("button")].find(button => button.textContent.trim() === "Dismiss notification");
         if (dismiss) await click(dismiss);

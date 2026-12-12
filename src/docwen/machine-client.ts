@@ -211,6 +211,10 @@ export class DocWenMachineClient {
     }).finally(() => stage?.drain());
   }
 
+  runMarkdownExport<T>(work: Work<T>, signal?: AbortSignal): Promise<T> {
+    return this.withSession(signal, 10 * 60_000, work, "2.1");
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -239,6 +243,7 @@ export class DocWenMachineClient {
     signal: AbortSignal | undefined,
     timeoutMs: number,
     body: Work<T>,
+    view: "2.0" | "2.1" = "2.0",
   ): Promise<T> {
     if (this.disposed) throw new LocalCliError("cli_spawn_failed", "DocWen client has been disposed.");
     if (this.shutdown.signal.aborted) {
@@ -249,7 +254,7 @@ export class DocWenMachineClient {
     const settled = new Promise<void>((resolve) => { finish = resolve; });
     this.pendingRequests.add(settled);
     const deadline = performance.now() + timeoutMs;
-    const run = (): Promise<T> => this.withUncoordinatedSession(signal, timeoutMs, deadline, body);
+    const run = (): Promise<T> => this.withUncoordinatedSession(signal, timeoutMs, deadline, body, view);
     try {
       return await (this.processCoordinator ? this.processCoordinator.run(run, [signal, this.shutdown.signal], timeoutMs) : run());
     } catch (error) {
@@ -262,7 +267,7 @@ export class DocWenMachineClient {
   }
 
   private async withUncoordinatedSession<T>(
-    signal: AbortSignal | undefined, timeoutMs: number, deadline: number, body: Work<T>,
+    signal: AbortSignal | undefined, timeoutMs: number, deadline: number, body: Work<T>, view: "2.0" | "2.1",
   ): Promise<T> {
     if (this.blockedCleanupError) throw this.blockedCleanupError;
     const active = signal ? AbortSignal.any([signal, this.shutdown.signal]) : this.shutdown.signal;
@@ -273,10 +278,11 @@ export class DocWenMachineClient {
     let owner: MachineOwner | undefined;
     let hostFailure: unknown;
     let lifetime!: AbortSignal;
+    let hostWork: Promise<T> | undefined;
     const lengths = new Map<string, number>();
     try {
       return await withMachine({
-        view: "2.0", client, signal: active, now: () => performance.now(), deadline,
+        view, client, signal: active, now: () => performance.now(), deadline,
         queryTimeoutMs: DEFAULT_QUERY_TIMEOUT_MS, cancelGraceMs: CANCELLATION_GRACE_MS,
         closeTimeoutMs: CLEAN_CLOSE_GRACE_MS, terminateTimeoutMs: FORCE_KILL_WAIT_MS,
         stderrBytes: STDERR_LIMIT_BYTES, limits: ARTIFACT_BUNDLE_LIMITS,
@@ -308,16 +314,20 @@ export class DocWenMachineClient {
           }
         },
       }, async (session) => {
-        try { return await body(session, lifetime, lengths); }
+        try {
+          hostWork = body(session, lifetime, lengths);
+          return await hostWork;
+        }
         catch (error) {
           if (!(error instanceof MachineError)) hostFailure = error;
           throw error;
         }
       });
     } catch (error) {
+      if (view === "2.1") await hostWork?.catch(() => undefined);
       if (!(error instanceof MachineError)) throw error;
       const primary = (["cancelled", "timeout"].includes(error.category) ? undefined : owner?.failure) ?? (hostFailure instanceof Error && ["startup", "host"].includes(error.category)
-        ? hostFailure : translate(error, timeoutMs, { client, minimumProductVersion, expectedProductVersion, actualProductVersion }));
+        ? hostFailure : translate(error, timeoutMs, { client, sentProtocol: { ...MACHINE_PROTOCOL, minor: view === "2.1" ? 1 : 0 }, minimumProductVersion, expectedProductVersion, actualProductVersion }));
       // Cancellation can win the microtask between synchronous spawn and owner handoff.
       if (owner && !error.close && !await owner.releaseBeforeHandoff(FORCE_KILL_WAIT_MS)) throw owner.cleanupFailure(primary);
       if (owner && error.close && !error.close.stopped) throw owner.cleanupFailure(primary);
@@ -336,11 +346,11 @@ function translate(error: MachineError, timeoutMs: number, identity: JsonObject)
       ...identity, phase, incompatibility: code === "unsupported_version" ? "product_version"
         : code === "unexpected_server" ? "server_identity"
         : code === "unexpected_bundle_schema" ? "artifact_bundle" : "machine_protocol",
-      sentProtocol: MACHINE_PROTOCOL, ...negotiation,
+      ...negotiation,
     });
   }
   if (category === "task" || category === "rpc") {
-    return new RemoteMachineError(error.remoteCategory ?? "protocol", code, "DocWen rejected the operation.", error.retryable, { phase });
+    return new RemoteMachineError(error.remoteCategory ?? "protocol", code, "DocWen rejected the operation.", error.retryable, { phase }, error.segmentEvidence);
   }
   if (code === "stderr_frame") return new LocalCliError("cli_protocol_error", "DocWen Machine Protocol wrote a protocol frame to stderr.");
   if (code === "frame_too_large") return new LocalCliError("cli_machine_frame_too_large", "Machine frame exceeds 16 MiB.", { limitBytes: MAX_MESSAGE_BYTES });

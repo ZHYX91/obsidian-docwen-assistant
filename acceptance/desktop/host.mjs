@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { runNumberPropertyHostProbes } from "./number-property.mjs";
 import { runNumberWikiHostProbes } from "./number-wiki.mjs";
@@ -22,7 +23,9 @@ assert.ok(["representative", "full"].includes(settingsScreenshotMode), "Unknown 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
 const evidence = path.join(work, "evidence");
 await mkdir(evidence, { recursive: true });
-const { wikiLine, coreKind } = JSON.parse(await readFile(path.join(evidence, "builds.json"), "utf8"));
+const { wikiLine, coreKind, core, coreArchiveSha256 } = JSON.parse(await readFile(path.join(evidence, "builds.json"), "utf8"));
+const historical = coreKind === "published-release" && core === "0.24.2"
+  && coreArchiveSha256 === "a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211";
 const sourceCore = Boolean(process.env.DOCWEN_SOURCE_CORE_SHA);
 assert.equal(coreKind, sourceCore ? "source-checkout-not-release-bundle" : "published-release");
 assert.ok(["[[Wiki navigation target]]", "\\![[Wiki navigation target]]"].includes(wikiLine));
@@ -41,7 +44,7 @@ for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk =
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
 });
 
-async function runInVault({ wikiLine, extendedPeers, ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode },
+async function runInVault({ wikiLine, extendedPeers, ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode, historicalFixture },
   visitSettingsPages, shouldCaptureSettingsPage) {
   const app = globalThis.app;
   const delay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
@@ -798,37 +801,59 @@ async function runInVault({ wikiLine, extendedPeers, ids, outputDirectory, chron
     item.textContent.includes(templateName)), "English Word template");
   window.desktopProbeInput = "folder";
   template.click();
-  const summary = await until(() => {
-    if (window.desktopFolderError) throw new Error(window.desktopFolderError);
-    return document.querySelector(".docwen-export-summary");
-  }, "export review with the chosen output directory", 60000);
-  const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
-  check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
-    && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
-  await screenshot("assistant-export-review");
-  result.export = { notices: [], diagnostics: null };
-  summary.closest(".modal").querySelector("button.mod-cta").click();
-  const outcome = await until(() => {
-    const notices = [...document.querySelectorAll(".notice")];
-    for (const notice of notices) if (!result.export.notices.includes(notice.textContent)) result.export.notices.push(notice.textContent);
-    const failure = notices.find(notice => notice.textContent.includes("Export failed:"));
-    if (failure) return { failure };
-    const details = document.querySelector(".docwen-error-details");
-    if (details?.closest(".modal")?.textContent.includes("Export failed:")) return { details };
-    return notices.some(notice => notice.textContent.includes("Exported: ")) ? { success: true } : null;
-  }, "Word export completion or visible failure", 60000);
-  if (!outcome.success) {
-    const detailsButton = [...(outcome.failure?.querySelectorAll("button") ?? [])]
-      .find(button => button.textContent === "Technical details");
-    detailsButton?.click();
-    const details = outcome.details ?? await until(() => document.querySelector(".docwen-error-details"),
-      "Word export technical details");
-    result.export.diagnostics = details.querySelector("pre")?.textContent ?? details.textContent;
-    if (!details.open) details.querySelector("summary").click();
-    throw new Error("Visible Word export failure: " + result.export.diagnostics);
+  if (historicalFixture) {
+    const modal = await until(() => {
+      if (window.desktopFolderError) throw new Error(window.desktopFolderError);
+      check(!document.querySelector(".docwen-export-summary"), "A 2.0-only Core reached bound export review");
+      return document.querySelector(".docwen-error-details")?.closest(".modal");
+    }, "visible Machine 2.1 upgrade guidance", 60000);
+    check(window.desktopProbeInput === "sent folder", "Upgrade guidance preceded the native folder choice");
+    const summary = modal.querySelector(".modal-content > p");
+    check(summary?.getClientRects().length && summary.textContent.includes("Machine 2.1")
+      && summary.textContent.includes("Update DocWen"), "Missing visible upgrade guidance");
+    const diagnostics = JSON.parse(modal.querySelector(".docwen-error-details pre").textContent);
+    check(diagnostics.code === "cli_incompatible_version" && diagnostics.details.sentProtocol?.minor === 1,
+      "The failure did not identify the unsupported 2.1 view");
+    result.export = { scope: "historical-upgrade", notices: [summary.textContent], diagnostics };
+    await screenshot("assistant-upgrade-required");
+    await key("Escape", 27);
+    await until(() => !modal.isConnected, "dismissed upgrade guidance");
+    checks.push("Assistant displayed the Machine 2.1 upgrade message before export review");
+  } else {
+    const summary = await until(() => {
+      if (window.desktopFolderError) throw new Error(window.desktopFolderError);
+      return document.querySelector(".docwen-export-summary");
+    }, "export review with the chosen output directory", 60000);
+    const values = [...summary.querySelectorAll("dd")].map(row => row.textContent.trim());
+    const images = [...summary.querySelectorAll("dt")].find(row => row.textContent.trim() === "External images");
+    check(images?.nextElementSibling?.textContent.trim() === "1", "Expected one bound image before confirmation");
+    check(values.includes(source.path) && values.includes("DOCX") && values.includes(outputDirectory)
+      && values.some(value => value.includes(templateName)), "Unexpected Word export review: " + JSON.stringify(values));
+    await screenshot("assistant-export-review");
+    result.export = { scope: "bound-export", notices: [], diagnostics: null };
+    summary.closest(".modal").querySelector("button.mod-cta").click();
+    const outcome = await until(() => {
+      const notices = [...document.querySelectorAll(".notice")];
+      for (const notice of notices) if (!result.export.notices.includes(notice.textContent)) result.export.notices.push(notice.textContent);
+      const failure = notices.find(notice => notice.textContent.includes("Export failed:"));
+      if (failure) return { failure };
+      const details = document.querySelector(".docwen-error-details");
+      if (details?.closest(".modal")?.textContent.includes("Export failed:")) return { details };
+      return notices.some(notice => notice.textContent.includes("Exported: ")) ? { success: true } : null;
+    }, "Word export completion or visible failure", 60000);
+    if (!outcome.success) {
+      const detailsButton = [...(outcome.failure?.querySelectorAll("button") ?? [])]
+        .find(button => button.textContent === "Technical details");
+      detailsButton?.click();
+      const details = outcome.details ?? await until(() => document.querySelector(".docwen-error-details"),
+        "Word export technical details");
+      result.export.diagnostics = details.querySelector("pre")?.textContent ?? details.textContent;
+      if (!details.open) details.querySelector("summary").click();
+      throw new Error("Visible Word export failure: " + result.export.diagnostics);
+    }
+    check(await app.vault.read(source) === changed, "Word export modified the original source note");
+    checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
   }
-  check(await app.vault.read(source) === changed, "Word export modified the original source note");
-  checks.push("exported the saved note through the template, native folder and final review dialogs without changing the source note");
   } catch (error) {
     failures.push("Assistant export: " + String(error));
     await screenshot("assistant-export-failure");
@@ -854,7 +879,7 @@ async function runInVault({ wikiLine, extendedPeers, ids, outputDirectory, chron
       ["structural-insert", app => globalThis.runStructuralInsertHostProbes(app, { screenshot, paint })],
       ["structural-owned-html", app => globalThis.runStructuralOwnedHtmlHostProbes(app, { screenshot, paint })],
     ] : []),
-    ["assistant-output", app => globalThis.runAssistantOutputHostProbes(app, { outputDirectory, screenshot, paint, key })],
+    ["assistant-output", app => globalThis.runAssistantOutputHostProbes(app, { outputDirectory, historicalFixture, screenshot, paint, key })],
   ]) {
     try {
       const result = await probe(app);
@@ -1167,6 +1192,7 @@ try {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
     settingsScreenshotMode,
+    historicalFixture: historical ? fileURLToPath(new URL("../fixtures/Formats/01-docx.docx", import.meta.url)) : null,
     wikiLine, extendedPeers: Boolean(process.env.DESKTOP_PEER_COMMITS),
   };
   let done = false;
@@ -1192,41 +1218,51 @@ try {
   assert.ok(beforeSource.equals(afterSource), "Export or a later peer probe changed the original source file");
   assert.ok(afterSource.equals(Buffer.from(result.sourceSnapshots.after, "utf8")), "Final source bytes differ from the renderer readback");
   const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
-  assert.equal(files.length, 1, result.failures.find(message => message.startsWith("Assistant export:"))
-    ?? "Expected one published Word document in the chosen folder");
-  const output = path.join(args.outputDirectory, files[0].name);
-  const inspect = spawnSync("python3", ["-c", [
-    "import sys, zipfile, xml.etree.ElementTree as ET",
-    "with zipfile.ZipFile(sys.argv[1]) as document:",
-    "  names = document.namelist()",
-    "  root = ET.fromstring(document.read('word/document.xml'))",
-    "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
-    "  media = [name for name in names if name.startswith('word/media/')]",
-    "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
-    "  hyperlink_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/hyperlink')]",
-    "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
-    "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
-    "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
-    "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
-    "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
-    "assert image_rels and pngs and any(data.startswith(bytes([137, 80, 78, 71, 13, 10, 26, 10])) for data in pngs)",
-    "matching_ids = {item.attrib['Id'] for item in hyperlink_rels if item.attrib.get('Target') == sys.argv[2] and item.attrib.get('TargetMode') == 'External'}",
-    "assert matching_ids, 'missing external Obsidian hyperlink relationship'",
-    "hyperlinks = root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink')",
-    "assert any(item.attrib.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id') in matching_ids and ''.join(node.text or '' for node in item.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')) == 'Wiki navigation target' for item in hyperlinks), 'missing visible Word hyperlink to the matching relationship'",
-    "assert 'Navigation-only fixture.' not in text, 'ordinary navigation incorrectly embedded the target note body'",
-    "if sys.argv[3] == 'escaped': assert '!Wiki navigation target' in text, 'escaped punctuation was lost'",
-  ].join("\n"), output, result.wikiNavigation.expectedHref, result.wikiNavigation.wikiCase], { encoding: "utf8" });
-  assert.equal(inspect.status, 0, inspect.stderr);
-  const delivered = await readFile(output);
-  await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
-  await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
-    path: files[0].name, bytes: delivered.length,
-    sha256: createHash("sha256").update(delivered).digest("hex"),
-    checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image",
-      "Visible Word hyperlink references the host-resolved external Obsidian target (" + result.wikiNavigation.wikiCase + ")",
-      "Ordinary navigation does not embed the target note body"],
-  }, null, 2) + "\n");
+  if (historical) {
+    assert.equal(result.export?.scope, "historical-upgrade");
+    assert.equal(files.length, 0, "An incompatible Core must not publish a DOCX");
+    await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
+      scope: "historical-upgrade", version: core, coreArchiveSha256, publishedWordFiles: 0,
+      notices: result.export.notices,
+    }, null, 2) + "\n");
+  } else {
+    assert.equal(files.length, 1, result.failures.find(message => message.startsWith("Assistant export:"))
+      ?? "Expected one published Word document in the chosen folder");
+    const output = path.join(args.outputDirectory, files[0].name);
+    const inspect = spawnSync("python3", ["-c", [
+      "import sys, zipfile, xml.etree.ElementTree as ET",
+      "with zipfile.ZipFile(sys.argv[1]) as document:",
+      "  names = document.namelist()",
+      "  root = ET.fromstring(document.read('word/document.xml'))",
+      "  rels = ET.fromstring(document.read('word/_rels/document.xml.rels'))",
+      "  media = [name for name in names if name.startswith('word/media/')]",
+      "  image_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/image')]",
+      "  hyperlink_rels = [item for item in rels if item.attrib.get('Type', '').endswith('/hyperlink')]",
+      "  pngs = [document.read(name) for name in media if name.lower().endswith('.png')]",
+      "text = ''.join(n.text or '' for n in root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t'))",
+      "assert '317592' in text and 'Witness from the Obsidian editor.' in text",
+      "assert 'Table witness' in text and 'Ordered row' in text and 'first' in text",
+      "assert root.find('.//{http://schemas.openxmlformats.org/wordprocessingml/2006/main}tbl') is not None",
+      "assert image_rels and open(sys.argv[4], 'rb').read() in pngs, 'declared PNG bytes missing from DOCX'",
+      "matching_ids = {item.attrib['Id'] for item in hyperlink_rels if item.attrib.get('Target') == sys.argv[2] and item.attrib.get('TargetMode') == 'External'}",
+      "assert matching_ids, 'missing external Obsidian hyperlink relationship'",
+      "hyperlinks = root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink')",
+      "assert any(item.attrib.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id') in matching_ids and ''.join(node.text or '' for node in item.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')) == 'Wiki navigation target' for item in hyperlinks), 'missing visible Word hyperlink to the matching relationship'",
+      "assert 'Navigation-only fixture.' not in text, 'ordinary navigation incorrectly embedded the target note body'",
+      "if sys.argv[3] == 'escaped': assert '!Wiki navigation target' in text, 'escaped punctuation was lost'",
+    ].join("\n"), output, result.wikiNavigation.expectedHref, result.wikiNavigation.wikiCase,
+      path.join(evidence, "assistant-declared-image.png")], { encoding: "utf8" });
+    assert.equal(inspect.status, 0, inspect.stderr);
+    const delivered = await readFile(output);
+    await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
+    await writeFile(path.join(evidence, "artifact-inspection.json"), JSON.stringify({
+      path: files[0].name, bytes: delivered.length,
+      sha256: createHash("sha256").update(delivered).digest("hex"),
+      checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image",
+        "Visible Word hyperlink references the host-resolved external Obsidian target (" + result.wikiNavigation.wikiCase + ")",
+        "Ordinary navigation does not embed the target note body"],
+    }, null, 2) + "\n");
+  }
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
     encoding: "utf8", timeout: 3500,
   }).stdout ?? "";
@@ -1247,7 +1283,9 @@ try {
     const fromSystem = await session.evaluate("Promise.race([navigator.clipboard.readText(),new Promise((_,reject)=>setTimeout(()=>reject(new Error('Clipboard read timed out')),6000))])");
     assert.equal(fromSystem, externalText, "Obsidian did not read the externally owned X11 clipboard");
   } finally { owner.kill(); }
-  console.log(JSON.stringify({ passed: [...result.checks, "reopened the delivered DOCX and verified both editor witnesses",
+  console.log(JSON.stringify({ passed: [...result.checks, historical
+    ? "verified upgrade guidance and no published Word document"
+    : "reopened the delivered DOCX and verified both editor witnesses",
     "Structural Tables HTML copy exported Unicode plain text and HTML to xclip; Obsidian read multiline Unicode from xclip"] }));
   assert.deepEqual(result.failures, []);
 } catch (error) {
