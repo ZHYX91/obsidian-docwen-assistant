@@ -232,14 +232,22 @@ interface Resource {
   sha256?: string;
 }
 
+function checkImageBudget(size: number, remaining: number): void {
+  if (size > remaining) {
+    throw new VaultWriteError("vault_input_invalid", "Linked images exceed their byte limit.", { exportLimit: "images" });
+  }
+  if (!Number.isSafeInteger(size) || size < 1) invalid();
+}
+
 async function inspectImage(app: App, resource: Resource, remaining: number, signal: AbortSignal) {
   signal.throwIfAborted();
   const { file, input } = resource;
   assertRegistered(app, file, input.logicalPath);
-  if (file.stat.size > remaining || file.stat.size < 1) invalid();
+  checkImageBudget(file.stat.size, remaining);
   const absolute = resolveAbsoluteVaultPath(app.vault, file.path);
   if (!absolute || !samePath(absolute, await realpath(absolute))) invalid();
   const before = await lstat(absolute, { bigint: true });
+  checkImageBudget(Number(before.size), remaining);
   if (!before.isFile() || before.size !== BigInt(file.stat.size) || before.nlink !== BigInt(1)) invalid();
   signal.throwIfAborted();
   assertRegistered(app, file, input.logicalPath);
@@ -254,10 +262,12 @@ async function readImage(app: App, inspected: Awaited<ReturnType<typeof inspectI
   signal.throwIfAborted();
   for (const verify of inspected.resource.beforeRead) verify();
   assertRegistered(app, file, input.logicalPath);
-  const bytes = Buffer.from(await app.vault.readBinary(file));
+  const data = await app.vault.readBinary(file);
   signal.throwIfAborted();
+  checkImageBudget(data.byteLength, remaining);
+  const bytes = Buffer.from(data);
   const after = await lstat(absolute, { bigint: true });
-  if (bytes.length !== file.stat.size || bytes.length > remaining || !after.isFile()
+  if (bytes.length !== file.stat.size || !after.isFile()
     || after.nlink !== before.nlink || after.dev !== before.dev || after.ino !== before.ino || after.mtimeNs !== before.mtimeNs
     || after.size !== before.size || !samePath(absolute, await realpath(absolute))) invalid();
   assertRegistered(app, file, input.logicalPath);
@@ -355,8 +365,8 @@ export async function bindMarkdownResources(
       if (!images.has(ext)) invalid();
       if (!resources.has(file)) {
         assertInputCount(resources.size + 2);
+        checkImageBudget(file.stat.size, MAX_EMBEDDED_RESOURCE_BYTES - total);
         total += file.stat.size;
-        if (total > MAX_EMBEDDED_RESOURCE_BYTES || !Number.isSafeInteger(total) || file.stat.size <= 0) invalid();
         resources.set(file, {
           file, beforeRead: [], id: "input.linked_resource." + (resources.size + 2), revision: { ...file.stat }, input: {
             path: path.join(workspace, "linked-" + resources.size + "." + ext),

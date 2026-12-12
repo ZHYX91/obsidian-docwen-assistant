@@ -13,20 +13,18 @@ import { VaultWriteError } from "./vault-write-transaction";
 export async function withSelection<T>(
   snapshots: VaultReadSnapshot, files: readonly TFile[], signal: AbortSignal,
   work: (group: readonly IsolatedSnapshot[]) => Promise<T>,
+  markdownBudget?: number,
 ): Promise<Completed<T>> {
   const group: IsolatedSnapshot[] = [];
   const warnings: OperationWarning[] = [];
-  let remaining = MARKDOWN_SOURCE_LIMIT_BYTES - 2 * (files.length - 1);
+  let remaining = files.length > 1 ? MARKDOWN_SOURCE_LIMIT_BYTES - 2 * (files.length - 1) : markdownBudget;
   const next = async (index: number): Promise<T> => {
     if (index === files.length) return work(group);
     const completed = await snapshots.run(files[index], signal, async (snapshot): Promise<T> => {
       group.push(snapshot);
-      if (files.length > 1) {
-        remaining -= (await snapshot.markdownPart()).size_bytes;
-        if (remaining < 0) throw new VaultWriteError("vault_input_invalid", "The combined Markdown source exceeds its limit.");
-      }
+      if (files.length > 1 && remaining !== undefined) remaining -= (await snapshot.markdownPart()).size_bytes;
       return next(index + 1);
-    });
+    }, remaining);
     warnings.push(...completed.warnings);
     return completed.value;
   };

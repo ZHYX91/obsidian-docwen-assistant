@@ -1,4 +1,5 @@
 import * as path from "node:path";
+import { MARKDOWN_SOURCE_LIMIT_BYTES } from "@zhyx91/docwen-machine-client";
 
 import { type App, type TFile } from "obsidian";
 
@@ -111,7 +112,7 @@ export class ExportActions {
             kind: "optimization" as const,
             items: this.capabilities.findApplicableOptimizations(capability, resources, target),
           };
-        });
+        }, wordSourceBudget(file, target));
         if (!lease.isCurrent()) {
           if (prepared.warnings.length) this.runner.presentWarnings(prepared.warnings, "", "cancelled");
           return;
@@ -280,7 +281,7 @@ export class ExportActions {
         }
         throw error;
       }
-    });
+    }, wordSourceBudget(file, target));
     if (completed.value) {
       this.runner.presentCompletion(
         t("noticeExportSuccess", { filename: portableBasename(completed.value.output) }),
@@ -300,6 +301,11 @@ export class ExportActions {
       this.runner.presentWarnings(completed.warnings);
     }
   }
+}
+
+function wordSourceBudget(file: TFile, target: ConvertTarget): number | undefined {
+  return target === "docx" && mediaTypeForPath(file.path) === CONVERSION_MEDIA_TYPES.md
+    ? MARKDOWN_SOURCE_LIMIT_BYTES : undefined;
 }
 
 function templatePickerItem(item: TemplateItem): PickerItem {

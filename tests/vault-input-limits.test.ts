@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { INPUT_HANDLE_LIMITS } from "../src/docwen/client";
-import { VaultReadSnapshot } from "../src/host/vault-read-snapshot";
+import { VaultReadSnapshot, type IsolatedSnapshot } from "../src/host/vault-read-snapshot";
 import { VaultWriteTransaction } from "../src/host/vault-write-transaction";
 
 vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {}, TFile: class TFile {} }));
@@ -31,7 +31,38 @@ it("uses the open editor's current content even when the on-disk file was larger
   const readBinary = vi.fn();
   const leaf = { view: { file, editor, getMode: () => "source" } };
   const app = { workspace: { getLeavesOfType: () => [leaf] }, vault: { getFileByPath: () => file, readBinary } };
-  const result = await new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async () => "done");
+  const result = await new VaultReadSnapshot(app as never).run(file as never, new AbortController().signal, async () => "done", 32);
   expect(result.value).toBe("done");
   expect(readBinary).not.toHaveBeenCalled();
+});
+
+it.each(["actual", "editor"])("checks the %s UTF-8 byte count against the remaining Word budget", async mode => {
+  const file = { path: "note.md", stat: { size: 1, mtime: 1, ctime: 1 } };
+  const leaf = { view: { file, getMode: () => "source", editor: { getValue: () => "中" } } };
+  const readBinary = vi.fn(async () => new TextEncoder().encode("中").buffer);
+  const app = { workspace: { getLeavesOfType: () => mode === "editor" ? [leaf] : [] }, vault: { getFileByPath: () => file, readBinary } };
+  const work = vi.fn(async () => undefined);
+  const snapshots = new VaultReadSnapshot(app as never);
+  await expect(snapshots.run(file as never, new AbortController().signal, work, 2)).rejects.toMatchObject({
+    code: "vault_input_invalid", details: { exportLimit: "source" },
+  });
+  expect(readBinary).toHaveBeenCalledTimes(mode === "editor" ? 0 : 1);
+  expect(work).not.toHaveBeenCalled();
+  await snapshots.run(file as never, new AbortController().signal, work, 3);
+  expect(work).toHaveBeenCalledOnce();
+});
+
+it("applies the Word limit when the source is identified as Markdown only after inspection", async () => {
+  const file = { path: "note.bin", stat: { size: 1, mtime: 1, ctime: 1 } };
+  const bytes = new ArrayBuffer(1);
+  Object.defineProperty(bytes, "byteLength", { value: 32 * 1024 * 1024 + 1 });
+  const readBinary = vi.fn(async () => bytes);
+  const app = { workspace: { getLeavesOfType: () => [] }, vault: { getFileByPath: () => file, readBinary } };
+  const snapshots = new VaultReadSnapshot(app as never);
+  const work = vi.fn(async (snapshot: IsolatedSnapshot) => snapshot.markdownPart());
+  await expect(snapshots.run(file as never, new AbortController().signal, work)).rejects.toMatchObject({
+    code: "vault_input_invalid", details: { exportLimit: "source" },
+  });
+  expect(work).toHaveBeenCalledOnce();
+  expect(readBinary).toHaveBeenCalledOnce();
 });

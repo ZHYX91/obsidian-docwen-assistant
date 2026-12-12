@@ -422,6 +422,18 @@ describe("ActionRunner", () => {
     expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
   });
 
+  it.each([
+    ["source", "32 MiB", "Split the note"],
+    ["images", "6,000,000 bytes", "Compress the images"],
+  ])("shows the specific Word %s budget even in combined exports", async (exportLimit, limit, action) => {
+    const { VaultWriteError } = await import("../src/host/vault-write-transaction");
+    const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");
+    const error = new VaultWriteError("vault_input_invalid", "private/note.md", { exportLimit, combine: true });
+    expect(getErrorMessage(error)).toContain(limit);
+    expect(getErrorMessage(error)).toContain(action);
+    expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
+  });
+
   it("shows an image name locally while keeping the copyable diagnostics redacted", async () => {
     const { VaultWriteError } = await import("../src/host/vault-write-transaction");
     const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");

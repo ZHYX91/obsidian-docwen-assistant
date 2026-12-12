@@ -142,6 +142,8 @@ export interface Translations {
   errorLinkMetadata: string;
   errorLinkMissing: string;
   errorCleanupUnconfirmed: string;
+  errorMarkdownSourceLimit: string;
+  errorMarkdownImageLimit: string;
   errorImageMetadata: string;
   errorImageMissing: string;
   errorBoundExportUnavailable: string;

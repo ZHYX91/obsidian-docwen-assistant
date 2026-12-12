@@ -105,10 +105,12 @@ describe("plugin language", () => {
 
   it("localizes link and process recovery separately from image failures", () => {
     for (const [locale, catalog] of Object.entries(translations)) {
-      for (const key of ["errorLinkMetadata", "errorLinkMissing", "errorCleanupUnconfirmed"] as const) {
+      for (const key of ["errorLinkMetadata", "errorLinkMissing", "errorCleanupUnconfirmed", "errorMarkdownSourceLimit", "errorMarkdownImageLimit"] as const) {
         expect(catalog[key].trim(), locale).not.toBe("");
         expect(catalog[key] === translations.en[key], locale).toBe(locale === "en");
       }
+      expect(catalog.errorMarkdownSourceLimit, locale).toContain("32 MiB");
+      expect(catalog.errorMarkdownImageLimit.replace(/[,.\s]/gu, ""), locale).toContain("6000000");
       expect(catalog.errorLinkMetadata, locale).not.toBe(catalog.errorImageMetadata);
       expect(catalog.errorLinkMissing, locale).not.toBe(catalog.errorImageMissing);
       expect(catalog.errorCleanupUnconfirmed, locale).toContain("Obsidian");

@@ -269,7 +269,7 @@ async function combine(texts: string[], mode = "ok", corrupt = false) {
       action({ signal: fixture.controller.signal, isCurrent: () => true }),
   } as never);
   const run = () => actions.combine(fixture.files);
-  return { ...test, run };
+  return { ...test, run, actions };
 }
 
 it.each([
@@ -310,4 +310,24 @@ it("requires both 2.1 capabilities before choosing a collection template", async
   await expect(test.run()).rejects.toMatchObject({ code: "cli_incompatible_version" });
   expect(test.calls).toEqual(["initialize", "capability/list"]);
   expect(test.fixture.readBinary).not.toHaveBeenCalled();
+});
+
+it("refuses an oversized closed Markdown note before discovery or staging for Word", async () => {
+  const { fixture, actions, create } = await combine(["x"]);
+  fixture.files[0].stat.size = 100 * 1024 * 1024;
+  await expect(actions.toDocx(fixture.files[0])).rejects.toMatchObject({
+    code: "vault_input_invalid", details: { exportLimit: "source" },
+  });
+  expect(fixture.readBinary).not.toHaveBeenCalled();
+  expect(create).not.toHaveBeenCalled();
+});
+
+it("reserves the two LF bytes and charges actual UTF-8 bytes before reading the next segment", async () => {
+  const { run, fixture, create, plans } = await combine(["中", "x"]);
+  fixture.files[0].stat.size = 1;
+  fixture.files[1].stat.size = 32 * 1024 * 1024 - 4;
+  await expect(run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { exportLimit: "source" } });
+  expect(fixture.readBinary).not.toHaveBeenCalledWith(fixture.files[1]);
+  expect(create).toHaveBeenCalledTimes(1);
+  expect(plans).toHaveLength(0);
 });

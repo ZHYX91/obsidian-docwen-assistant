@@ -11,6 +11,8 @@ export function getErrorMessage(error: unknown, showLocalNames = false): string 
     return t("errorOutputUnconfirmed");
   }
   if (error instanceof VaultWriteError && code === "vault_input_invalid") {
+    if (error.details.exportLimit === "source") return t("errorMarkdownSourceLimit");
+    if (error.details.exportLimit === "images") return t("errorMarkdownImageLimit");
     if (error.details.combine) return t("errorCombineConflict");
     const { imageIssue, imageName, linkIssue } = error.details;
     if (linkIssue === "metadata") return t("errorLinkMetadata");

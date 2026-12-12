@@ -12,9 +12,19 @@ describe("external image budget", () => {
     test.request(0, "![[b.png]]", "b.png");
     if (size === 6_000_000) expect((await test.run()).inputs).toHaveLength(2);
     else {
-      await expect(test.run()).rejects.toThrow();
+      await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { exportLimit: "images" } });
       expect(test.readBinary).not.toHaveBeenCalled();
     }
+  });
+
+  it("reports the actual image byte limit when a Vault read exceeds the remaining budget", async () => {
+    const test = await host(["![[a.png]]"]);
+    await test.add("note0/a.png");
+    test.request(0, "![[a.png]]", "a.png");
+    const bytes = new ArrayBuffer(1);
+    Object.defineProperty(bytes, "byteLength", { value: 6_000_001 });
+    test.readBinary.mockResolvedValueOnce(bytes);
+    await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { exportLimit: "images" } });
   });
 
   it("counts the source and refuses 256 additional files before reading", async () => {

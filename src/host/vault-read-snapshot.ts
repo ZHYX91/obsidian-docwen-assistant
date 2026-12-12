@@ -50,6 +50,7 @@ export class VaultReadSnapshot {
     file: TFile,
     signal: AbortSignal,
     work: (snapshot: IsolatedSnapshot) => Promise<T>,
+    remainingMarkdownBytes?: number,
   ): Promise<Completed<T>> {
     const initialStat = file.stat ? { ...file.stat } : undefined;
     let modified = false;
@@ -63,7 +64,7 @@ export class VaultReadSnapshot {
       }
     };
     try {
-      return await this.runCaptured(file, signal, work, assertRevision);
+      return await this.runCaptured(file, signal, work, assertRevision, remainingMarkdownBytes);
     } finally {
       if (reference) this.app.vault.offref(reference);
     }
@@ -74,6 +75,7 @@ export class VaultReadSnapshot {
     signal: AbortSignal,
     work: (snapshot: IsolatedSnapshot) => Promise<T>,
     assertRevision: () => void,
+    remainingMarkdownBytes?: number,
   ): Promise<Completed<T>> {
     // Pin the path and Vault identity before any async source read. A rename,
     // delete, or replacement must never approve publication under a new owner.
@@ -99,9 +101,14 @@ export class VaultReadSnapshot {
       throw new VaultWriteError("vault_target_changed", "The Markdown editor belongs to a different file object.");
     }
     const mode = target?.view.getMode();
+    const checkBudget = (size: number) => {
+      if (remainingMarkdownBytes !== undefined && size > remainingMarkdownBytes) {
+        throw new VaultWriteError("vault_input_invalid", "Markdown source exceeds its byte limit.", { exportLimit: "source" });
+      }
+    };
     const original = target
-      ? validateMarkdownInput(openMarkdownText(target))
-      : await readVaultInput(this.app.vault, file, signal);
+      ? validateMarkdownInput(openMarkdownText(target), checkBudget)
+      : await readVaultInput(this.app.vault, file, signal, checkBudget);
     assertSourceIdentity();
     const contentSha256 = sha256(original);
     let published = false;
@@ -124,7 +131,7 @@ export class VaultReadSnapshot {
     const assertCurrent = async (): Promise<void> => {
       assertPublicationIdentity();
       if (!target) {
-        const current = await readVaultInput(this.app.vault, file, signal);
+        const current = await readVaultInput(this.app.vault, file, signal, checkBudget);
         assertPublicationIdentity();
         if (sha256(current) !== contentSha256) {
           throw new VaultWriteError("vault_content_conflict", "The Vault file changed during the DocWen operation.");
@@ -157,10 +164,16 @@ export class VaultReadSnapshot {
       };
       let part: Promise<VerifiedText> | undefined;
       const markdownPart = async (): Promise<VerifiedText> => {
+        // A different extension may be admitted as Markdown only after inspection.
+        if (remainingMarkdownBytes === undefined) {
+          remainingMarkdownBytes = MARKDOWN_SOURCE_LIMIT_BYTES;
+          checkBudget(typeof original === "string" ? Buffer.byteLength(original) : original.byteLength);
+        }
         await assertCurrent();
+        if (part) return part;
         const bytes = typeof original === "string" ? Buffer.from(original) : new Uint8Array(original);
-        part ??= verifyText({ input_id: "input.source.1", size_bytes: bytes.length, sha256: contentSha256 }, bytes, {
-          maxBytes: MARKDOWN_SOURCE_LIMIT_BYTES, sha256: digest, signal,
+        part = verifyText({ input_id: "input.source.1", size_bytes: bytes.length, sha256: contentSha256 }, bytes, {
+          maxBytes: remainingMarkdownBytes, sha256: digest, signal,
         }).catch(() => {
           signal.throwIfAborted();
           throw new VaultWriteError("vault_input_invalid", "Invalid or oversized Markdown input.");
