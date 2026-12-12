@@ -12,6 +12,7 @@ import { runChronoTaskWriteHostProbes } from "./chrono-task-writes.mjs";
 import { runChronoModalDirectionHostProbes } from "./chrono-modal-direction.mjs";
 import { runFolderContentsWriteHostProbes } from "./folder-contents-writes.mjs";
 import { runStructuralCellWriteHostProbes } from "./structural-cell-writes.mjs";
+import { runStructuralInsertHostProbes } from "./structural-insert.mjs";
 import { runStructuralOwnedHtmlHostProbes } from "./structural-owned-html.mjs";
 import { shouldCaptureSettingsPage, visitSettingsPages } from "./settings-evidence.mjs";
 
@@ -832,6 +833,7 @@ async function runInVault({ ids, outputDirectory, chronoBaselineCss, settingsScr
     ["number-wiki", app => globalThis.runNumberWikiHostProbes(app, { screenshot, paint, closeSettings })],
     ["folder-contents-writes", app => globalThis.runFolderContentsWriteHostProbes(app, { screenshot, paint })],
     ["structural-cell-writes", app => globalThis.runStructuralCellWriteHostProbes(app, { screenshot, paint })],
+    ["structural-insert", app => globalThis.runStructuralInsertHostProbes(app, { screenshot, paint })],
     ["graph-tables", app => globalThis.runGraphTableHostProbes(app, { screenshot, paint })],
     ["structural-owned-html", app => globalThis.runStructuralOwnedHtmlHostProbes(app, { screenshot, paint })],
   ]) {
@@ -1130,6 +1132,7 @@ try {
   await session.evaluate("globalThis.runChronoModalDirectionHostProbes = " + runChronoModalDirectionHostProbes.toString());
   await session.evaluate("globalThis.runFolderContentsWriteHostProbes = " + runFolderContentsWriteHostProbes.toString());
   await session.evaluate("globalThis.runStructuralCellWriteHostProbes = " + runStructuralCellWriteHostProbes.toString());
+  await session.evaluate("globalThis.runStructuralInsertHostProbes = " + runStructuralInsertHostProbes.toString());
   await session.evaluate("globalThis.runStructuralOwnedHtmlHostProbes = " + runStructuralOwnedHtmlHostProbes.toString());
   const args = {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
