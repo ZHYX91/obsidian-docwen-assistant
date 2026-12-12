@@ -81,8 +81,11 @@ host entry points. An ordinary WikiLink after escaped `!` punctuation must rende
 Reading view, have exact Obsidian metadata offsets, and remain an external Obsidian hyperlink in the
 independently opened exported DOCX. The visible Word hyperlink must reference that relationship, and
 the target note body must not appear as an embed. A visible export failure is retained with its public
-Technical details instead of being reported only as a completion timeout. The published Core and
-pinned source Core retain the same business expectations, even when an older Core fails this case.
+Technical details instead of being reported only as a completion timeout. The source lane always requires the escaped punctuation and its literal exclamation mark in Word.
+Only the pinned public 0.24.2 archive uses an ordinary WikiLink without that prefix. Its parser
+mistakes the escaped form for an embed and rejects the declared navigation. Its result cannot
+qualify the escaped case. All other package hashes require the escaped form. Both lanes require
+the actual export and the grouped-output checks. A conversion error fails the job.
 The missing-metadata rejection is a separate source-level test;
 the successful host export does not prove an artificially delayed cache.
 
@@ -100,8 +103,7 @@ commits in the generated `builds.json` and the recorded Core and Obsidian builds
 Wiki enhancement is enabled through its public settings on a note with virtual heading numbering:
 escaped `!` and `@` links must first render as actual native anchors, then show the target number while
 preserving their aliases and targets. Disabling the setting and unloading the plugin must remove the
-badges without changing the Markdown. The source Core combination runs on the minimum and latest
-pinned hosts; the published Core runs on all three pinned hosts.
+badges without changing the Markdown. Both Core lanes run on all three pinned hosts.
 
 Settings interactions wait for the actual connected, visible owner window and bring that window
 forward before using its controls. Number's Wiki probe retains before/after Settings transitions,

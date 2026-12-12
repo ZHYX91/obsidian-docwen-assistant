@@ -10,6 +10,8 @@ import re
 import shutil
 import subprocess
 
+from wiki_fixture import wiki_line
+
 projects = json.loads(Path(__file__).with_name("projects.json").read_text())
 if os.environ.get("DESKTOP_PEER_COMMITS"):
     overrides = json.loads(os.environ["DESKTOP_PEER_COMMITS"])
@@ -131,23 +133,26 @@ with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
                  else pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2]))
     builds = [*pool.map(build_peer, projects.items()), assistant.result()]
 ids = [build["id"] for build in builds]
-core_identity = {
-    "core": "0.24.2", "coreKind": "published-release",
-    "coreArchiveSha256": "a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211",
-    "coreExecutableSha256": hashlib.sha256(Path(os.environ["DOCWEN_TEST_BINARY"]).read_bytes()).hexdigest(),
-}
+core_digest = hashlib.sha256(Path(os.environ["DOCWEN_TEST_BINARY"]).read_bytes()).hexdigest()
 if os.environ.get("DOCWEN_SOURCE_CORE_SHA"):
     source = json.loads(Path(os.environ["DOCWEN_SOURCE_CORE_IDENTITY"]).read_text())
     if (source["kind"] != "source-checkout-not-release-bundle" or source["repository"] != "ZHYX91/docwen"
             or source["commit"] != os.environ["DOCWEN_SOURCE_CORE_SHA"]
-            or source["launcherSha256"] != core_identity["coreExecutableSha256"]):
+            or source["launcherSha256"] != core_digest):
         raise ValueError("Source Core identity does not match the executable being installed")
     core_identity = {"core": source["version"], "coreKind": source["kind"],
                      "coreExecutableSha256": source["launcherSha256"], "coreSource": source}
     (evidence / "SOURCE_CORE.json").write_text(json.dumps(source, indent=2) + "\n")
+else:
+    core_identity = {
+        "core": os.environ["DOCWEN_PACKAGE_VERSION"], "coreKind": "published-release",
+        "coreArchiveSha256": os.environ["DOCWEN_ARCHIVE_SHA256"], "coreExecutableSha256": core_digest,
+    }
+wiki = wiki_line(core_identity)
 (evidence / "builds.json").write_text(json.dumps({
     "host": os.environ.get("OBSIDIAN_TEST_VERSION"),
     **core_identity,
+    "wikiLine": wiki,
     "builds": builds,
 }, indent=2) + "\n")
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
@@ -186,7 +191,7 @@ assets.mkdir()
     "Before image witness.\n\n"
     "![[assets/witness.png]]\n\n"
     "After image witness.\n\n"
-    "\\![[Wiki navigation target]]\n"
+    f"{wiki}\n"
 )
 (vault / "Wiki navigation target.md").write_text("# Wiki navigation target\n\nNavigation-only fixture.\n")
 (vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")

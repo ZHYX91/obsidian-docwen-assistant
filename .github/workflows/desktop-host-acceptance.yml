@@ -12,7 +12,7 @@ on:
         type: string
         required: false
       source_core_sha:
-        description: Optional exact ZHYX91/docwen source commit for integration only
+        description: Override the source lane with an exact ZHYX91/docwen commit
         type: string
         required: false
         default: ""
@@ -45,7 +45,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        host: ${{ fromJSON(inputs.source_core_sha && '[{"version":"1.12.7","sha256":"3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0"},{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]' || '[{"version":"1.12.7","sha256":"3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0"},{"version":"1.13.7","sha256":"17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0"},{"version":"1.15.1","sha256":"f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec"}]') }}
+        core: [published, source]
+        host:
+          - version: 1.12.7
+            sha256: 3644e3ef19bcd23db4d17f7c73311b5245429391a2a48b361da93375f59712b0
+          - version: 1.13.7
+            sha256: 17dc33b49cb3e785ecc27edd2ea0c79e40207798b554fd2886e36ebee7af9ae0
+          - version: 1.15.1
+            sha256: f77b6dfc8c040214f2febad2b1b9b051b6a838a47b0f4fb90a31cfcb79b8fcec
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     env:
@@ -53,7 +60,9 @@ jobs:
       DESKTOP_PEER_COMMITS: ${{ inputs.peer_commits || '' }}
       OBSIDIAN_TEST_VERSION: ${{ matrix.host.version }}
       OBSIDIAN_SETTINGS_SCREENSHOTS: ${{ inputs.settings_screenshots || 'representative' }}
-      DOCWEN_SOURCE_CORE_SHA: ${{ inputs.source_core_sha || '' }}
+      # Retire this source default once a verified release with the Wiki
+      # escape fix passes the same checks on all three pinned hosts.
+      DOCWEN_SOURCE_CORE_SHA: ${{ matrix.core == 'source' && (inputs.source_core_sha || 'bf9dd7a37b7e0e9ea8fd80f77906c35e2e7bdfcd') || '' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -63,7 +72,9 @@ jobs:
           node-version-file: .node-version
           cache: npm
       - name: Check settings evidence policy and traversal
-        run: node --test acceptance/desktop/settings-evidence.test.mjs
+        run: |
+          node --test acceptance/desktop/settings-evidence.test.mjs
+          python3 -B -m unittest discover -s acceptance/desktop -p test_wiki_fixture.py
       - name: Validate the optional source identity
         if: env.DOCWEN_SOURCE_CORE_SHA != ''
         shell: bash
@@ -90,16 +101,21 @@ jobs:
           echo '${{ matrix.host.sha256 }}  obsidian.deb' | sha256sum --check --strict
           dpkg-deb -x obsidian.deb obsidian-release
       - name: Install the fixed published Core
+        env:
+          CORE_VERSION: "0.24.2"
+          CORE_ARCHIVE_SHA256: a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211
         if: env.DOCWEN_SOURCE_CORE_SHA == ''
         shell: bash
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           curl --fail --location --retry 3 --output core.tar.gz \
-            https://github.com/ZHYX91/docwen/releases/download/0.24.2/DocWenCLI-0.24.2-linux-x64.tar.gz
-          echo 'a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211  core.tar.gz' | sha256sum --check --strict
+            "https://github.com/ZHYX91/docwen/releases/download/$CORE_VERSION/DocWenCLI-$CORE_VERSION-linux-x64.tar.gz"
+          echo "$CORE_ARCHIVE_SHA256  core.tar.gz" | sha256sum --check --strict
           tar -xzf core.tar.gz
-          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/DocWenCLI-0.24.2-linux-x64/DocWenCLI" >> "$GITHUB_ENV"
+          echo "DOCWEN_TEST_BINARY=$RUNNER_TEMP/DocWenCLI-$CORE_VERSION-linux-x64/DocWenCLI" >> "$GITHUB_ENV"
+          echo "DOCWEN_PACKAGE_VERSION=$CORE_VERSION" >> "$GITHUB_ENV"
+          echo "DOCWEN_ARCHIVE_SHA256=$CORE_ARCHIVE_SHA256" >> "$GITHUB_ENV"
       - name: Prepare the exact frozen source Core runtime
         if: env.DOCWEN_SOURCE_CORE_SHA != ''
         shell: bash
@@ -143,14 +159,14 @@ jobs:
         if: env.CANDIDATE_ARTIFACT_ID != ''
         run: node scripts/release.mjs verify-transport --bundle-dir "$RUNNER_TEMP/candidate-bundle"
       - name: Install the Assistant and six pinned peers in an empty test profile
-        run: python3 acceptance/desktop/prepare.py
+        run: python3 -B acceptance/desktop/prepare.py
       - name: Start the real desktop host and run the user-facing probes
         run: xvfb-run -a --server-args="-screen 0 1440x1000x24" node acceptance/desktop/host.mjs
       - name: Retain candidate identities and rendered host evidence
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ${{ inputs.source_core_sha && 'source-core' || 'seven-plugin' }}-host-${{ matrix.host.version }}-${{ github.sha }}
+          name: ${{ matrix.core == 'source' && 'source-core' || 'seven-plugin' }}-host-${{ matrix.host.version }}-${{ github.sha }}
           path: ${{ runner.temp }}/obsidian-desktop-check/evidence
           if-no-files-found: warn
           retention-days: 7

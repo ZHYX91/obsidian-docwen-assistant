@@ -22,6 +22,11 @@ assert.ok(["representative", "full"].includes(settingsScreenshotMode), "Unknown 
 const work = path.join(process.env.RUNNER_TEMP, "obsidian-desktop-check");
 const evidence = path.join(work, "evidence");
 await mkdir(evidence, { recursive: true });
+const { wikiLine, coreKind } = JSON.parse(await readFile(path.join(evidence, "builds.json"), "utf8"));
+const sourceCore = Boolean(process.env.DOCWEN_SOURCE_CORE_SHA);
+assert.equal(coreKind, sourceCore ? "source-checkout-not-release-bundle" : "published-release");
+assert.ok(["[[Wiki navigation target]]", "\\![[Wiki navigation target]]"].includes(wikiLine));
+if (sourceCore) assert.equal(wikiLine, "\\![[Wiki navigation target]]");
 const captures = [];
 const peers = JSON.parse(await readFile(new URL("./projects.json", import.meta.url), "utf8"));
 const executable = path.join(process.env.RUNNER_TEMP, "obsidian-release/opt/Obsidian/obsidian");
@@ -36,7 +41,7 @@ for (const stream of [runtime.stdout, runtime.stderr]) stream.on("data", chunk =
   diagnostic = (diagnostic + chunk.toString()).slice(-8000);
 });
 
-async function runInVault({ extendedPeers, ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode },
+async function runInVault({ wikiLine, extendedPeers, ids, outputDirectory, chronoBaselineCss, settingsScreenshotMode },
   visitSettingsPages, shouldCaptureSettingsPage) {
   const app = globalThis.app;
   const delay = ms => new Promise(resolve => window.setTimeout(resolve, ms));
@@ -492,31 +497,34 @@ async function runInVault({ extendedPeers, ids, outputDirectory, chronoBaselineC
   checks.push("Markdown editor transaction persisted to the vault");
   result.sourceSnapshots = { path: source.path, before: changed };
   const wikiToken = "[[Wiki navigation target]]";
-  result.wikiNavigation = { token: wikiToken,
+  const wikiCase = wikiLine === wikiToken ? "plain" : "escaped";
+  check(changed.split("\n").includes(wikiLine) && changed.split(wikiToken).length === 2,
+    "The editor did not preserve the exact " + wikiCase + " WikiLink fixture");
+  result.wikiNavigation = { token: wikiToken, wikiCase, wikiLine,
     expectedHref: `obsidian://open?vault=${encodeURIComponent(app.vault.getName())}&file=Wiki%20navigation%20target.md` };
   try {
-  const wikiReference = await until(() => app.metadataCache.getFileCache(source)?.links
-    ?.find(link => link.original === wikiToken), "ordinary WikiLink metadata after escaped punctuation");
-  check(wikiReference.position.start.offset === changed.indexOf(wikiToken)
-    && wikiReference.position.end.offset === changed.indexOf(wikiToken) + wikiToken.length,
-  "The escaped-exclamation WikiLink does not have exact current host offsets");
-  check(!app.metadataCache.getFileCache(source)?.embeds?.some(embed => embed.original.includes(wikiToken)),
-    "The host treated escaped punctuation as an embed");
-  await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "preview" }, active: true });
-  const wikiAnchor = await until(() => [...editing.view.containerEl.querySelectorAll("a.internal-link")]
-    .find(link => link.getAttribute("data-href") === "Wiki navigation target"),
-  "rendered ordinary WikiLink after escaped punctuation");
-  check(wikiAnchor.textContent === "Wiki navigation target" && !wikiAnchor.closest(".internal-embed"),
-    "Escaped punctuation did not preserve the visible ordinary WikiLink");
-  Object.assign(result.wikiNavigation, { metadata: wikiReference, href: wikiAnchor.getAttribute("href") });
-  await screenshot("assistant-escaped-wiki-reading");
-  checks.push("Assistant: escaped exclamation punctuation precedes an ordinary rendered WikiLink with exact real host metadata");
+    const wikiReference = await until(() => app.metadataCache.getFileCache(source)?.links
+      ?.find(link => link.original === wikiToken), "ordinary WikiLink metadata");
+    check(wikiReference.position.start.offset === changed.indexOf(wikiToken)
+      && wikiReference.position.end.offset === changed.indexOf(wikiToken) + wikiToken.length,
+    "The WikiLink does not have exact current host offsets");
+    check(!app.metadataCache.getFileCache(source)?.embeds?.some(embed => embed.original.includes(wikiToken)),
+      "The host treated ordinary navigation as an embed");
+    await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "preview" }, active: true });
+    const wikiAnchor = await until(() => [...editing.view.containerEl.querySelectorAll("a.internal-link")]
+      .find(link => link.getAttribute("data-href") === "Wiki navigation target"),
+    "rendered ordinary WikiLink");
+    check(wikiAnchor.textContent === "Wiki navigation target" && !wikiAnchor.closest(".internal-embed"),
+      "The ordinary WikiLink did not render as navigation");
+    Object.assign(result.wikiNavigation, { metadata: wikiReference, href: wikiAnchor.getAttribute("href") });
+    await screenshot("assistant-" + wikiCase + "-wiki-reading");
+    checks.push("Assistant: " + wikiCase + " WikiLink rendered as navigation with exact real host metadata");
   } catch (error) {
-    failures.push("Assistant escaped WikiLink: " + String(error));
-    await screenshot("assistant-escaped-wiki-failure");
+    failures.push("Assistant " + wikiCase + " WikiLink: " + String(error));
+    await screenshot("assistant-" + wikiCase + "-wiki-failure");
   } finally {
-  await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "source" }, active: true });
-  check(editing.view.editor.getValue() === changed, "WikiLink Reading/source transition changed the original note");
+    await editing.setViewState({ type: "markdown", state: { file: source.path, mode: "source" }, active: true });
+    check(editing.view.editor.getValue() === changed, "WikiLink Reading/source transition changed the original note");
   }
   const chronoPlugin = app.plugins.plugins["chrono-notes"];
   app.setting.open();
@@ -1159,7 +1167,7 @@ try {
     ids: [...Object.keys(peers), "docwen-assistant"], outputDirectory: path.join(work, "exports"),
     chronoBaselineCss: await readFile(path.join(evidence, "chrono-baseline.css"), "utf8"),
     settingsScreenshotMode,
-    extendedPeers: Boolean(process.env.DESKTOP_PEER_COMMITS),
+    wikiLine, extendedPeers: Boolean(process.env.DESKTOP_PEER_COMMITS),
   };
   let done = false;
   const driver = driveDesktop(() => done, args.outputDirectory).catch(error => console.error("Pop-out input driver:", error.message));
@@ -1184,7 +1192,8 @@ try {
   assert.ok(beforeSource.equals(afterSource), "Export or a later peer probe changed the original source file");
   assert.ok(afterSource.equals(Buffer.from(result.sourceSnapshots.after, "utf8")), "Final source bytes differ from the renderer readback");
   const files = (await readdir(args.outputDirectory, { withFileTypes: true })).filter(entry => entry.isFile() && /\.docx$/i.test(entry.name));
-  assert.equal(files.length, 1, "Expected one published Word document in the chosen folder");
+  assert.equal(files.length, 1, result.failures.find(message => message.startsWith("Assistant export:"))
+    ?? "Expected one published Word document in the chosen folder");
   const output = path.join(args.outputDirectory, files[0].name);
   const inspect = spawnSync("python3", ["-c", [
     "import sys, zipfile, xml.etree.ElementTree as ET",
@@ -1206,7 +1215,8 @@ try {
     "hyperlinks = root.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}hyperlink')",
     "assert any(item.attrib.get('{http://schemas.openxmlformats.org/officeDocument/2006/relationships}id') in matching_ids and ''.join(node.text or '' for node in item.iter('{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t')) == 'Wiki navigation target' for item in hyperlinks), 'missing visible Word hyperlink to the matching relationship'",
     "assert 'Navigation-only fixture.' not in text, 'ordinary navigation incorrectly embedded the target note body'",
-  ].join("\n"), output, result.wikiNavigation.expectedHref], { encoding: "utf8" });
+    "if sys.argv[3] == 'escaped': assert '!Wiki navigation target' in text, 'escaped punctuation was lost'",
+  ].join("\n"), output, result.wikiNavigation.expectedHref, result.wikiNavigation.wikiCase], { encoding: "utf8" });
   assert.equal(inspect.status, 0, inspect.stderr);
   const delivered = await readFile(output);
   await writeFile(path.join(evidence, "assistant-export.docx"), delivered);
@@ -1214,7 +1224,7 @@ try {
     path: files[0].name, bytes: delivered.length,
     sha256: createHash("sha256").update(delivered).digest("hex"),
     checks: ["ZIP opens independently", "Word document XML contains both editor witnesses and the table", "Word document relationships point to an embedded PNG image",
-      "Visible Word hyperlink references the host-resolved external Obsidian target after escaped punctuation",
+      "Visible Word hyperlink references the host-resolved external Obsidian target (" + result.wikiNavigation.wikiCase + ")",
       "Ordinary navigation does not embed the target note body"],
   }, null, 2) + "\n");
   const externalRead = type => spawnSync("xclip", ["-selection", "clipboard", "-out", "-target", type], {
