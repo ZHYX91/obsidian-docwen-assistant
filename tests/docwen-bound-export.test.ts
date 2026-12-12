@@ -17,12 +17,26 @@ import { encodeMachineFrame, methods } from "./machine-fixtures";
 
 afterEach(() => { vi.restoreAllMocks(); });
 
-const token = "![[a.png]]";
-async function scenario(mode = "ok") {
-  const fixture = await host([token, token]);
-  for (const index of [0, 1]) {
-    await fixture.add("note" + index + "/a.png");
-    fixture.request(index, token, "a.png");
+async function scenario(mode = "ok", note?: string) {
+  const targets = note ? [note, "100%.png"] : ["a.png", "a.png"];
+  const tokens = targets.map((target, i) => (note && i === 0 ? "[[" : "![[") + target + "]]");
+  const fixture = await host(tokens);
+  const requests: JsonObject[] = [];
+  let start = 0;
+  for (const [index, token] of tokens.entries()) {
+    const target = targets[index];
+    const navigation = note && index === 0;
+    const kind = navigation ? "wiki_navigation" : "image";
+    const file = await fixture.add("note" + index + "/" + target + (navigation ? ".md" : ""));
+    if (navigation) fixture.resolve.mockReturnValueOnce(file);
+    fixture.request(index, token, target, kind);
+    const end = start + [...token].length;
+    requests.push({
+      id: "r" + (index + 1), segment_id: "s" + (index + 1), kind, syntax: "wiki", target,
+      range: { start, end }, target_range: { start: start + (navigation ? 2 : 3), end: end - 2 },
+      token_sha256: digest(Buffer.from(token)),
+    });
+    start = end + 2;
   }
   const stdout = new PassThrough();
   const stderr = new PassThrough();
@@ -72,10 +86,7 @@ async function scenario(mode = "ok") {
     const data = Buffer.from(analysis ? JSON.stringify({
       ...sample, source: { ...sample.source, input_id: source.input_id, sha256: mode === "stale" ? "0".repeat(64) : source.sha256 },
       source_segments: current.options.source_segments,
-      requests: [0, 12].map((start, i) => ({
-        id: "r" + (i + 1), segment_id: "s" + (i + 1), kind: "image", syntax: "wiki", target: "a.png",
-        range: { start, end: start + 10 }, target_range: { start: start + 3, end: start + 8 }, token_sha256: digest(Buffer.from(token)),
-      })),
+      requests,
     }) : "document");
     writeFileSync(path.join(current.output.staging_root.path, locator), data);
     send({ method: "task/completed", params: {
@@ -95,7 +106,7 @@ async function scenario(mode = "ok") {
   } as unknown as MachineOwner);
   const client = new DocWenClient(new DocWenMachineClient(() => "fixture", () => "en"));
   const file = path.join(fixture.root, "combined.md");
-  writeFileSync(file, token + "\n\n" + token);
+  writeFileSync(file, tokens.join("\n\n"));
   const review = vi.fn(async () => {
     if (mode === "changed") writeFileSync(path.join(fixture.root, "note1/a.png"), "edited");
     return mode !== "cancel";
@@ -160,3 +171,18 @@ it("preserves a verified fence location without exposing the server message or r
   expect(test.fixture.readBinary).not.toHaveBeenCalled();
   expect(test.executions).toHaveLength(0);
 });
+
+it.each(["Progress 100%", "翻译稿 60%", "No%2Ffolder"])(
+  "binds a literal Wiki target %s and a percent-bearing image across both plans", async note => {
+    const test = await scenario("ok", note);
+    await test.run();
+    expect(test.executions).toEqual(["analyze.markdown_source.resources", "convert.markdown_bound.to_docx"]);
+    expect(test.plans[1].inputs.slice(1).map(input => input.logical_path)).toEqual(["note1/100%.png"]);
+    expect(test.plans[1].options.resource_bindings).toMatchObject({
+      items: [
+        { id: "r1", href: "obsidian://open?vault=Test%20Vault&file=" + encodeURIComponent("note0/" + note + ".md") },
+        { id: "r2", input_id: "input.linked_resource.2" },
+      ],
+    });
+  },
+);
