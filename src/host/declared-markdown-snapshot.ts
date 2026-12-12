@@ -45,35 +45,45 @@ function parseTarget(raw: string, wiki: boolean) {
   return { pathname, decoded: decoded.join("/"), ambiguous: decoded.some(part => /[/?#%]/u.test(part)) };
 }
 
-function referenceIndex(records: readonly (ReferenceCache | ReferenceLinkCache)[] = []) {
+type PositionedReference = ReferenceCache | ReferenceLinkCache;
+
+function referenceIndex(records: readonly PositionedReference[] = []) {
   const originals = new Set<string>();
   const repeated = new Set<string>();
-  const groups = new Map<string, number>();
+  const groups = new Map<string, Reference>();
   const starts: number[] = [];
   const ends: number[] = [];
   const conflicts = new Set<string>();
-  const at = (index: number) => {
-    const item = records[index];
-    return "id" in item ? { ...item, original: referenceId(item.id) } : item;
-  };
-  for (let index = 0; index < records.length; index++) {
-    const item = at(index);
-    const start = item.position.start.offset;
-    const end = item.position.end.offset;
+  // Keep values, not host-owned objects. An unrelated row can move into an
+  // indexed interval without replacing its array, its position or the row.
+  const rows = records.map(item => {
+    const { start: { offset: start }, end: { offset: end } } = item.position;
     if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end) invalid();
-    if ("id" in item && originals.has(item.original)) repeated.add(item.original);
-    originals.add(item.original);
+    const id = "id" in item ? item.id : undefined;
+    const original = "id" in item ? referenceId(item.id) : item.original;
+    if (id !== undefined && originals.has(original)) repeated.add(original);
+    originals.add(original);
     const key = String(start) + ":" + end;
-    const prior = groups.get(key);
-    if (prior !== undefined) {
-      const previous = at(prior);
-      if (previous.original !== item.original || previous.link !== item.link) conflicts.add(key);
-      continue;
+    const previous = groups.get(key);
+    if (previous) {
+      if (previous.original !== original || previous.link !== item.link) conflicts.add(key);
+    } else {
+      groups.set(key, { original, link: item.link });
+      starts.push(start);
+      ends.push(end);
     }
-    groups.set(key, index);
-    starts.push(start);
-    ends.push(end);
-  }
+    return { start, end, id, original, link: item.link };
+  });
+  const current = (next: readonly PositionedReference[] = []) => {
+    if (next.length !== rows.length) return false;
+    for (let i = 0; i < rows.length; i++) {
+      const row = rows[i], item = next[i];
+      const position = item.position;
+      if (row.start !== position.start.offset || row.end !== position.end.offset || row.link !== item.link
+        || ("id" in item ? row.id !== item.id : row.original !== item.original)) return false;
+    }
+    return true;
+  };
   starts.sort((a, b) => a - b);
   ends.sort((a, b) => a - b);
   function before(values: number[], limit: number): number {
@@ -85,11 +95,9 @@ function referenceIndex(records: readonly (ReferenceCache | ReferenceLinkCache)[
     }
     return low;
   }
-  return (start: number, end: number, mark: string, property = false) => {
+  const lookup = (start: number, end: number, mark: string, property = false) => {
     const key = String(start) + ":" + end;
-    const index = groups.get(key);
-    const exact = index === undefined ? undefined : at(index);
-    if (exact && (exact.position.start.offset !== start || exact.position.end.offset !== end)) invalid();
+    const exact = groups.get(key);
     // Count distinct intervals intersecting [start,end), including enclosing spans.
     const overlaps = before(starts, end) - before(ends, start + 1);
     if (property) {
@@ -100,12 +108,13 @@ function referenceIndex(records: readonly (ReferenceCache | ReferenceLinkCache)[
       || (exact ? exact.original !== mark : originals.has(mark))) invalid();
     return exact;
   };
+  return { current, lookup };
 }
 
 // Property references have no offsets. Verify the host block against the source
 // once per lookup pass, then accept only Core-requested, unambiguous occurrences.
 function navigationIndex(cache: CachedMetadata | null, text: string, first: boolean) {
-  const body = referenceIndex(cache?.links);
+  const body = referenceIndex(cache?.links).lookup;
   const opening = /^\uFEFF?---[ \t]*\r?\n/u.exec(text);
   if (!opening) return body;
   const fence = /^---[ \t]*(?:\r?\n|$)/gmu;
@@ -228,7 +237,7 @@ interface Resource {
   input: TaskInput;
   id: string;
   revision: TFile["stat"];
-  beforeRead: Array<() => void>;
+  beforeRead: Set<() => void>;
   sha256?: string;
 }
 
@@ -298,28 +307,23 @@ export async function bindMarkdownResources(
     const source = files[index];
     const part = parts[index];
     const spans = requestPositions(part, requests, segment.range.start);
-    // Reuse this segment's indexes across individual reads. Refresh only for
-    // a new host array or changed count, and read the live row at the indexed slot.
+    const needsEmbeds = requests.some(request => request.kind !== "wiki_navigation");
+    const needsDefinitions = requests.some(request => request.definition_range);
     const makeResolver = (cache: CachedMetadata | null) => {
-      const occurrences = cache?.embeds;
-      const references = cache?.referenceLinks;
-      const occurrenceCount = occurrences?.length;
-      const referenceCount = references?.length;
+      const embeds = needsEmbeds ? referenceIndex(cache?.embeds) : undefined;
+      const definitions = needsDefinitions ? referenceIndex(cache?.referenceLinks) : undefined;
       const current = (next: CachedMetadata | null) =>
-        next?.embeds === occurrences && next?.embeds?.length === occurrenceCount
-        && next?.referenceLinks === references && next?.referenceLinks?.length === referenceCount;
+        (!embeds || embeds.current(next?.embeds)) && (!definitions || definitions.current(next?.referenceLinks));
       let links: ReturnType<typeof navigationIndex> | undefined;
-      let embeds: ReturnType<typeof referenceIndex> | undefined;
-      let definitions: ReturnType<typeof referenceIndex> | undefined;
       const resolve = (request: MarkdownResourceRequest, n: number) => {
         const { start, end, definition } = spans[n];
         const navigation = request.kind === "wiki_navigation";
         try {
           const records = navigation
             ? links ??= navigationIndex(cache, part.text, index === 0)
-            : embeds ??= referenceIndex(cache?.embeds);
+            : embeds!.lookup;
           const record = records(start, end, part.text.slice(start, end));
-          const declared = definition && (definitions ??= referenceIndex(references))(definition.start, definition.end, definition.id);
+          const declared = definition && definitions!.lookup(definition.start, definition.end, definition.id);
           const file = targetFile(app, source, request, record, declared);
           return { file, property: record && "key" in record ? record.key : undefined, definition: declared?.link };
         } catch (error) {
@@ -337,14 +341,21 @@ export async function bindMarkdownResources(
     const resolved = requests.map(resolver.resolve);
     const differs = ({ file, property, definition }: typeof resolved[number], n: number) =>
       file !== resolved[n].file || property !== resolved[n].property || definition !== resolved[n].definition;
-    recheck.push(() => {
-      resolver = makeResolver(app.metadataCache.getFileCache(source));
+    const verifySegment = (cache: CachedMetadata | null) => {
+      resolver = makeResolver(cache);
       const changed = requests.map(resolver.resolve).findIndex(differs);
       if (changed >= 0) {
         throw new VaultWriteError("vault_input_invalid", "Markdown target resolution changed.",
           requests[changed].kind === "wiki_navigation" ? { linkIssue: "metadata" } : { imageIssue: "metadata" });
       }
-    });
+    };
+    recheck.push(() => verifySegment(app.metadataCache.getFileCache(source)));
+    // One linear comparison per segment and distinct image (at most 255),
+    // even when a note references the same file many times.
+    const refresh = () => {
+      const cache = app.metadataCache.getFileCache(source);
+      if (!resolver.current(cache)) verifySegment(cache);
+    };
     for (const [n, request] of requests.entries()) {
       const { id, kind, target } = request;
       const { file } = resolved[n];
@@ -368,7 +379,7 @@ export async function bindMarkdownResources(
         checkImageBudget(file.stat.size, MAX_EMBEDDED_RESOURCE_BYTES - total);
         total += file.stat.size;
         resources.set(file, {
-          file, beforeRead: [], id: "input.linked_resource." + (resources.size + 2), revision: { ...file.stat }, input: {
+          file, beforeRead: new Set(), id: "input.linked_resource." + (resources.size + 2), revision: { ...file.stat }, input: {
             path: path.join(workspace, "linked-" + resources.size + "." + ext),
             kind: "resource", role: "linked_resource", logicalPath: registered,
             mediaType: sourceFormatForExtension(ext)!.mediaType,
@@ -376,9 +387,8 @@ export async function bindMarkdownResources(
         });
       }
       const resource = resources.get(file)!;
-      resource.beforeRead.push(() => {
-        const cache = app.metadataCache.getFileCache(source);
-        if (!resolver.current(cache)) resolver = makeResolver(cache);
+      resource.beforeRead.add(refresh);
+      resource.beforeRead.add(() => {
         if (differs(resolver.resolve(request, n), n)) invalid();
       });
       bindings.push({ id, input_id: resource.id });

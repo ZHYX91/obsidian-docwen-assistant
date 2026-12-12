@@ -98,10 +98,67 @@ describe("resource authorization follows analysis", () => {
     },
   );
 
+  it.each(["replace row", "replace array", "edit position", "duplicate id", "partial overlap"])(
+    "stops before the next image after a previously unrelated definition changes (%s)", async mode => {
+      const source = "![[a.png]] ![x][ref]\n\n[ref]: b.png\n[other]: c.png";
+      const test = await host([source]);
+      const first = await test.add("note0/a.png");
+      await test.add("note0/b.png");
+      test.request(0, "![[a.png]]", "a.png");
+      test.request(0, "![x][ref]", "b.png", "image", "full");
+      const cache = test.caches.get(test.files[0])!;
+      const row = (id: string, link: string, line: number) => {
+        const label = "[" + id + "]: " + link;
+        const offset = source.indexOf(label);
+        return { id, link, position: {
+          start: { offset, line, col: 0 }, end: { offset: offset + label.length, line, col: label.length },
+        } };
+      };
+      const current = row("ref", "b.png", 2);
+      const unrelated = row("other", "c.png", 3);
+      const records = [current, unrelated];
+      cache.referenceLinks = records;
+      const read = test.readBinary.getMockImplementation()!;
+      test.readBinary.mockImplementationOnce(async file => {
+        const conflict = { ...unrelated, position: structuredClone(current.position) };
+        if (mode === "replace row") records[1] = conflict;
+        if (mode === "replace array") cache.referenceLinks = [current, conflict];
+        if (mode === "edit position") {
+          unrelated.position.start.offset = current.position.start.offset;
+          unrelated.position.end.offset = current.position.end.offset;
+        }
+        if (mode === "duplicate id") unrelated.id = "REF";
+        if (mode === "partial overlap") unrelated.position.start.offset = current.position.end.offset - 1;
+        return read(file);
+      });
+      await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { imageIssue: "metadata" } });
+      expect(test.readBinary.mock.calls).toEqual([[first]]);
+    },
+  );
+
+  it("rejects an unrelated embed moving over the next image between reads", async () => {
+    const test = await host(["![[a.png]] ![[b.png]] ![[c.png]]"]);
+    const first = await test.add("note0/a.png");
+    await test.add("note0/b.png");
+    await test.add("note0/c.png");
+    test.request(0, "![[a.png]]", "a.png");
+    const second = test.request(0, "![[b.png]]", "b.png");
+    const third = test.request(0, "![[c.png]]", "c.png");
+    const read = test.readBinary.getMockImplementation()!;
+    test.readBinary.mockImplementationOnce(async file => {
+      third.position = structuredClone(second.position);
+      return read(file);
+    });
+    await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid", details: { imageIssue: "metadata" } });
+    expect(test.readBinary.mock.calls).toEqual([[first]]);
+  });
+
   it("reuses the same segment index between reads of distinct images", async () => {
     const names = Array.from({ length: 12 }, (_, i) => i + ".png");
     const tokens = names.map(name => "![[" + name + "]]");
-    const test = await host([tokens.join(" ")]);
+    const extra = Array.from({ length: 40 }, () => tokens[1]);
+    const source = [...tokens, ...extra].join(" ");
+    const test = await host([source]);
     let firstRowLookups = 0;
     for (const [index, name] of names.entries()) {
       await test.add("note0/" + name);
@@ -111,15 +168,25 @@ describe("resource authorization follows analysis", () => {
         Object.defineProperty(row, "position", { get: () => { firstRowLookups++; return position; } });
       }
     }
+    let offset = tokens.join(" ").length + 1;
+    for (const token of extra) {
+      test.request(0, token, names[1], "image", "wiki", true, offset);
+      offset += token.length + 1;
+    }
     const read = test.readBinary.getMockImplementation()!;
     const counts: number[] = [];
+    const resolutions: number[] = [];
     test.readBinary.mockImplementation(file => {
       counts.push(firstRowLookups);
+      resolutions.push(test.resolve.mock.calls.length);
       return read(file);
     });
     await test.run();
     expect(counts).toHaveLength(names.length);
-    expect(new Set(counts).size).toBe(1);
+    // Each read compares the mutable rows just once. Only this image’s
+    // occurrences are re-resolved, including all 41 uses of the second image.
+    expect(counts).toEqual(names.map((_, i) => counts[0] + i));
+    expect(resolutions).toEqual(names.map((_, i) => resolutions[0] + i + (i ? extra.length : 0)));
   });
 
   it("never reads excluded code, math, YAML or HTML when Core requests nothing", async () => {
