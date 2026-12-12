@@ -1,4 +1,4 @@
-"""Build this Assistant checkout and pinned peer plugins into an isolated Obsidian vault."""
+"""Install a verified Assistant bundle or source build with pinned peers in a disposable Vault."""
 
 import concurrent.futures
 import hashlib
@@ -11,6 +11,11 @@ import shutil
 import subprocess
 
 projects = json.loads(Path(__file__).with_name("projects.json").read_text())
+if os.environ.get("DESKTOP_PEER_COMMITS"):
+    overrides = json.loads(os.environ["DESKTOP_PEER_COMMITS"])
+    if not isinstance(overrides, dict) or set(overrides) != set(projects):
+        raise ValueError("Extended desktop checks require all six reviewed peer revisions")
+    projects = overrides
 work = Path(os.environ["RUNNER_TEMP"]) / "obsidian-desktop-check"
 work.mkdir()
 vault = work / "vault"
@@ -85,18 +90,68 @@ def build_peer(item):
     return build(project, checkout, commits)
 
 
+def install_assistant():
+    bundle = Path(os.environ["RUNNER_TEMP"]) / "candidate-bundle"
+    candidate = json.loads((bundle / "candidate-bundle.json").read_text())
+    tree = subprocess.check_output(["git", "rev-parse", "HEAD^{tree}"], text=True).strip()
+    if (candidate["plugin"]["id"] != "docwen-assistant" or candidate["source"]["commit"] != os.environ["GITHUB_SHA"]
+            or candidate["source"]["tree"] != tree):
+        raise ValueError("Assistant bundle does not match this checkout")
+    folder = plugins / "docwen-assistant"
+    folder.mkdir()
+    assets = {}
+    for name in ("main.js", "manifest.json", "styles.css"):
+        artifact = next(asset for asset in candidate["product"]["assets"] if asset["name"] == name)
+        source = bundle / name
+        installed = folder / name
+        if not source.is_file() or source.is_symlink():
+            raise ValueError(f"Invalid Assistant asset: {name}")
+        shutil.copyfile(source, installed)
+        payload = installed.read_bytes()
+        digest = hashlib.sha256(payload).hexdigest()
+        if len(payload) != artifact["size"] or digest != artifact["sha256"]:
+            raise ValueError(f"Assistant asset changed during installation: {name}")
+        assets[name] = digest
+    identity = {
+        "id": "docwen-assistant",
+        "version": candidate["plugin"]["version"],
+        "commit": candidate["source"]["commit"],
+        "tree": candidate["source"]["tree"],
+        "assets": assets,
+        "artifactId": os.environ["CANDIDATE_ARTIFACT_ID"],
+        "bundleSha256": hashlib.sha256((bundle / "candidate-bundle.json").read_bytes()).hexdigest(),
+        "installation": "official Candidate Bundle runtime members",
+    }
+    print(json.dumps(identity), flush=True)
+    return identity
+
+
 with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-    assistant = pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2])
+    assistant = (pool.submit(install_assistant) if os.environ.get("CANDIDATE_ARTIFACT_ID")
+                 else pool.submit(build, "docwen-assistant", Path(__file__).resolve().parents[2]))
     builds = [*pool.map(build_peer, projects.items()), assistant.result()]
 ids = [build["id"] for build in builds]
+core_identity = {
+    "core": "0.24.2", "coreKind": "published-release",
+    "coreArchiveSha256": "a3d054f62024296bbb076ccf370fae0d892c075ca123d687bdbbc8f83ea33211",
+    "coreExecutableSha256": hashlib.sha256(Path(os.environ["DOCWEN_TEST_BINARY"]).read_bytes()).hexdigest(),
+}
+if os.environ.get("DOCWEN_SOURCE_CORE_SHA"):
+    source = json.loads(Path(os.environ["DOCWEN_SOURCE_CORE_IDENTITY"]).read_text())
+    if (source["kind"] != "source-checkout-not-release-bundle" or source["repository"] != "ZHYX91/docwen"
+            or source["commit"] != os.environ["DOCWEN_SOURCE_CORE_SHA"]
+            or source["launcherSha256"] != core_identity["coreExecutableSha256"]):
+        raise ValueError("Source Core identity does not match the executable being installed")
+    core_identity = {"core": source["version"], "coreKind": source["kind"],
+                     "coreExecutableSha256": source["launcherSha256"], "coreSource": source}
+    (evidence / "SOURCE_CORE.json").write_text(json.dumps(source, indent=2) + "\n")
 (evidence / "builds.json").write_text(json.dumps({
     "host": os.environ.get("OBSIDIAN_TEST_VERSION"),
-    "core": "0.24.1",
-    "coreArchiveSha256": "473d156559c0dd5797298e926cf32e53caaf7f419cf350e133f30c509aaa252e",
+    **core_identity,
     "builds": builds,
 }, indent=2) + "\n")
 (vault / ".obsidian" / "community-plugins.json").write_text(json.dumps(ids))
-(vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True}))
+(vault / ".obsidian" / "app.json").write_text(json.dumps({"alwaysUpdateLinks": True, "showUnsupportedFiles": True}))
 (vault / "Daily").mkdir()
 (vault / "Calendars").mkdir()
 (vault / "Calendars" / "team.ics").write_text(
@@ -106,10 +161,14 @@ ids = [build["id"] for build in builds]
     "SUMMARY:Chrono Host ICS 317592\nEND:VEVENT\nEND:VCALENDAR\n"
 )
 (plugins / "chrono-notes" / "data.json").write_text(json.dumps({
+    "schemaVersion": 22 if os.environ.get("DESKTOP_PEER_COMMITS") else 21,
+    # Start the selection workflow empty; an unversioned partial settings file
+    # otherwise exercises legacy CN/SG migration instead of choosing a region.
+    "calendarExtensions": [],
+    "holidayRegions": [],
     "periodicNotes": {"daily": {"enabled": True, "pattern": "[Daily]/YYYY-MM-DD", "templatePath": ""}},
     "confirmPeriodicNoteCreation": False,
-
-  "ics": {"enabled": True, "sources": ["Calendars/team.ics"]},
+    "ics": {"enabled": True, "sources": ["Calendars/team.ics"]},
 }))
 (plugins / "docwen-assistant" / "data.json").write_text(json.dumps({
     "docwenConnectionMode": "manual",
@@ -126,8 +185,10 @@ assets.mkdir()
     "| Table witness | Value |\n| --- | --- |\n| Ordered row | first |\n\n"
     "Before image witness.\n\n"
     "![[assets/witness.png]]\n\n"
-    "After image witness.\n"
+    "After image witness.\n\n"
+    "\\![[Wiki navigation target]]\n"
 )
+(vault / "Wiki navigation target.md").write_text("# Wiki navigation target\n\nNavigation-only fixture.\n")
 (vault / "Clipboard.md").write_text("| Key | Value |\n| --- | --- |\n| 文本 | Καφές 🪴 |\n")
 (profile / "obsidian.json").write_text(json.dumps({
     "vaults": {"736576656e746573": {"path": str(vault), "ts": 1, "open": True}},

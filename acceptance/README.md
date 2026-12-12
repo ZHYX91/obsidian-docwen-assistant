@@ -63,7 +63,9 @@ Neither publication form overwrites an existing file or directory.
 Fault cases need a prepared, identity-recorded controlled endpoint or host fault arrangement:
 empty/failed/delayed discovery replies, held task completion, malformed/colliding output bundles,
 timeout, save failure or reconciliation failure. The scenario steps name the required behavior,
-but this repository does not ship a real-host fault-injection harness. If that setup is unavailable,
+but these Assistant endpoint/output fault cases do not yet have a shipped real-host harness.
+The separate peer-plugin probes use their own recorded CodeMirror arrangements and do not prove
+these Assistant cases. If the required setup is unavailable,
 record those cases as unverified. An endpoint simulation proves the Assistant boundary in the
 declared host; it does not prove the real DocWen package produced that response. For timing cases,
 observe the mutation before releasing completion; a task that already finished cannot prove the
@@ -73,6 +75,41 @@ New scenario IDs and changed contract bytes require new evidence. Historical obs
 older contract remain scoped to their original cases and verdict; do not relabel an old aggregate
 or a subset of it as a pass for this matrix. Standalone selection does not itself qualify a pass for
 retry carry-forward.
+
+The current combined desktop probe also checks source-boundary regressions through their public
+host entry points. An ordinary WikiLink after escaped `!` punctuation must render as navigation in
+Reading view, have exact Obsidian metadata offsets, and remain an external Obsidian hyperlink in the
+independently opened exported DOCX. The visible Word hyperlink must reference that relationship, and
+the target note body must not appear as an embed. A visible export failure is retained with its public
+Technical details instead of being reported only as a completion timeout. The published Core and
+pinned source Core retain the same business expectations, even when an older Core fails this case.
+The missing-metadata rejection is a separate source-level test;
+the successful host export does not prove an artificially delayed cache.
+
+Use `candidate_artifact_id` for the exact verified Assistant Bundle at the dispatched commit. Leaving it
+empty builds the checkout. Both paths convert the resulting DOCX back to Markdown in an isolated
+folder and check controlled additions, edits and occupied destinations during publication.
+
+The following extended peer cases run only when `peer_commits` supplies a JSON object with the
+same six keys as `desktop/projects.json` and full commit IDs or ordered lists of IDs. The standard
+run retains the checked-in pins. Chrono's public language
+selector and registered date-jump command are exercised in Arabic and English without changing the
+host language: the modal root, native title and content follow the plugin language, and cancelling an
+entered ISO date preserves every Markdown note. These observations apply only to the exact peer
+commits in the generated `builds.json` and the recorded Core and Obsidian builds. Number Suite's ordinary
+Wiki enhancement is enabled through its public settings on a note with virtual heading numbering:
+escaped `!` and `@` links must first render as actual native anchors, then show the target number while
+preserving their aliases and targets. Disabling the setting and unloading the plugin must remove the
+badges without changing the Markdown. The source Core combination runs on the minimum and latest
+pinned hosts; the published Core runs on all three pinned hosts.
+
+Settings interactions wait for the actual connected, visible owner window and bring that window
+forward before using its controls. Number's Wiki probe retains before/after Settings transitions,
+Reading DOM, metadata and save status; any failure is captured before restoring its setting. It does
+not extend the label deadline or reopen the note to make a failed enhancement pass. Export evidence
+also retains the original Markdown before and after the operation, a direct final filesystem read,
+their SHA256 identities and the declared image, so independent artifact review can verify source
+integrity as well as the generated file.
 
 The following broader checks retain their source/package/host evidence boundaries:
 
@@ -84,6 +121,6 @@ The following broader checks retain their source/package/host evidence boundarie
 - Vault safety: unsaved editor numbering, inactive-file numbering, simultaneous editor change, leaf/view replacement and reconciliation mismatch.
 - Operations: doctor, resources, gui, convert, validate and number success/failure; latest proofread wins; bounded input/output resources; timeout, cancellation, unload and zero residual child process tree.
 - Output commit: staged-source drift, a concurrently created target, related-output collisions, directories and supported symlinks all fail closed; only a confirmed output parent and absent target may receive the identity-checked single DOCX/XLSX or complete Markdown/grouped result directory. Source identity and cancellation guards apply to both forms. Foreign entries are preserved and cleanup failures remain visible.
-- Accessibility and locale: keyboard issue buttons, `:focus-visible`, 11 languages, `zh-Hant-HK`, `zh-Hans-SG`, ribbon and command text refresh.
+- Accessibility and locale: keyboard issue buttons, `:focus-visible`, 12 interface languages, `zh-Hant-HK`, `zh-Hans-SG`, ribbon and command text refresh.
 - Installation: only `main.js`, `manifest.json`, `styles.css` change; the fixture `data.json` hash is preserved.
 - DocWen location: the full-package folder, `DocWen.exe`, and `DocWenCLI.exe` all resolve to the same exact CLI; unrelated executables, missing siblings, and recursive child-folder guesses fail visibly; a successful selection runs doctor.
