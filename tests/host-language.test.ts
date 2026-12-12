@@ -103,6 +103,18 @@ describe("plugin language", () => {
     }
   });
 
+  it("localizes link and process recovery separately from image failures", () => {
+    for (const [locale, catalog] of Object.entries(translations)) {
+      for (const key of ["errorLinkMetadata", "errorLinkMissing", "errorCleanupUnconfirmed"] as const) {
+        expect(catalog[key].trim(), locale).not.toBe("");
+        expect(catalog[key] === translations.en[key], locale).toBe(locale === "en");
+      }
+      expect(catalog.errorLinkMetadata, locale).not.toBe(catalog.errorImageMetadata);
+      expect(catalog.errorLinkMissing, locale).not.toBe(catalog.errorImageMissing);
+      expect(catalog.errorCleanupUnconfirmed, locale).toContain("Obsidian");
+    }
+  });
+
   it("keeps Windows process recovery guidance localized in every catalog", () => {
     for (const [locale, catalog] of Object.entries(translations)) {
       expect(catalog.errorWindowsOwnerRecovery.includes("process management is unavailable"), locale)

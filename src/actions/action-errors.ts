@@ -12,14 +12,16 @@ export function getErrorMessage(error: unknown, showLocalNames = false): string 
   }
   if (error instanceof VaultWriteError && code === "vault_input_invalid") {
     if (error.details.combine) return t("errorCombineConflict");
-    const { imageIssue, imageName } = error.details;
+    const { imageIssue, imageName, linkIssue } = error.details;
+    if (linkIssue === "metadata") return t("errorLinkMetadata");
+    if (linkIssue === "missing") return t("errorLinkMissing");
     if (imageIssue === "metadata" || imageIssue === "missing") {
       const message = t(imageIssue === "missing" ? "errorImageMissing" : "errorImageMetadata");
       return showLocalNames && typeof imageName === "string" && imageName
         ? message + " (" + imageName + ")" : message;
     }
   }
-  const recovery = getWindowsOwnerRecoveryMessage(code, details);
+  const recovery = getProcessRecoveryMessage(code, details);
   if (recovery) return recovery;
   if (error instanceof RemoteMachineError) {
     if (error.segmentEvidence) {
@@ -84,10 +86,11 @@ export function isCancellationError(error: unknown): boolean {
 }
 
 /** Use only observed owner failures; a target CreateProcess error is not an antivirus diagnosis. */
-export function getWindowsOwnerRecoveryMessage(code: string, value: unknown): string | null {
+export function getProcessRecoveryMessage(code: string, value: unknown): string | null {
   const details = diagnosticDetails(value);
+  if (code === "cli_cleanup_failed" && details.cleanupState === "unconfirmed") return t("errorCleanupUnconfirmed");
   if (details.ownershipState !== "windows_job") return null;
-  if (code === "cli_cleanup_failed") return t("errorWindowsOwnerCleanup");
+  if (code === "cli_cleanup_failed" && details.cleanupState !== "confirmed") return t("errorWindowsOwnerCleanup");
   if (!["cli_spawn_failed", "cli_integrity_error"].includes(code)) return null;
   if (!["owner_materialize", "owner_verify", "owner_spawn", "owner_runtime"].includes(String(details.phase))) return null;
   return t("errorWindowsOwnerRecovery");

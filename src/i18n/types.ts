@@ -139,6 +139,9 @@ export interface Translations {
   dialogExportDirectory: string;
   dialogDetails: string;
   errorOperationFailed: string;
+  errorLinkMetadata: string;
+  errorLinkMissing: string;
+  errorCleanupUnconfirmed: string;
   errorImageMetadata: string;
   errorImageMissing: string;
   errorBoundExportUnavailable: string;

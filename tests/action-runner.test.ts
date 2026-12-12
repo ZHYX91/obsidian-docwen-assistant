@@ -410,6 +410,18 @@ describe("ActionRunner", () => {
     expect(details.cause).toBe(secret);
   });
 
+  it.each([
+    ["metadata", "Wait for Obsidian to update its index"],
+    ["missing", "Could not find the target of an internal link"],
+  ])("explains internal link %s without naming the file or reporting an image", async (linkIssue, message) => {
+    const { VaultWriteError } = await import("../src/host/vault-write-transaction");
+    const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");
+    const error = new VaultWriteError("vault_input_invalid", "private/note.md", { linkIssue, target: "private/note.md" });
+    expect(getErrorMessage(error, true)).toContain(message);
+    expect(getErrorMessage(error, true)).not.toMatch(/private|image/iu);
+    expect(JSON.stringify(getErrorDiagnostics(error))).not.toContain("private");
+  });
+
   it("shows an image name locally while keeping the copyable diagnostics redacted", async () => {
     const { VaultWriteError } = await import("../src/host/vault-write-transaction");
     const { getErrorDiagnostics, getErrorMessage } = await import("../src/actions/action-errors");

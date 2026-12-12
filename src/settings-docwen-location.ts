@@ -1,6 +1,6 @@
 import { Setting } from "obsidian";
 
-import { getUnsupportedPlatformMessage, getWindowsOwnerRecoveryMessage } from "./actions/action-errors";
+import { getUnsupportedPlatformMessage, getProcessRecoveryMessage } from "./actions/action-errors";
 import { LocalCliError } from "./docwen/errors";
 import type { DocWenConnectionStatus } from "./docwen/connection-status";
 import { DOCWEN_RELEASES_URL, DOCWEN_STORE_URL } from "./docwen/links";
@@ -85,7 +85,7 @@ export function getDocWenConnectionDisplay(
     };
   }
   if (connection.state === "error") {
-    const recovery = getWindowsOwnerRecoveryMessage(connection.code, connection.details);
+    const recovery = getProcessRecoveryMessage(connection.code, connection.details);
     if (recovery) return { message: recovery, state: "error" };
     if (connection.code === "cli_alias_not_found") {
       return { message: t("settingsConnectionStoreMissing"), state: "error" };
