@@ -9,7 +9,7 @@ translation_status: source
 
 ## 产品定位
 
-DocWen Assistant 是 Windows 与 Linux 桌面端 Obsidian 插件，将当前笔记或用户明确选择的 Vault 文件连接到本机 DocWen。Windows 支持 Microsoft Store 自动检测或手动包路径；Linux 使用手动包路径。它面向希望在 Obsidian 中启动 DocWen、转换文档、管理单文件标题编号和查看校对建议的用户。
+DocWen Assistant 是 Windows 与 Linux 桌面端 Obsidian 插件，将当前笔记或用户明确选择的 Vault 文件连接到本机的 DocWen · 博文简记。Windows 支持 Microsoft Store 自动检测或手动包路径；Linux 使用手动包路径。它面向希望在 Obsidian 中启动 DocWen、转换文档、管理单文件标题编号和查看校对建议的用户。
 
 ## 兼容性前提
 
@@ -19,7 +19,7 @@ DocWen Assistant 是 Windows 与 Linux 桌面端 Obsidian 插件，将当前笔�
 
 - 左侧图标和独立命令打开或聚焦通用助手侧栏；无文件或尚未配置 DocWen 时也可打开，重复打开保留有效结果与视图状态。
 - 侧栏在同一页中将操作放在上方、校对放在下方，不常驻重复文件名与路径；按钮在空间足够时按两列排列，窄栏与长翻译按需换行。
-- 导出当前文件、打开 DocWen 或在 DocWen 中打开当前文件；点击时重新核对侧栏所属窗口的当前文件，右键菜单与命令面板入口保留。
+- 导出当前文件、打开博文简记或在博文简记中打开当前文件；点击时重新核对侧栏所属窗口的当前文件，右键菜单与命令面板入口保留。
 - 根据文件检查和 Machine capability 提供 Word、Excel、Markdown 导出；
 - 为一个 Markdown 文件添加或删除标题编号；
 - 在只读侧栏展示 Markdown 校对结果，并在当前 Vault 的有容量限制的内存缓存中保留最近结果；

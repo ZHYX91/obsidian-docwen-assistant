@@ -2,7 +2,7 @@
 
 [English](../../README.md) · [简体中文](README.zh-CN.md) · [繁體中文](README.zh-TW.md) · [日本語](README.ja-JP.md) · [한국어](README.ko-KR.md) · [Deutsch](README.de-DE.md) · [Français](README.fr-FR.md) · [Español](README.es-ES.md) · [Português (Brasil)](README.pt-BR.md) · [Русский](README.ru-RU.md) · [Tiếng Việt](README.vi-VN.md) · [العربية](README.ar.md)
 
-在 Obsidian 里就能用 DocWen 转换文件、校对 Markdown、给标题编号，不用每次切到另一个程序。实际处理由你电脑上安装的 [DocWen](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.zh-CN.md) 完成；插件负责把 Obsidian 和它连接起来。
+在 Obsidian 里就能转换文件、校对 Markdown、给标题编号。DocWen Assistant 将当前文件交给本机安装的 [DocWen · 博文简记](https://github.com/ZHYX91/docwen/blob/main/docs/i18n/README.zh-CN.md) 处理。
 
 > **必须安装 DocWen 本体。** Windows 可从 [Microsoft Store](https://apps.microsoft.com/detail/9NR2211SJH97) 安装 DocWen 0.23.0 或更高版本，也可使用便携版。Linux 请从 [DocWen Releases](https://github.com/ZHYX91/docwen/releases) 下载并完整解压 DocWen 0.17.0 或更高版本。
 
@@ -29,7 +29,7 @@ Windows 商店版通过 `docwen.exe` 别名自动检测。手动连接时，可�
 
 ## 功能
 
-- 在 DocWen 中打开当前文件或激活 DocWen 窗口；
+- 在博文简记中打开当前文件，或激活已有窗口。
 - 导出 Word、Excel、Markdown，并明确选择输出目录；
 - 添加或删除 Markdown 标题序号；
 - 在 Obsidian 侧边栏校对 Markdown；
@@ -43,14 +43,14 @@ Windows 商店版通过 `docwen.exe` 别名自动检测。手动连接时，可�
 
 侧栏在同一页中将操作放在上方、校对放在下方：
 
-- **操作**：显示当前文件与 DocWen 支持的导出格式，并提供**打开 DocWen**和**在 DocWen 中打开**。空间足够时按钮按两列排列，窄栏自动改为一列。没有本地文件时禁用文件操作，仍可打开 DocWen。
+- **操作**会列出可用的导出格式，还提供**打开博文简记**和**在博文简记中打开**。宽侧栏显示两列按钮，窄侧栏显示一列。没有本地文件时，仍可打开博文简记。
 - **校对**：跟随当前 Markdown 笔记。点击**开始校对**或**重新校对**运行检查；运行时同一位置提供取消按钮，排序按钮位于旁边。其他文件类型不能校对。
 
 切换笔记只更新显示，不会自动开始校对。当前正文（包括未保存编辑）和已知校对设置仍一致时，侧栏会恢复已有结果；否则提示尚未校对或需要重新校对。另一篇笔记迟到的结果不会覆盖当前笔记的显示。
 
 最近结果保存在当前 Vault 的有容量限制的内存缓存中。关闭并重新打开侧栏可以恢复；重载插件或重启 Obsidian 后清空，不写入笔记或 `data.json`。关闭侧栏会取消它正在运行的校对。如果在 Assistant 外部修改 DocWen 的词库或配置，请点击**重新校对**；这些变化不一定能被自动感知。
 
-右键单击文件，打开 **DocWen** 子菜单，可查看这个文件能用的导出、校对和标题编号操作。要检查连接，请在命令面板选择“检查 DocWen 连接”。也可以从这里单独启动 DocWen。
+右键单击文件，打开 **DocWen** 子菜单，可查看这个文件能用的导出、校对和标题编号操作。要检查连接，请在命令面板选择“检查 DocWen 连接”。也可以选择“启动 DocWen · 博文简记”单独打开桌面应用。
 
 若出现模板或转换预设选择，先完成选择，再指定输出目录。核对源文件、格式、保存位置和本次选项后，点击**导出**。确认框使用本次任务已取得的设置，取消不会开始转换。DocWen 返回单个 DOCX 或 XLSX 时，直接保存在所选目录；Markdown 和组合输出仍使用独立结果文件夹，保留图片与附件。完成后，可在通知中点击**打开结果文件夹**。已有输出文件和结果文件夹都不会被覆盖；“打开结果文件夹”会打开输出所在目录。
 
@@ -109,7 +109,7 @@ Word 往返转换有保真范围：能转换回受支持的可见内容，但不
 
 文件留在你的电脑上。导出、校对和标题编号时，插件会将所选文件的临时副本交给本机 DocWen。如果笔记只在一个对应的编辑器中打开，副本也会包含未保存的正文。只按需处理笔记明确引用的图片，不会遍历 Vault 搜索无关文件，也不会上传文档。
 
-查询可用的导出格式时，插件会检查已保存文件的临时副本。选择**在 DocWen 中打开**时，插件会把原文件的本地路径交给 DocWen 桌面应用。
+查询可用的导出格式时，插件会检查已保存文件的临时副本。选择**在博文简记中打开**时，插件会把原文件的本地路径交给桌面应用。
 
 导出写入你选择的目录，校对不修改笔记。标题编号只有在原笔记仍位于原路径且正文未变时才写回；处理中若重命名或替换了笔记，请在当前笔记上重新执行。插件设置不保存商店包的安装路径。开发者可参阅[集成说明](../cli-integration.md)。
 
