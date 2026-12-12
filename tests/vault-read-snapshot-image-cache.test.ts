@@ -53,3 +53,37 @@ describe("occurrence-based Markdown images", () => {
     await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid" });
   });
 });
+
+it.each(["100%.png", "100%25.png", "100%20name.png", "100%2Fname.png", "100%GG.png"])(
+  "uses the exact registered Wiki image %s", async name => {
+    const token = "![[" + name + "]]";
+    const test = await host([token]);
+    const actual = await test.add("note0/" + name);
+    test.request(0, token, name);
+    expect((await test.run()).inputs[0].logicalPath).toBe(actual.path);
+    expect(test.resolve).toHaveBeenCalledWith(name, "note0/source.md");
+    expect(test.readBinary).toHaveBeenCalledExactlyOnceWith(actual);
+  },
+);
+
+it.each([
+  ["100%.png", "100%25.png"], ["a%2Fb.png", "a%2fb.png"], ["a%20b.png", "a b.png"],
+])("rejects a rewritten Wiki cache for %s", async (name, altered) => {
+  const token = "![[" + name + "]]";
+  const test = await host([token]);
+  test.request(0, token, name).link = altered;
+  await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid" });
+  expect(test.resolve).not.toHaveBeenCalled();
+  expect(test.readBinary).not.toHaveBeenCalled();
+});
+
+it.each([["a%2Fb.png", "a/b.png"], ["a%20b.png", "a b.png"], ["a%25.png", "a%.png"]])(
+  "rejects a resolver that decodes %s into another file", async (name, decoy) => {
+    const token = "![[" + name + "]]";
+    const test = await host([token]);
+    test.resolve.mockReturnValue(await test.add("note0/" + decoy));
+    test.request(0, token, name);
+    await expect(test.run()).rejects.toMatchObject({ code: "vault_input_invalid" });
+    expect(test.readBinary).not.toHaveBeenCalled();
+  },
+);

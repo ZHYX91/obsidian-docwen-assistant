@@ -22,3 +22,21 @@ describe("verified Wiki navigation", () => {
     expect(test.readBinary).not.toHaveBeenCalled();
   });
 });
+
+it.each(["Progress 100%", "翻译稿 60%", "100%25", "Section%2Fpart", "Topic%23part", "Topic%20part"])(
+  "preserves the literal Wiki name %s before encoding the navigation URI", async title => {
+    const fragment = title.endsWith("%") ? "" : "#Done 50%";
+    const target = title + fragment;
+    const token = "[[" + target + "]]";
+    const test = await host([token]);
+    const note = await test.add("notes/" + title + ".md", Buffer.from("private"));
+    test.resolve.mockReturnValue(note);
+    test.request(0, token, target, "wiki_navigation");
+    const result = await test.run();
+    expect(test.resolve).toHaveBeenCalledWith(title, "note0/source.md");
+    expect(result.items).toEqual([{
+      id: "r1", href: "obsidian://open?vault=Test%20Vault&file=" + encodeURIComponent(note.path + fragment),
+    }]);
+    expect(test.readBinary).not.toHaveBeenCalled();
+  },
+);

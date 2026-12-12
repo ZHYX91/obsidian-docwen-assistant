@@ -28,7 +28,13 @@ function assertRegistered(app: App, file: TFile, original: string): void {
   }
 }
 
-function parseTarget(raw: string) {
+function parseTarget(raw: string, wiki: boolean) {
+  if (wiki) {
+    // Wiki names are Vault labels. Only a literal # begins a heading or block selector.
+    const pathname = raw.split("#", 1)[0];
+    if (pathname.split("/").some(part => !part || /[\\:\p{Cc}]/u.test(part))) invalid();
+    return { pathname, decoded: pathname, ambiguous: false };
+  }
   let decoded: string[];
   if (/%(?![a-f\d]{2})/iu.test(raw)) invalid();
   const pathname = raw.split(/[?#]/u, 1)[0];
@@ -44,7 +50,8 @@ function targetFile(
   start: number, end: number, records: readonly ReferenceCache[],
 ): TFile {
   const exact = records.filter(item => item.position.start.offset === start && item.position.end.offset === end);
-  const { decoded, ambiguous, pathname } = parseTarget(request.target);
+  const wiki = request.syntax === "wiki";
+  const { decoded, ambiguous, pathname } = parseTarget(request.target, wiki);
   const relative = path.posix.join(path.posix.dirname(source.path), decoded);
   if (relative === ".." || relative.startsWith("../") || relative.startsWith("/")) invalid();
   if (!exact.length) {
@@ -57,19 +64,29 @@ function targetFile(
   }
   const record = exact[0];
   if (exact.some(item => item.original !== mark || item.link !== record.link)) invalid();
-  const cachePath = record.link.split(/[?#]/u, 1)[0];
-  if (request.syntax === "wiki") {
+  const cachePath = wiki ? pathname : record.link.split(/[?#]/u, 1)[0];
+  if (wiki) {
     if (record.link !== request.target) invalid();
   } else {
     const canonical = (value: string) => value.replace(/%[a-f\d]{2}/giu, triplet => triplet.toUpperCase());
     if (canonical(record.link) !== canonical(request.target)
       && (ambiguous || record.link !== decoded || request.target !== pathname)) invalid();
   }
-  const linkpath = request.syntax === "wiki" || ambiguous ? cachePath : decoded;
+  const linkpath = wiki || ambiguous ? cachePath : decoded;
   const file = app.metadataCache.getFirstLinkpathDest(linkpath, source.path);
   if (!(file instanceof TFile)) invalid("missing");
-  if (pathname.startsWith(".") && file.path !== relative) invalid();
-  if (decoded.includes("/") && /%2f/iu.test(pathname) && !file.path.endsWith(cachePath)) invalid();
+  if (wiki) {
+    // A resolver must not turn a percent sequence into a different filename or directory.
+    const explicit = pathname.startsWith("./") || pathname.startsWith("../");
+    if (explicit || pathname.includes("%")) {
+      const literal = explicit ? relative : path.posix.normalize(pathname);
+      const matches = (name: string) => file.path === name || (!explicit && file.path.endsWith("/" + name));
+      if (!matches(literal) && !matches(literal + ".md") && !matches(literal + ".markdown")) invalid();
+    }
+  } else {
+    if (pathname.startsWith(".") && file.path !== relative) invalid();
+    if (decoded.includes("/") && /%2f/iu.test(pathname) && !file.path.endsWith(cachePath)) invalid();
+  }
   return file;
 }
 

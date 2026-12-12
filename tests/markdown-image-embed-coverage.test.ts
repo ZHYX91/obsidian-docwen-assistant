@@ -17,6 +17,7 @@ describe.each(["inline", "full"])("canonical image targets for %s requests", syn
     ["photo%2523tag.png", "photo%23tag.png"],
     ["photo%2Ftag.png", "photo/tag.png"],
     ["malformed%GG.png", "malformed%GG.png"],
+    ["100%.png", "100%.png"],
   ])("rejects delimiter loss or invalid encoding in %s", async (target, cache) => {
     const fixture = await prepare(target, cache);
     await expect(fixture.run()).rejects.toMatchObject({ code: "vault_input_invalid" });
