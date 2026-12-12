@@ -136,12 +136,10 @@ Gouvernance du dépôt : [Journal des modifications](../../CHANGELOG.md) · [Con
 
 Dans Obsidian, ouvrez **Général → Aide**, puis **Guide d’utilisation** ou **Signaler un problème**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Questions d’utilisation et de configuration.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Premières idées de fonctionnalités et de flux de travail.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Astuces, flux de travail et implémentations de référence.
-- Signalez les défauts reproductibles d'intégration Obsidian et les propositions concrètes via les [formulaires d'issue DocWen Assistant](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Utilisez [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) pour vos questions, signalements de bugs et suggestions.
 - Pour la conversion, l'OCR, la relecture ou le comportement CLI hors d'Obsidian, utilisez les [issues DocWen Core](https://github.com/ZHYX91/docwen/issues).
-- Signalez les vulnérabilités en privé conformément à la [politique de sécurité](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Signalez les vulnérabilités et les problèmes de sécurité sensibles uniquement via le [formulaire privé de GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Seuls le propriétaire du dépôt et les collaborateurs invités peuvent soumettre des pull requests.
 
 Avant toute publication, retirez le contenu privé des documents, les chemins de fichiers et de Vault, les journaux CLI, les emplacements d'exécutables et les identifiants.
 

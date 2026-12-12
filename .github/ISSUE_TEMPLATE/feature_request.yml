@@ -6,7 +6,9 @@ labels:
 body:
   - type: markdown
     attributes:
-      value: Use the DocWen core repository for requests about conversion, OCR, proofreading, or CLI behavior outside Obsidian.
+      value: |
+        This issue is public. Remove private content, paths and credentials.
+        Use only [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) for vulnerabilities or sensitive security concerns.
   - type: textarea
     id: problem
     attributes:

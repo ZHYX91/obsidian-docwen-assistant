@@ -136,12 +136,10 @@ Node.js 24.19.0 と npm 11.17.0 を使用します。`npm ci`、`npm run check`�
 
 Obsidian 内では、**一般 → ヘルプ**から**使い方ガイド**または**問題を報告**を開けます。
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a)：使用方法や設定に関する質問。
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas)：機能やワークフローについての初期段階のアイデア。
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell)：ヒント、ワークフロー、参考実装。
-- 再現可能な Obsidian 連携の不具合や具体的な機能提案は、[DocWen Assistant の Issue フォーム](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)から報告してください。
+- 質問、不具合の報告、提案には [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) をご利用ください。
 - Obsidian 外の変換、OCR、校正、CLI の動作は [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues) で報告してください。
-- 脆弱性は[セキュリティポリシー](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy)に従って非公開で報告してください。
+- 脆弱性や機密性の高いセキュリティ上の問題は、[GitHub の非公開報告フォーム](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) からのみご報告ください。
+- プルリクエストを送信できるのは、リポジトリの所有者と招待された共同作業者のみです。
 
 公開前に、文書の機密内容、ファイルと Vault のパス、CLI ログ、実行ファイルの場所、認証情報を削除してください。
 

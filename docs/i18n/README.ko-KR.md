@@ -136,12 +136,10 @@ Node.js 24.19.0과 npm 11.17.0을 사용합니다. `npm ci`, `npm run check`, `n
 
 Obsidian에서는 **일반 → 도움말**에서 **사용 안내** 또는 **문제 신고**를 열 수 있습니다.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): 사용 및 설정 질문.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): 초기 기능 및 워크플로 아이디어.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): 팁, 워크플로 및 참고 구현.
-- 재현 가능한 Obsidian 통합 버그와 구체적인 기능 제안은 [DocWen Assistant 이슈 양식](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)으로 제출하세요.
+- 질문, 버그 신고 및 제안은 [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)에 등록하세요.
 - Obsidian 외부의 변환, OCR, 교정 또는 CLI 동작은 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)에 제출하세요.
-- 취약점은 [보안 정책](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy)에 따라 비공개로 신고하세요.
+- 취약점이나 민감한 보안 문제는 [GitHub 비공개 취약점 신고 양식](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new)으로만 신고하세요.
+- 저장소 소유자와 초대받은 협업자만 풀 리퀘스트를 제출할 수 있습니다.
 
 공개 게시 전 비공개 문서 내용, 파일 및 Vault 경로, CLI 로그, 실행 파일 위치와 자격 증명을 제거하세요.
 

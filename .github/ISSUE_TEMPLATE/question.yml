@@ -1,0 +1,21 @@
+name: Question
+description: Ask about using or configuring DocWen Assistant in Obsidian
+title: "[Question] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This issue is public. Remove private content, paths and credentials.
+        Use only [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) for vulnerabilities or sensitive security concerns.
+  - type: textarea
+    id: question
+    attributes:
+      label: What would you like to know?
+      description: Describe what you want to do and where you need help.
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions, if relevant
+      description: DocWen Assistant, DocWen, Obsidian and operating system versions

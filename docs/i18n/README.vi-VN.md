@@ -136,12 +136,10 @@ Quản trị kho mã: [Nhật ký thay đổi](../../CHANGELOG.md) · [Hướng 
 
 Trong Obsidian, mở **Chung → Trợ giúp**, rồi chọn **Hướng dẫn sử dụng** hoặc **Báo cáo sự cố**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Câu hỏi về cách sử dụng và cấu hình.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Ý tưởng ban đầu về tính năng và quy trình làm việc.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Mẹo, quy trình làm việc và bản triển khai tham khảo.
-- Gửi lỗi tích hợp Obsidian có thể tái hiện và đề xuất tính năng cụ thể qua [biểu mẫu issue của DocWen Assistant](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Dùng [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) để đặt câu hỏi, báo lỗi và gửi đề xuất.
 - Với chuyển đổi, OCR, soát lỗi hoặc hành vi CLI ngoài Obsidian, hãy dùng [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues).
-- Báo cáo lỗ hổng theo cách riêng tư theo [chính sách bảo mật](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Chỉ báo cáo lỗ hổng và vấn đề bảo mật nhạy cảm qua [biểu mẫu riêng tư của GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Chỉ chủ sở hữu kho lưu trữ và cộng tác viên được mời mới được gửi pull request.
 
 Trước khi đăng công khai, hãy xóa nội dung tài liệu riêng tư, đường dẫn tệp và Vault, nhật ký CLI, vị trí tệp thực thi và thông tin xác thực.
 

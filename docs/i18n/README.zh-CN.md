@@ -151,12 +151,10 @@ npm run release
 
 在 Obsidian 内需要帮助时，打开 **常规 → 帮助**，选择 **使用指南** 或 **报告问题**。
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a)：使用和配置问题。
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas)：尚待讨论的功能与工作流想法。
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell)：技巧、工作流和参考实现。
-- 可复现的 Obsidian 集成缺陷和明确的功能建议请使用结构化的 [DocWen Assistant Issue 表单](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)；
-- Obsidian 之外的转换、OCR、校对或 CLI 行为请提交到 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)；
-- 安全漏洞请按照仓库的[安全策略](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy)私密报告。
+- 使用咨询、问题反馈和建议请提交到 [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)。
+- Obsidian 之外的转换、OCR、校对或 CLI 行为请提交到 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)。
+- 漏洞和敏感安全问题仅通过 [GitHub 私密漏洞报告](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new)提交。
+- 仅仓库所有者和受邀协作者可提交拉取请求（PR）。
 
 公开发布前请移除私密文档内容、文件和 Vault 路径、CLI 日志、可执行文件位置及凭据。
 

@@ -136,12 +136,10 @@ DocWen Assistant связывает Obsidian с локальной устано�
 
 В Obsidian откройте **Общие → Помощь** и выберите **Руководство пользователя** или **Сообщить о проблеме**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Вопросы по использованию и настройке.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Предварительные идеи функций и рабочих процессов.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Советы, рабочие процессы и примеры реализации.
-- Воспроизводимые ошибки интеграции с Obsidian и конкретные предложения отправляйте через [формы Issues DocWen Assistant](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Задавайте вопросы, сообщайте об ошибках и вносите предложения через [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
 - Вопросы преобразования, OCR, проверки текста или поведения CLI вне Obsidian отправляйте в [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues).
-- Сообщайте об уязвимостях приватно в соответствии с [политикой безопасности](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Об уязвимостях и конфиденциальных проблемах безопасности сообщайте только через [закрытую форму GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Отправлять запросы на слияние могут только владелец репозитория и приглашённые участники.
 
 Перед публичной публикацией удалите конфиденциальное содержимое документов, пути к файлам и Vault, журналы CLI, расположение исполняемых файлов и учётные данные.
 

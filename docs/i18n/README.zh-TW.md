@@ -140,12 +140,10 @@ Word 往返轉換有保真範圍：可轉回受支援的可見內容，但不能
 
 在 Obsidian 內需要協助時，開啟**一般 → 說明**，選擇**使用指南**或**回報問題**。
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a)：使用和設定問題。
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas)：尚待討論的功能與工作流程想法。
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell)：技巧、工作流程和參考實作。
-- 可重現的 Obsidian 整合錯誤和明確功能建議請使用結構化的 [DocWen Assistant Issue 表單](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)；
-- Obsidian 以外的轉換、OCR、校對或 CLI 行為請提交到 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)；
-- 安全性漏洞請依照儲存庫的[安全性政策](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy)私下回報。
+- 使用疑問、錯誤回報和建議請提交至 [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose)。
+- Obsidian 以外的轉換、OCR、校對或 CLI 行為請提交到 [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues)。
+- 漏洞和敏感安全問題僅透過 [GitHub 私密漏洞回報表單](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new)提交。
+- 僅儲存庫擁有者和受邀協作者可提交提取要求（PR）。
 
 公開發布前請移除私人文件內容、檔案和 Vault 路徑、CLI 記錄、執行檔位置及認證資訊。
 

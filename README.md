@@ -152,12 +152,10 @@ Repository governance: [Changelog](https://github.com/ZHYX91/obsidian-docwen-ass
 
 For help from inside Obsidian, open **General → Help** and choose **User guide** or **Report a problem**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Usage and configuration questions.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Early feature and workflow ideas.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Tips, workflows, and reference implementations.
-- Use the structured [DocWen Assistant issue forms](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) for reproducible Obsidian integration bugs and concrete feature requests.
+- Use [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) for questions, bug reports and suggestions.
 - [DocWen core issues](https://github.com/ZHYX91/docwen/issues): conversion, OCR, proofreading, or CLI behavior outside Obsidian.
-- Report vulnerabilities privately through the repository's [security policy](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Use only [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) for vulnerabilities or sensitive security concerns.
+- Only the repository owner and invited collaborators may submit pull requests.
 
 Remove private document content, file and Vault paths, CLI logs, executable locations, and credentials before posting publicly.
 

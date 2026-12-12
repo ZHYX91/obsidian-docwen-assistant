@@ -6,13 +6,15 @@ labels:
 body:
   - type: markdown
     attributes:
-      value: Thanks for helping improve DocWen Assistant. Remove private note content, Vault paths, document paths, and credentials before attaching logs or screenshots.
+      value: |
+        This issue is public. Remove private content, paths and credentials.
+        Use only [GitHub’s private reporting form](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) for vulnerabilities or sensitive security concerns.
   - type: input
     id: versions
     attributes:
       label: Versions
-      description: DocWen Assistant, DocWen, Obsidian, and Windows versions
-      placeholder: DocWen Assistant 2.0.0; DocWen x.y.z; Obsidian x.y.z; Windows 11
+      description: DocWen Assistant, DocWen, Obsidian, and operating system versions
+      placeholder: DocWen Assistant x.y.z; DocWen x.y.z; Obsidian x.y.z; Windows 11
     validations:
       required: true
   - type: textarea

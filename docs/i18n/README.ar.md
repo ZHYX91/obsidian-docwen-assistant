@@ -151,7 +151,10 @@ npm run release
 
 للمساعدة داخل Obsidian، افتح **عام ← المساعدة** ثم اختر **دليل الاستخدام** أو **الإبلاغ عن مشكلة**.
 
-للاستفسارات استخدم [المناقشات](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions). وللأعطال أو المقترحات، افتح [بلاغًا](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose). إذا كانت المشكلة في التحويل خارج Obsidian فاستخدم [مشكلات DocWen](https://github.com/ZHYX91/docwen/issues). وأبلغ عن الثغرات بشكل خاص عبر [سياسة الأمان](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- استخدم [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) للأسئلة وبلاغات الأخطاء والاقتراحات.
+- إذا كانت المشكلة في التحويل خارج Obsidian فاستخدم [مشكلات DocWen](https://github.com/ZHYX91/docwen/issues).
+- أبلغ عن الثغرات والمسائل الأمنية الحساسة عبر [نموذج GitHub الخاص](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new) فقط.
+- يقتصر إرسال طلبات السحب على مالك المستودع والمتعاونين المدعوين.
 
 احذف المسارات والمحتوى الخاص وبيانات الاعتماد من أي بلاغ عام.
 

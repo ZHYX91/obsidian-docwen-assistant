@@ -136,12 +136,10 @@ Repository-Governance: [Änderungsprotokoll](../../CHANGELOG.md) · [Mitwirken](
 
 In Obsidian finden Sie unter **Allgemein → Hilfe** das **Benutzerhandbuch** und die Option **Problem melden**.
 
-- [Q&A](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/q-a): Fragen zur Nutzung und Konfiguration.
-- [Ideas](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/ideas): Erste Ideen für Funktionen und Arbeitsabläufe.
-- [Show and tell](https://github.com/ZHYX91/obsidian-docwen-assistant/discussions/categories/show-and-tell): Tipps, Arbeitsabläufe und Referenzimplementierungen.
-- Reproduzierbare Obsidian-Integrationsfehler und konkrete Funktionsvorschläge gehören in die strukturierten [DocWen Assistant Issue-Formulare](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose).
+- Nutzen Sie [GitHub Issues](https://github.com/ZHYX91/obsidian-docwen-assistant/issues/new/choose) für Fragen, Fehlermeldungen und Vorschläge.
 - Konvertierung, OCR, Korrektur oder CLI-Verhalten außerhalb von Obsidian gehört zu den [DocWen Core Issues](https://github.com/ZHYX91/docwen/issues).
-- Melden Sie Sicherheitslücken privat gemäß der [Sicherheitsrichtlinie](https://github.com/ZHYX91/obsidian-docwen-assistant/security/policy).
+- Melden Sie Schwachstellen und vertrauliche Sicherheitsprobleme ausschließlich über das [private Meldeformular von GitHub](https://github.com/ZHYX91/obsidian-docwen-assistant/security/advisories/new).
+- Nur der Inhaber des Repositorys und eingeladene Mitwirkende dürfen Pull Requests einreichen.
 
 Entfernen Sie vor öffentlichen Beiträgen private Dokumentinhalte, Datei- und Vault-Pfade, CLI-Protokolle, Programmpfade und Zugangsdaten.
 
