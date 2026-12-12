@@ -1,4 +1,4 @@
-import { isJsonObject } from "./machine-framing";
+import { isJsonObject } from "./machine-client";
 import { isUnconfirmedCleanupFailure, LocalCliError } from "./errors";
 import { admittedSourceFormat, CONVERSION_MEDIA_TYPES, type AdmittedSourceFormat, type ConvertTarget, type FileInspection } from "./formats";
 import type {

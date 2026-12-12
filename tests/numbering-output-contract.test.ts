@@ -5,7 +5,8 @@ import * as path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 import { DocWenClient } from "../src/docwen/client";
-import { validateArtifactBundle, type DocWenMachineClient, type MachineTaskRequest } from "../src/docwen/machine-client";
+import { validateArtifactBundle } from "./machine-fixtures";
+import { type DocWenMachineClient, type MachineTaskRequest } from "../src/docwen/machine-client";
 import { VaultWriteTransaction } from "../src/host/vault-write-transaction";
 
 vi.mock("obsidian", () => ({ MarkdownView: class MarkdownView {} }));

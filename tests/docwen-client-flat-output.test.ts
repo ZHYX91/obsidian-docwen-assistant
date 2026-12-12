@@ -6,7 +6,8 @@ import * as path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DocWenClient, type ConvertRequest, type ConvertTarget } from "../src/docwen/client";
 import { LocalCliError } from "../src/docwen/errors";
-import { validateArtifactBundle, type DocWenMachineClient, type MachineCapability, type MachineTaskRequest } from "../src/docwen/machine-client";
+import { validateArtifactBundle } from "./machine-fixtures";
+import { type DocWenMachineClient, type MachineCapability, type MachineTaskRequest } from "../src/docwen/machine-client";
 import * as integrity from "../src/docwen/output-integrity";
 
 const roots: string[] = [];

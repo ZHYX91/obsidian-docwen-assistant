@@ -113,5 +113,8 @@
     "eslint-plugin-react": {
       "minimatch": "11.0.10"
     }
+  },
+  "dependencies": {
+    "@zhyx91/docwen-machine-client": "file:vendor/zhyx91-docwen-machine-client-0.1.0.tgz"
   }
 }

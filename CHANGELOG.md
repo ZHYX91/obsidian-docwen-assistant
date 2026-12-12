@@ -4,6 +4,7 @@ This changelog records notable source changes to DocWen Assistant. A source vers
 
 ## [Unreleased]
 
+- Bundle the Machine 2.0 client with Assistant. Recheck inputs before execution, deliver from verified private copies and check proofreading results against source text and enabled rules.
 - Open settings without rewriting them. Keep earlier DocWen paths, numbering choices and extension fields on edit. Before upgrading older settings, verify a recovery copy in Obsidian’s local storage for this Vault. Refuse to overwrite damaged, newer or externally changed settings.
 - Reload the available formats and options when checking the DocWen connection or refreshing the sidebar. Operations already in progress can finish.
 - Check file formats using temporary copies so DocWen receives no original Vault path during format discovery.

@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { parseProofreadReport, PROOFREAD_REPORT_LIMIT_BYTES, verifyProofreadSource } from "@zhyx91/docwen-machine-client";
 import {
   type FileIdentity,
   preferredArtifact,
@@ -29,7 +31,7 @@ import {
   type ConvertTarget, type FileInspection, type SourceFormat,
 } from "./formats";
 import { buildConversionMachineOptions, proofreadOptions } from "./task-options";
-import { isJsonObject } from "./machine-framing";
+import { isJsonObject } from "./machine-client";
 import { selectConversionCapability } from "./conversion-selection";
 import { atomicCommitBundle } from "./output-files";
 import { operationWarning, recordFailureWarning, type OperationWarning } from "./operation-outcome";
@@ -59,7 +61,7 @@ export function assertInputCount(count: number): void {
   }
 }
 
-export const PROOFREAD_REPORT_LIMIT_BYTES = 16 * 1024 * 1024;
+export { PROOFREAD_REPORT_LIMIT_BYTES };
 
 export type ProofreadCheck = "typo" | "symbol" | "punct" | "sensitive" | "all" | "none";
 
@@ -471,6 +473,8 @@ export class DocWenClient {
         proofreadOptions(checks),
         signal,
       );
+      const handle = request.inputs[0];
+      const snapshot = await proofreadSnapshot(handle, signal);
       const result = await this.machine.runTask(
         request,
         signal,
@@ -485,17 +489,17 @@ export class DocWenClient {
           limit: PROOFREAD_REPORT_LIMIT_BYTES,
         });
       }
-      let reportValue: unknown;
       try {
-        reportValue = JSON.parse(await readValidatedArtifactText(artifact, signal));
+        const effective = { ...request.options, ...asObject(result.plan.effective_options) };
+        const checks = Object.fromEntries(Object.entries(effective)
+          .filter(([key]) => key.startsWith("enable_"))
+          .map(([key, value]) => [key.slice("enable_".length), value]));
+        const report = parseProofreadReport(await readValidatedArtifact(artifact, signal), snapshot, checks);
+        return { file: report.file, issues: [...report.issues], warnings: [], producerVersion: result.bundle.producer.product_version };
       } catch (error) {
         if (error instanceof LocalCliError) throw error;
-        throw new LocalCliError("cli_integrity_error", "Proofreading returned invalid JSON.", {
-          cause: errorMessage(error),
-        });
+        throw new LocalCliError("cli_integrity_error", "Proofreading report does not match its source or enabled checks.");
       }
-      const report = parseReport(reportValue, request.inputs[0].sha256);
-      return { ...report, producerVersion: result.bundle.producer.product_version };
     });
   }
 
@@ -551,7 +555,7 @@ export class DocWenClient {
     const stagingRoot = await mkdtemp(path.join(tmpdir(), "docwen-assistant-machine-"));
     let result: T;
     try {
-      result = await body(stagingRoot);
+      result = await body(await realpath(await mkdtemp(path.join(stagingRoot, "service-"))));
     } catch (error) {
       await rm(stagingRoot, { recursive: true, force: true }).catch((cleanupError: unknown) => {
         recordFailureWarning(error, operationWarning("task_cleanup_failed", cleanupError));
@@ -865,130 +869,19 @@ function hasExactKeys(value: JsonObject, expected: readonly string[]): boolean {
   return keys.length === expected.length && keys.every((key) => expected.includes(key));
 }
 
-function parseReport(value: unknown, expectedSourceSha256: string): Omit<ValidateReport, "producerVersion"> {
-  if (!isJsonObject(value)) throw invalidResponse("proofread report");
-  const expectedRootKeys = new Set([
-    "schema",
-    "file",
-    "source",
-    "location_contract",
-    "checks_enabled",
-    "issues",
-    "summary",
-  ]);
-  if (Object.keys(value).some((key) => !expectedRootKeys.has(key)) || Object.keys(value).length !== expectedRootKeys.size) {
-    throw invalidResponse("proofread report fields");
+async function proofreadSnapshot(input: MachineInputHandle, signal?: AbortSignal) {
+  try {
+    throwIfAborted(signal);
+    const raw = Buffer.alloc(input.size_bytes);
+    await sha256File(input.locator.path, raw.length, signal, (chunk, offset) => chunk.copy(raw, offset));
+    return await verifyProofreadSource(input, raw, {
+      signal, maxBytes: INPUT_HANDLE_LIMITS.fileBytes,
+      sha256: (bytes) => createHash("sha256").update(bytes).digest("hex"),
+    });
+  } catch {
+    throwIfAborted(signal);
+    throw new LocalCliError("cli_input_invalid", "Unable to verify the proofreading source.");
   }
-  if (value.schema !== "docwen.proofread_report.v2") throw invalidResponse("proofread report schema");
-  const source = asObject(value.source);
-  if (
-    Object.keys(source).length !== 3
-    || source.content_sha256 !== expectedSourceSha256
-    || source.encoding !== "utf-8"
-    || source.decode_errors !== "replace"
-  ) {
-    throw invalidResponse("proofread report source");
-  }
-  const location = asObject(value.location_contract);
-  if (
-    location.id !== "docwen.proofread-text-range"
-    || location.version !== 1
-    || location.coordinate_system !== "unicode_code_point"
-    || location.offset_base !== 0
-    || location.line_base !== 0
-    || location.column_base !== 0
-    || location.range_end !== "exclusive"
-  ) {
-    throw invalidResponse("proofread report location_contract");
-  }
-  const checks = asObject(value.checks_enabled);
-  const checkKeys = ["symbol_pairing", "symbol_correction", "typos_rule", "sensitive_word"];
-  if (
-    Object.keys(checks).length !== checkKeys.length
-    || checkKeys.some((key) => typeof checks[key] !== "boolean")
-  ) {
-    throw invalidResponse("proofread report checks_enabled");
-  }
-  const summary = asObject(value.summary);
-  if (Object.values(summary).some((count) => !Number.isSafeInteger(count) || (count as number) < 1)) {
-    throw invalidResponse("proofread report summary");
-  }
-  const rawIssues = objectArray(value.issues, "proofread report issues");
-  return {
-    file: requiredStringValue(value.file, "proofread report file"),
-    issues: rawIssues.map(parseProofreadIssue),
-    warnings: [],
-  };
-}
-
-function parseProofreadIssue(item: JsonObject): ProofreadIssue {
-  const allowedKeys = new Set([
-    "range",
-    "matched_text",
-    "error_text",
-    "suggestion",
-    "error_type",
-    "source",
-    "rule_key",
-    "fix",
-  ]);
-  if (Object.keys(item).some((key) => !allowedKeys.has(key))) throw invalidResponse("proofread issue fields");
-  const range = asObject(item.range);
-  if (Object.keys(range).length !== 2 || !("start" in range) || !("end" in range)) {
-    throw invalidResponse("proofread issue range");
-  }
-  const start = parseProofreadPosition(range.start, "proofread issue range.start");
-  const end = parseProofreadPosition(range.end, "proofread issue range.end");
-  if (
-    end.offset <= start.offset
-    || end.line < start.line
-    || (end.line === start.line && end.column <= start.column)
-  ) {
-    throw invalidResponse("proofread issue range");
-  }
-  const matchedText = requiredStringValue(item.matched_text, "proofread issue matched_text");
-  const errorText = requiredTextValue(item.error_text, "proofread issue error_text");
-  if (errorText !== matchedText) throw invalidResponse("proofread issue error_text");
-  const issue: ProofreadIssue = {
-    range: { start, end },
-    matched_text: matchedText,
-    error_text: errorText,
-    suggestion: requiredTextValue(item.suggestion, "proofread issue suggestion"),
-    error_type: requiredTextValue(item.error_type, "proofread issue error_type"),
-    source: requiredStringValue(item.source, "proofread issue source"),
-    rule_key: requiredStringValue(item.rule_key, "proofread issue rule_key"),
-  };
-  if (item.fix !== undefined) {
-    const fix = asObject(item.fix);
-    if (
-      Object.keys(fix).some((key) => !["kind", "replacement", "applicable"].includes(key))
-      || fix.kind !== "replace_text"
-      || fix.applicable !== true
-    ) {
-      throw invalidResponse("proofread issue fix");
-    }
-    issue.fix = {
-      kind: "replace_text",
-      replacement: requiredTextValue(fix.replacement, "proofread issue fix.replacement"),
-      applicable: true,
-    };
-  }
-  return issue;
-}
-
-function parseProofreadPosition(value: unknown, field: string): ProofreadPosition {
-  const position = asObject(value);
-  if (
-    Object.keys(position).length !== 3
-    || Object.keys(position).some((key) => !["offset", "line", "column"].includes(key))
-  ) {
-    throw invalidResponse(field);
-  }
-  return {
-    offset: requiredInteger(position.offset, `${field}.offset`),
-    line: requiredInteger(position.line, `${field}.line`),
-    column: requiredInteger(position.column, `${field}.column`),
-  };
 }
 
 function normalizeCapability(item: JsonObject): MachineCapability {
@@ -1059,10 +952,10 @@ function normalizeCapability(item: JsonObject): MachineCapability {
   };
 }
 
-async function readValidatedArtifactText(
+async function readValidatedArtifact(
   artifact: ValidatedBundleArtifact,
   signal?: AbortSignal,
-): Promise<string> {
+): Promise<Buffer> {
   try {
     throwIfAborted(signal);
     // The caller caps the declared size before allocating. Verification also checks every chunk.
@@ -1070,7 +963,7 @@ async function readValidatedArtifactText(
     await verifyArtifactIdentity(artifact, artifact.absolutePath, true, signal, (chunk, offset) => {
       chunk.copy(bytes, offset);
     });
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+    return bytes;
   } catch (error) {
     throwIfAborted(signal);
     if (error instanceof LocalCliError && error.code === "cli_integrity_error") throw error;
@@ -1112,11 +1005,6 @@ function requiredStringValue(value: unknown, field: string): string {
   const text = stringValue(value);
   if (!text) throw invalidResponse(field);
   return text;
-}
-
-function requiredTextValue(value: unknown, field: string): string {
-  if (typeof value !== "string") throw invalidResponse(field);
-  return value;
 }
 
 function requiredInteger(value: unknown, field: string): number {

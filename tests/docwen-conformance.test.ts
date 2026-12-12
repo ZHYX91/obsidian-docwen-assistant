@@ -7,8 +7,8 @@ import * as path from "node:path";
 import { Ajv2020 } from "ajv/dist/2020.js";
 import { afterEach, describe, expect, it } from "vitest";
 
-import { validateArtifactBundle } from "../src/docwen/machine-client";
-import { MachineFrameDecoder, type JsonObject } from "../src/docwen/machine-framing";
+import { validateArtifactBundle, decode } from "./machine-fixtures";
+import type { JsonObject } from "../src/docwen/machine-client";
 
 type Fixture = { path: string; schema: string; document_type: string; expect: string; error_code?: string };
 type Schema = { name: string; id: string; path: string };
@@ -39,7 +39,7 @@ describe("pinned DocWen normative contract snapshot", () => {
     };
     (parts[section] as JsonObject).consumer_private_field = true;
     await expect(validateArtifactBundle(bundle, path.join(contractRoot, "unavailable-staging"), bundle.task_id as string, (bundle.producer as JsonObject).product_version as string))
-      .rejects.toMatchObject({ code: expect.stringMatching(/protocol_error$/u) });
+      .rejects.toMatchObject({ code: "cli_integrity_error" });
   });
 
   it.each(fixtures.filter((fixture) => fixture.document_type === "bundle"
@@ -101,16 +101,11 @@ describe("pinned DocWen normative contract snapshot", () => {
     expect(valid).toBe(fixture.expect !== "invalid_schema");
   });
 
-  it.each(fixtures.filter((fixture) => fixture.document_type === "framing"))("$path: actual frame decoder", (fixture) => {
+  it.each(fixtures.filter((fixture) => fixture.document_type === "framing"))("$path: actual frame decoder", async (fixture) => {
     const data = fixture.data as { chunks: string[]; expected_messages?: JsonObject[] };
-    const decode = (): JsonObject[] => {
-      const decoder = new MachineFrameDecoder();
-      const result = data.chunks.flatMap((chunk) => decoder.feed(Buffer.from(chunk, "utf8")));
-      decoder.finish();
-      return result;
-    };
-    if (fixture.expect === "valid") expect(decode()).toEqual(data.expected_messages);
-    else expect(decode).toThrow();
+    const result = decode(data.chunks.map((chunk) => Buffer.from(chunk, "utf8")));
+    if (fixture.expect === "valid") await expect(result).resolves.toEqual(data.expected_messages);
+    else await expect(result).rejects.toThrow();
   });
 
   it.each(fixtures.filter((fixture) => fixture.document_type === "bundle"))("$path: actual bundle validator", async (fixture) => {

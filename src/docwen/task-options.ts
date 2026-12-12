@@ -1,7 +1,7 @@
 import type { ConvertRequest, ProofreadCheck } from "./client";
 import { LocalCliError } from "./errors";
 import { CONVERSION_MEDIA_TYPES } from "./formats";
-import { isJsonObject, type JsonObject } from "./machine-framing";
+import { isJsonObject, type JsonObject } from "./machine-client";
 
 export function buildConversionMachineOptions(request: ConvertRequest, inputMediaType: string): JsonObject {
   const options: JsonObject = {};

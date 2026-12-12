@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import packageJson from "../package.json";
 import { EventEmitter } from "node:events";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdtempSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import * as path from "node:path";
@@ -9,7 +9,8 @@ import { PassThrough } from "node:stream";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { encodeMachineFrame, MachineFrameDecoder, type JsonObject } from "../src/docwen/machine-framing";
+import { encodeMachineFrame, capability, methods, plan, validateArtifactBundle } from "./machine-fixtures";
+import { parseJsonObject } from "@zhyx91/docwen-machine-client";
 import { DocWenProcessCoordinator } from "../src/docwen/process-coordinator";
 
 const { spawnMock, serverState } = vi.hoisted(() => ({
@@ -20,6 +21,9 @@ const { spawnMock, serverState } = vi.hoisted(() => ({
     corruptHash: false,
     floodHealth: false,
     holdHealth: false,
+    holdCatalog: false,
+    beforePlanReply: undefined as (() => void) | undefined,
+    needsConfirmation: false,
     holdTask: false,
     ignoreCancellation: false,
     serverName: "DocWen",
@@ -57,7 +61,7 @@ import {
   ARTIFACT_BUNDLE_LIMITS,
   DocWenMachineClient,
   type MachineTaskRequest,
-  validateArtifactBundle,
+  type JsonObject,
 } from "../src/docwen/machine-client";
 
 const temporaryRoots: string[] = [];
@@ -119,7 +123,7 @@ function taskRequest(root: string, input: string, bytes: Buffer): MachineTaskReq
       size_bytes: bytes.length,
       sha256: createHash("sha256").update(bytes).digest("hex"),
     }],
-    output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+    output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
     options: {},
   };
 }
@@ -131,14 +135,13 @@ class FakeChild extends EventEmitter {
   killed = false;
   exitCode: number | null = null;
   signalCode: string | null = null;
-  private readonly decoder = new MachineFrameDecoder();
   private taskPlan: JsonObject | null = null;
 
   constructor(closeDelayMs = 0, closeCode = 0, managedReady = true) {
     super();
     if (process.platform === "win32" && managedReady) queueMicrotask(() => this.stderr.write("DOCWEN_PROCESS_OWNER_READY:1\n"));
     this.stdin.on("data", (chunk: Buffer) => {
-      for (const message of this.decoder.feed(Buffer.from(chunk))) this.handle(message);
+      this.handle(parseJsonObject(chunk.subarray(chunk.indexOf("\r\n\r\n") + 4)));
     });
     this.stdin.on("finish", () => {
       if (closeDelayMs > 0) setTimeout(() => this.emit("close", closeCode), closeDelayMs);
@@ -148,6 +151,8 @@ class FakeChild extends EventEmitter {
 
   override emit(event: string | symbol, ...args: unknown[]): boolean {
     if (event === "close") {
+      this.stderr.end();
+      this.stdout.end();
       this.exitCode = typeof args[0] === "number" ? args[0] : null;
       super.emit("exit", this.exitCode, this.signalCode);
     }
@@ -181,7 +186,7 @@ class FakeChild extends EventEmitter {
         protocol: { name: "docwen.machine", major: serverState.protocolMajor, minor: serverState.protocolMinor },
         server: { name: serverState.serverName, version: serverState.serverVersion },
         artifact_bundle_schema: serverState.artifactBundleSchema,
-        methods: [],
+        methods,
         features: { progress: true, cancellation: true },
         max_concurrent_tasks: 1,
       });
@@ -202,10 +207,14 @@ class FakeChild extends EventEmitter {
       this.reply(id, { all_ok: true, checks: [{ id: "config", kind: "config", label: "Config", status: "ok", reason: null }] });
       return;
     }
+    if (message.method === "capability/list" && serverState.holdCatalog) return;
+    if (message.method === "capability/list") return this.reply(id, { capabilities: [capability] });
     if (message.method === "task/plan") {
       this.taskPlan = message.params as JsonObject;
+      serverState.beforePlanReply?.();
       this.reply(id, {
-        plan_id: "plan.1",
+        ...plan,
+        requires_confirmation: serverState.needsConfirmation,
         capability_id: this.taskPlan.capability_id,
         effective_options: {},
         output_shape: { cardinality: "one", artifact_kinds: ["document"], relation_types: [], atomic_bundle: true },
@@ -260,7 +269,7 @@ class FakeChild extends EventEmitter {
       serverState.cancelRequested = true;
       if (!serverState.ignoreCancellation) {
         this.reply(id, { task_id: "task.1", state: "cancellation_requested" });
-        const notifyCancelled = () => this.notify("task/cancelled", { task_id: "task.1", sequence: 1 });
+        const notifyCancelled = () => this.notify("task/cancelled", { task_id: "task.1", sequence: 1, reason: "cancelled", diagnostics: [] });
         if (serverState.cancellationDelayMs > 0) setTimeout(notifyCancelled, serverState.cancellationDelayMs);
         else queueMicrotask(notifyCancelled);
       }
@@ -337,6 +346,9 @@ describe("DocWenMachineClient", () => {
     serverState.floodHealth = false;
     serverState.progressDelivery = "";
     serverState.holdHealth = false;
+    serverState.holdCatalog = false;
+    serverState.beforePlanReply = undefined;
+    serverState.needsConfirmation = false;
     serverState.holdTask = false;
     serverState.ignoreCancellation = false;
     serverState.serverName = "DocWen";
@@ -455,8 +467,7 @@ describe("DocWenMachineClient", () => {
 
     await expect(client.query("health/check", {})).rejects.toMatchObject({
       code: "cli_protocol_error",
-      message: "DocWen Machine Protocol exited with an error.",
-      details: { exitCode: 3, stderr },
+      details: { exitCode: 3, machineCode: "abnormal_exit" },
     });
   });
 
@@ -471,8 +482,38 @@ describe("DocWenMachineClient", () => {
 
     await expect(client.query("health/check", {})).rejects.toMatchObject({
       code: "cli_protocol_error",
-      details: { cause: "docwen_machine_truncated_frame" },
+      details: { machineCode: "frame_length_mismatch" },
     });
+  });
+
+  it.each(["changed", "occupied", "confirmation"])("blocks %s after plan before execution", async (mode) => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    const request = taskRequest(root, input, bytes);
+    serverState.beforePlanReply = () => {
+      if (mode === "changed") writeFileSync(input, "# Edit");
+      if (mode === "occupied") writeFileSync(path.join(request.output.staging_root.path, "unexpected"), "foreign");
+      serverState.needsConfirmation = mode === "confirmation";
+    };
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.runTask(request)).rejects.toMatchObject({
+      code: mode === "occupied" ? "cli_integrity_error" : "cli_input_invalid",
+    });
+    expect(serverState.requests.map(item => item.method)).toEqual(["initialize", "capability/list", "task/plan"]);
+  });
+
+  it("keeps verified output independent of the service file", async () => {
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    const request = taskRequest(root, input, bytes);
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    const { bundle } = await client.runTask(request);
+    writeFileSync(path.join(request.output.staging_root.path, "output.md"), "changed");
+    expect(readFileSync(bundle.artifacts[0].absolutePath, "utf8")).toBe("# output\n");
   });
 
   it("prepares and validates a task in one process without caching the next operation", async () => {
@@ -488,7 +529,7 @@ describe("DocWenMachineClient", () => {
     });
     expect(result.bundle.artifacts[0].sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(spawnMock).toHaveBeenCalledTimes(1);
-    expect(serverState.requests.map((request) => request.method)).toEqual(["initialize", "health/check", "health/check", "task/plan", "task/execute"]);
+    expect(serverState.requests.map((request) => request.method)).toEqual(["initialize", "health/check", "health/check", "capability/list", "task/plan", "task/execute"]);
     await client.query("health/check", {});
     expect(spawnMock).toHaveBeenCalledTimes(2);
   });
@@ -546,7 +587,7 @@ describe("DocWenMachineClient", () => {
     expect(failure).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(failure).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
-      code: "cli_timeout", details: { timeoutMs: 1_000 },
+      code: "cli_timeout", details: expect.objectContaining({ timeoutMs: 1_000 }),
     }));
     await query;
     expect((spawnMock.mock.results[0].value as FakeChild).killed).toBe(true);
@@ -572,7 +613,7 @@ describe("DocWenMachineClient", () => {
     const bytes = Buffer.from("# Input\n");
     writeFileSync(input, bytes);
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
-    await expect(client.runTask(taskRequest(root, input, bytes))).rejects.toMatchObject({ code: "cli_protocol_error" });
+    await expect(client.runTask(taskRequest(root, input, bytes))).rejects.toMatchObject({ code: fault === "unknown_diagnostic_artifact" ? "cli_integrity_error" : "cli_protocol_error" });
   });
 
   it.each([[1, 0], [2, 1]])("rejects incompatible negotiated protocol before querying (%s.%s)", async (major, minor) => {
@@ -585,7 +626,6 @@ describe("DocWenMachineClient", () => {
       details: {
         incompatibility: "machine_protocol",
         sentProtocol: { name: "docwen.machine", major: 2, minor: 0 },
-        receivedProtocol: { name: "docwen.machine", major, minor },
       },
     });
     expect(serverState.requests.map((request) => request.method)).toEqual(["initialize"]);
@@ -596,7 +636,7 @@ describe("DocWenMachineClient", () => {
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
 
     await expect(client.query("health/check", {})).rejects.toMatchObject({
-      code: "rpc.-32602",
+      code: "rpc_error",
       category: "protocol",
     });
   });
@@ -604,7 +644,7 @@ describe("DocWenMachineClient", () => {
   it("preserves the protocol actually sent, received, and supported on handshake rejection", async () => {
     serverState.rejectInitialize = true;
     serverState.initializeErrorData = {
-      code: "incompatible_protocol",
+      code: "incompatible_protocol", phase: "initialize",
       received_protocol: { name: "docwen.machine", major: 1, minor: 0 },
       supported_protocol: { name: "docwen.machine", major: 2, minor: 0 },
       server: { name: "DocWen", version: "0.12.1" },
@@ -678,7 +718,7 @@ describe("DocWenMachineClient", () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
-    expect(serverState.taskAccepted).toBe(true);
+    await vi.waitFor(() => expect(serverState.taskAccepted).toBe(true), { interval: 1 });
     expect(serverState.cancelRequested).toBe(false);
     expect(child.killed).toBe(true);
   });
@@ -955,6 +995,7 @@ describe("DocWenMachineClient", () => {
   it("reports an oversized task plan before writing it to the child", async () => {
     const root = await temporaryRoot();
     const request = taskRequest(root, path.join(root, "input.md"), Buffer.from("# Input"));
+    writeFileSync(request.inputs[0].locator.path, "# Input");
     request.options = { text: "a".repeat(16 * 1024 * 1024) };
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
     await expect(client.runTask(request)).rejects.toMatchObject({
@@ -980,13 +1021,13 @@ describe("DocWenMachineClient", () => {
     expect(child.killed).toBe(true);
   });
 
-  it("bounds queued progress that cannot be coalesced", async () => {
+  it("consumes progress without accumulating a queue", async () => {
     serverState.progressDelivery = "noncoalescing";
     const root = await temporaryRoot();
     const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
-    await expect(client.runTask(taskRequest(root, path.join(root, "input.md"), Buffer.from("# Input"))))
-      .rejects.toMatchObject({ code: "cli_output_limit" });
-    expect((spawnMock.mock.results[0].value as FakeChild).killed).toBe(true);
+    const input = path.join(root, "input.md");
+    writeFileSync(input, "# Input");
+    await expect(client.runTask(taskRequest(root, input, Buffer.from("# Input")))).resolves.toMatchObject({ taskId: "task.1" });
   });
 
   it("requests task cancellation and then settles the owned child", async () => {
@@ -1005,6 +1046,8 @@ describe("DocWenMachineClient", () => {
     controller.abort();
 
     await expect(pending).rejects.toMatchObject({ code: "cli_cancelled" });
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise<void>((resolve) => setImmediate(resolve));
     expect(serverState.cancelRequested).toBe(true);
     expect(child.killed).toBe(true);
   });
@@ -1025,10 +1068,12 @@ describe("DocWenMachineClient", () => {
     const onRejected = vi.fn();
     void client.runTask(taskRequest(root, input, bytes), controller.signal, 1_000).catch(onRejected);
     await vi.advanceTimersByTimeAsync(0);
-    expect(serverState.taskAccepted).toBe(true);
+    await vi.waitFor(() => expect(serverState.taskAccepted).toBe(true), { interval: 1 });
     await vi.advanceTimersByTimeAsync(850);
     controller.abort();
 
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise<void>((resolve) => setImmediate(resolve));
     expect(serverState.cancelRequested).toBe(true);
     await vi.advanceTimersByTimeAsync(150);
     expect(child.killed).toBe(false);
@@ -1054,9 +1099,11 @@ describe("DocWenMachineClient", () => {
     const onRejected = vi.fn();
     void client.runTask(taskRequest(root, input, bytes), controller.signal, 7_000).catch(onRejected);
     await vi.advanceTimersByTimeAsync(0);
-    expect(serverState.taskAccepted).toBe(true);
+    await vi.waitFor(() => expect(serverState.taskAccepted).toBe(true), { interval: 1 });
     controller.abort();
 
+    if (vi.isFakeTimers()) await vi.advanceTimersByTimeAsync(0);
+    else await new Promise<void>((resolve) => setImmediate(resolve));
     expect(serverState.cancelRequested).toBe(true);
     await vi.advanceTimersByTimeAsync(1_999);
     expect(child.killed).toBe(false);
@@ -1081,6 +1128,7 @@ describe("DocWenMachineClient", () => {
   });
 
   it("awaits native close for a background capability projection during shutdown", async () => {
+    serverState.holdCatalog = true;
     const child = new FakeChild();
     const kill = vi.spyOn(child, "kill").mockReturnValue(true);
     spawnMock.mockReturnValueOnce(child);
@@ -1150,6 +1198,7 @@ describe("DocWenMachineClient", () => {
   });
 
   it("reports native cleanup failure after the bounded owner-close wait", async () => {
+    serverState.holdCatalog = true;
     const child = new FakeChild();
     vi.spyOn(child, "kill").mockReturnValue(true);
     spawnMock.mockReturnValueOnce(child);
@@ -1246,7 +1295,7 @@ describe("DocWenMachineClient", () => {
         size_bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       }],
-      output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+      output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
       options: {},
     });
 
@@ -1273,7 +1322,7 @@ describe("DocWenMachineClient", () => {
         size_bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       }],
-      output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+      output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
       options: {},
     })).rejects.toMatchObject({ code: "cli_integrity_error" });
   });
@@ -1298,7 +1347,7 @@ describe("DocWenMachineClient", () => {
         size_bytes: bytes.length,
         sha256: createHash("sha256").update(bytes).digest("hex"),
       }],
-      output: { staging_root: { kind: "local_path", path: root }, staging_policy: "require_empty" },
+      output: { staging_root: { kind: "local_path", path: mkdtempSync(path.join(root, "service-")) }, staging_policy: "require_empty" },
       options: {},
     })).rejects.toMatchObject({ code: "cli_integrity_error" });
   });
@@ -1474,6 +1523,7 @@ describe("DocWenMachineClient", () => {
       bundle([0, 1, 2].map((index) => ({
         ...validArtifact,
         artifact_id: `artifact.${index}`,
+        logical_path: "missing-" + index + ".md",
         locator: `missing-${index}.md`,
         suggested_name: `missing-${index}.md`,
         size_bytes: oneThirdOver,

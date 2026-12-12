@@ -1028,7 +1028,7 @@ describe("DocWenClient Machine semantics", () => {
       await writeFile(reportPath, reportBytes);
       return {
         taskId: "task.1",
-        plan: {},
+        plan: { effective_options: request.options },
         bundle: bundleFor("task.1", reportPath, "application/json", "resource", reportBytes),
         diagnostics: [],
         metrics: {},
@@ -1054,7 +1054,7 @@ describe("DocWenClient Machine semantics", () => {
     });
   });
 
-  it.each(["valid", "cancel", "digest", "encoding"] as const)("authenticates the single consumed report stream (%s)", async mode => {
+  it.each(["valid", "cancel", "digest", "encoding", "enabled"] as const)("authenticates the single consumed report stream (%s)", async mode => {
     const root = await temporaryRoot();
     const input = path.join(root, "note.md");
     await writeFile(input, "");
@@ -1080,11 +1080,11 @@ describe("DocWenClient Machine semantics", () => {
         }
         return stream;
       });
-      return { taskId: "task.1", plan: {}, bundle, diagnostics: [], metrics: {} };
+      return { taskId: "task.1", plan: { effective_options: request.options }, bundle, diagnostics: [], metrics: {} };
     });
     try {
       const client = new DocWenClient(machine(vi.fn().mockResolvedValue(inspection(input)), runTask));
-      const result = client.validate(input, ["symbol"], controller.signal);
+      const result = client.validate(input, mode === "enabled" ? ["symbol"] : ["all"], controller.signal);
       if (mode === "valid") await expect(result).resolves.toMatchObject({ issues: [] });
       else await expect(result).rejects.toMatchObject({ code: mode === "cancel" ? "cli_cancelled" : "cli_integrity_error" });
       expect(reads).toBe(1);
@@ -1126,7 +1126,7 @@ describe("DocWenClient Machine semantics", () => {
       await writeFile(reportPath, reportBytes);
       return {
         taskId: "task.1",
-        plan: {},
+        plan: { effective_options: request.options },
         bundle: bundleFor("task.1", reportPath, "application/json", "resource", reportBytes),
         diagnostics: [],
         metrics: {},
@@ -1134,7 +1134,7 @@ describe("DocWenClient Machine semantics", () => {
     });
     const client = new DocWenClient(machine(query, runTask));
 
-    await expect(client.validate(input, ["symbol"])).rejects.toMatchObject({ code: "cli_invalid_envelope" });
+    await expect(client.validate(input, ["symbol"])).rejects.toMatchObject({ code: "cli_integrity_error" });
   });
 
   it("rejects an oversized proofreading report before reading it into memory", async () => {
@@ -1149,7 +1149,7 @@ describe("DocWenClient Machine semantics", () => {
       reportBundle.artifacts[0]!.size_bytes = PROOFREAD_REPORT_LIMIT_BYTES + 1;
       return {
         taskId: "task.1",
-        plan: {},
+        plan: { effective_options: request.options },
         bundle: reportBundle,
         diagnostics: [],
         metrics: {},
