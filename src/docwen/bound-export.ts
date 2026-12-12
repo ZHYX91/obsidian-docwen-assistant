@@ -7,7 +7,7 @@ import {
 } from "@zhyx91/docwen-machine-client";
 import type { ConvertRequest, TaskInput } from "./client";
 import { LocalCliError } from "./errors";
-import type { DocWenMachineClient, MachineTaskCompleted, MachineTaskRequest } from "./machine-client";
+import { supportedCatalog, type DocWenMachineClient, type MachineTaskCompleted, type MachineTaskRequest } from "./machine-client";
 import { MachineStage } from "./machine-stage";
 import { preferredArtifact, verifyArtifactIdentity } from "./output-integrity";
 import { buildConversionMachineOptions } from "./task-options";
@@ -44,7 +44,7 @@ export async function runBoundExport(
   const second = new MachineStage(await mkdtemp(path.join(path.dirname(root), "export-")));
   try {
     return await machine.runMarkdownExport(async (session, active, lengths) => {
-      const { capabilities } = await session.query("capability/list", {});
+      const capabilities = await supportedCatalog(session);
       const analyze = capabilities.find(item => item.capability_id === ANALYZE);
       const convert = capabilities.find(item => item.capability_id === EXPORT);
       if (!analyze || !convert || analyze.availability === "unavailable" || convert.availability === "unavailable") incompatible();

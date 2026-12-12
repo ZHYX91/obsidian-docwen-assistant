@@ -55,7 +55,13 @@ async function scenario(mode = "ok", note?: string) {
       server: { name: "DocWen", version: "1.0.0" }, artifact_bundle_schema: "docwen.artifact_bundle.v3",
       methods, features: { progress: true, cancellation: true }, max_concurrent_tasks: 1,
     });
-    if (method === "capability/list") return reply(mode === "missing" ? { ...catalog.result, capabilities: catalog.result.capabilities.slice(0, 1) } : catalog.result);
+    if (method === "capability/list") {
+      const result = structuredClone(catalog.result);
+      if (mode === "missing") result.capabilities.pop();
+      if (mode === "unsupported-default") Object.assign(result.capabilities[1].options_schema.properties.locale, { default: "zh_CN" });
+      if (mode === "unsupported-relations") Object.assign(result.capabilities[0].output_shape, { relation_payloads: ["page_resource"] });
+      return reply(result);
+    }
     if (method === "task/plan") plans.push(params as unknown as MachineTaskRequest);
     const current = plans.at(-1)!;
     if (mode === "fence") {
@@ -135,7 +141,14 @@ it("binds identical tokens to distinct note-local resources within one 2.1 sessi
   expect(test.review).toHaveBeenCalledTimes(1);
 });
 
-it.each(["old", "missing"])("requires an upgrade before binding for %s capabilities", async mode => {
+it("rejects a malformed 2.1 analysis relation before planning or looking up any attachment", async () => {
+  const test = await scenario("unsupported-relations");
+  await expect(test.run()).rejects.toMatchObject({ code: "cli_protocol_error", details: { phase: "capability/list" } });
+  expect(test.plans).toHaveLength(0);
+  expect(test.fixture.readBinary).not.toHaveBeenCalled();
+});
+
+it.each(["old", "missing", "unsupported-default"])("requires an upgrade before binding for %s capabilities", async mode => {
   const test = await scenario(mode);
   await expect(test.run()).rejects.toMatchObject({ code: "cli_incompatible_version", details: { sentProtocol: { minor: 1 } } });
   expect(test.plans).toHaveLength(0);

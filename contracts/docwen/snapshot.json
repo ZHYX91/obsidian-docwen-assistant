@@ -1,7 +1,7 @@
 {
   "schema": "docwen.consumer_contract_snapshot.v1",
   "source_repository": "https://github.com/ZHYX91/DocWen",
-  "source_commit": "38c0bce77b79b30778345a90d0c0d5545f3acd4f",
+  "source_commit": "43c6d74c37f3837b9b32985122092e58cc159b6b",
   "normalization": "Markdown resource request and binding fixtures and non-JSON files: original Git blob bytes. Other JSON: UTF-8, two-space indentation, one LF, data unchanged.",
   "license": "AGPL-3.0-or-later (vendored test data only; see LICENSE)",
   "files": [

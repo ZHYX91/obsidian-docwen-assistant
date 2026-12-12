@@ -11,6 +11,8 @@ translation_status: source
 
 内容操作使用随插件打包的 `@zhyx91/docwen-machine-client`。构建通过相对路径和锁文件摘要读取仓库内的归档，许可随主脚本分发。每项任务在同一会话取得能力、制定计划并执行。执行前插件复核输入和空目录，遇到预期之外的确认要求时停止。绑定导出的 Word 计划一律由用户确认。公共客户端校验协议、产物图和校对报告，插件管理进程树，将产物流式复制到独立私有目录并在交付前复核。校对报告须匹配源快照、实际检查项和原文位置。
 
+[客户端归档记录](../vendor/README.md)列出开发包来源、摘要和发布前的替换要求。插件在展示操作前和实际制定计划的会话中分别使用 `supportsCapability` 检查完整能力声明。输入槽位未知、默认值不受支持或输出关系载荷不符合约定的操作不会获准执行。其他受支持的操作仍可使用。
+
 `src/main.ts` 只负责插件组合与生命周期。`src/actions/` 编排用户操作，`src/docwen/` 拥有路径、Machine 协议与 Artifact Bundle 边界，`src/host/` 封装 Obsidian、Electron 与文件系统，`src/runtime/` 管理并发与释放。顶部页签设置界面使用一个共享页面模型，且不依赖兄弟仓库。本地化使用一个共享模型。`linux-native-owner.ts` 选择绑定架构的静态原生 lifetime owner，Linux 不再回退到 JavaScript 进程组／procfs 清理；`declared-markdown-snapshot.ts` 负责声明式图片与导航输入，`vault-read-snapshot.ts` 负责源捕获与发布检查。Assistant 不生成 resolved-document 或 Number Suite interop 快照。
 
 `src/host/assistant-sidebar.ts` 是打开或聚焦侧栏的唯一宿主入口，按发起窗口合并尚未完成的同源打开请求，只复用该窗口的侧栏，使用 Obsidian 的正式 deferred-leaf 恢复接口，并在视图关闭或插件卸载后拒绝旧请求。独立窗口没有现有助手面板时，使用公开的 `createLeafBySplit` 接口在同窗口创建面板。迟到的清理只作用于本次运行时创建且生命周期仍有效的视图，不能关闭重载后替换的视图。`src/assistant-view.ts` 在同一页中渲染上方操作区和下方当前笔记校对区；视图类型保持 `docwen-proofread-view`，旧的 activeTab 布局字段只在读取边界忽略。打开侧栏不分配校对任务 lease；显示可用导出格式可以复用导航预检查或按需进行能力发现。`ProofreadActions` 显式指定文件时，侧栏入口先在发起窗口选中或打开目标文件并显示同窗口助手，再开始校对；任务完成不重新选择文件或抢回焦点。GUI 按钮继续委托 `GuiActions`。`src/host/assistant-note-context.ts` 从侧栏所属宿主容器取得最近文件 leaf，并重新验证 FileView、TFile 和 Vault 注册身份；侧栏焦点保留来源，另一窗口的活跃文件不改变本窗口对象。

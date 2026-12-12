@@ -22,6 +22,7 @@ const { spawnMock, serverState } = vi.hoisted(() => ({
     floodHealth: false,
     holdHealth: false,
     holdCatalog: false,
+    extraCapabilities: [] as JsonObject[],
     beforePlanReply: undefined as (() => void) | undefined,
     needsConfirmation: false,
     holdTask: false,
@@ -208,7 +209,7 @@ class FakeChild extends EventEmitter {
       return;
     }
     if (message.method === "capability/list" && serverState.holdCatalog) return;
-    if (message.method === "capability/list") return this.reply(id, { capabilities: [capability] });
+    if (message.method === "capability/list") return this.reply(id, { capabilities: [capability, ...serverState.extraCapabilities] });
     if (message.method === "task/plan") {
       this.taskPlan = message.params as JsonObject;
       serverState.beforePlanReply?.();
@@ -347,6 +348,7 @@ describe("DocWenMachineClient", () => {
     serverState.progressDelivery = "";
     serverState.holdHealth = false;
     serverState.holdCatalog = false;
+    serverState.extraCapabilities = [];
     serverState.beforePlanReply = undefined;
     serverState.needsConfirmation = false;
     serverState.holdTask = false;
@@ -364,6 +366,23 @@ describe("DocWenMachineClient", () => {
     serverState.requests = [];
     serverState.notificationFault = "";
     spawnMock.mockImplementation(() => new FakeChild());
+  });
+
+  it("hides unsupported relation payloads without losing usable sibling routes", async () => {
+    serverState.extraCapabilities.push({
+      ...capability, capability_id: "convert.markdown.to_xlsx", operation: "convert",
+      output_shape: { ...capability.output_shape, relation_payloads: ["page_resource"] },
+    });
+    const client = new DocWenMachineClient(() => "C:\\DocWen\\DocWenCLI.exe", () => "en_US");
+    await expect(client.query("capability/list", {})).resolves.toEqual({ capabilities: [capability] });
+    const root = await temporaryRoot();
+    const input = path.join(root, "input.md");
+    const bytes = Buffer.from("# Test");
+    writeFileSync(input, bytes);
+    await expect(client.runTask({
+      ...taskRequest(root, input, bytes), capability_id: "convert.markdown.to_xlsx",
+    })).rejects.toMatchObject({ code: "cli_capability_unavailable" });
+    expect(serverState.requests.map(item => item.method)).toEqual(["initialize", "capability/list", "initialize", "capability/list"]);
   });
 
   it("drains the owner when cancellation occurs synchronously during process creation", async () => {

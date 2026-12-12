@@ -21,7 +21,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
-import { MAX_MESSAGE_BYTES, MachineError, withMachine, type Capability, type InputHandle,
+import { MAX_MESSAGE_BYTES, MachineError, supportsCapability, withMachine, type Capability, type InputHandle,
   type JsonObject as WireObject, type Params, type ReadMethod, type Session } from "@zhyx91/docwen-machine-client";
 import { clearTimeout as cancelTimeout, setTimeout as scheduleTimeout } from "node:timers";
 import packageJson from "../../package.json";
@@ -141,6 +141,17 @@ export type MachineTaskCompleted = {
 
 export type MachineShutdownStatus = "settled" | "cleanup_failed" | "deadline_exceeded";
 
+/** Filter before projection drops wire-only fields. Recheck in the actual planning session. */
+export async function supportedCatalog(session: Session, params: Params<"capability/list"> = {}): Promise<Capability[]> {
+  return (await session.query("capability/list", params)).capabilities.filter(supportsCapability);
+}
+
+async function readSession(session: Session, method: ReadMethod, params: JsonObject): Promise<JsonObject> {
+  return method === "capability/list"
+    ? { capabilities: await supportedCatalog(session, params as Params<"capability/list">) }
+    : session.query(method, params as Params<ReadMethod>);
+}
+
 export class DocWenMachineClient {
   private readonly pendingRequests = new Set<Promise<void>>();
   private disposed = false;
@@ -159,7 +170,7 @@ export class DocWenMachineClient {
   }
 
   query(method: ReadMethod, params: JsonObject, signal?: AbortSignal, timeoutMs = DEFAULT_QUERY_TIMEOUT_MS): Promise<JsonObject> {
-    return this.withSession(signal, timeoutMs, (session) => session.query(method, params as Params<ReadMethod>));
+    return this.withSession(signal, timeoutMs, (session) => readSession(session, method, params));
   }
 
   queryWithProductVersion(
@@ -169,7 +180,7 @@ export class DocWenMachineClient {
     timeoutMs = DEFAULT_QUERY_TIMEOUT_MS,
   ): Promise<{ result: JsonObject; productVersion: string }> {
     return this.withSession(signal, timeoutMs, async (session) => ({
-      result: await session.query(method, params as Params<ReadMethod>),
+      result: await readSession(session, method, params),
       productVersion: session.server.version,
     }));
   }
@@ -184,14 +195,14 @@ export class DocWenMachineClient {
       let catalog: readonly Capability[] | undefined;
       const query: MachineQuery = async (method, params) => {
         if (method === "capability/list") {
-          catalog = (await session.query(method, {})).capabilities;
+          catalog = await supportedCatalog(session, params as Params<"capability/list">);
           return { capabilities: catalog };
         }
         return session.query(method, params as Params<ReadMethod>);
       };
       const request = typeof requestOrPrepare === "function" ? await requestOrPrepare(query) : requestOrPrepare;
       active.throwIfAborted();
-      catalog ??= (await session.query("capability/list", {})).capabilities;
+      catalog ??= await supportedCatalog(session);
       const capability = catalog.find((item) => item.capability_id === request.capability_id);
       if (!capability || capability.availability === "unavailable") {
         throw new LocalCliError("cli_capability_unavailable", "Requested DocWen capability is unavailable.");
