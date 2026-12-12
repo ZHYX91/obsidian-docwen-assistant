@@ -13,6 +13,7 @@ import { decodeFrames } from "@zhyx91/docwen-machine-client";
 import { PassThrough } from "node:stream";
 import { capability, decode, methods, plan } from "./machine-fixtures";
 import { isJsonObject } from "../src/docwen/machine-client";
+import { MachineOwner } from "../src/docwen/machine-owner";
 import * as nativeOwner from "../src/docwen/linux-native-owner";
 import {
   checkLinuxNativePrerequisites,
@@ -337,6 +338,18 @@ async function runNativeCase(mode: Mode): Promise<void> {
 
 describe.skipIf(process.platform !== "linux" || !["x64", "arm64"].includes(process.arch))("real Linux native Machine ownership", () => {
   beforeAll(checkLinuxNativePrerequisites, 10000);
+
+  it("cancels before READY without starting the executable and waits for DONE and child close", async () => {
+    for (let i = 0; i < 5; i++) {
+      const controller = new AbortController();
+      const owner = MachineOwner.create("/bin/false", () => {}, controller.signal);
+      controller.abort();
+      await owner.terminate();
+      await expect(owner.ready).rejects.toMatchObject({ code: "cli_spawn_failed" });
+      await expect(owner.confirmStopped(AbortSignal.timeout(2000))).resolves.toBe(true);
+      await expect(owner.exit).resolves.toEqual({ code: 125, signal: null });
+    }
+  });
 
   it.each(["normal", "abort", "dispose", "epipe", "task-epipe", "cancel-epipe", "owner-failure"] as const)(
     "reaps a pre-existing setsid heartbeat and preserves a sentinel during %s",

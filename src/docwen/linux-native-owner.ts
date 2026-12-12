@@ -37,6 +37,7 @@ export function linuxOwnerPayload(arch: string = process.arch): Buffer {
 
 export type LinuxOwner = Readonly<{
   kind: "linux-supervisor";
+  ready: Promise<void>;
   completion: Promise<void>;
   stop: () => void;
   diagnostics?: Record<string, string>;
@@ -119,6 +120,13 @@ export function spawnLinuxOwnedMachine(
     throw error;
   }
   const control = child.stdio[3] as Duplex;
+  let acceptStart!: () => void;
+  let rejectStart!: (error: Error) => void;
+  const started = new Promise<void>((resolve, reject) => {
+    acceptStart = resolve;
+    rejectStart = reject;
+  });
+  void started.catch(() => undefined);
   let resolveCompletion!: () => void;
   let rejectCompletion!: (error: Error) => void;
   const completion = new Promise<void>((resolve, reject) => {
@@ -130,16 +138,19 @@ export function spawnLinuxOwnedMachine(
     done = false,
     stopping = false,
     failed = false;
+  let ownerStatus = "awaiting_ready";
   let pending = "";
   let startupError = false;
   const stop = (): void => {
     if (stopping || done) return;
     stopping = true;
+    rejectStart(new Error("Linux owner startup stopped."));
     if (!control.destroyed && !control.writableEnded) control.end();
   };
-  const fail = (message: string, emit = true): void => {
+  const fail = (message: string, status: string, emit = true): void => {
     if (failed || done) return;
     failed = true;
+    ownerStatus = status;
     const error = new Error(message);
     // A control failure can precede READY. Record image cleanup before handing
     // off the error; notification deduplication must not defer this until close.
@@ -164,7 +175,7 @@ export function spawnLinuxOwnedMachine(
     if (failed || done) return;
     pending += bytes.toString("ascii");
     if (pending.length > 256) {
-      fail("Linux owner status exceeded its limit.");
+      fail("Linux owner status exceeded its limit.", "invalid_status");
       return;
     }
     while (pending.includes("\n") && !failed && !done) {
@@ -173,6 +184,7 @@ export function spawnLinuxOwnedMachine(
       pending = pending.slice(end + 1);
       if (line === "DWO1 READY 0" && !ready) {
         ready = true;
+        ownerStatus = "awaiting_done";
         try {
           cleanImage();
         } catch (cleanup) {
@@ -182,14 +194,20 @@ export function spawnLinuxOwnedMachine(
           stop();
           child.emit("error", error);
         }
-        if (!stopping) control.write("A");
+        if (!stopping) {
+          control.write("A", (error) => {
+            if (error) fail("Linux owner startup acknowledgement failed.", "control_error");
+            else acceptStart();
+          });
+        }
       } else if (/^DWO1 DONE (?:[0-9]|[1-9][0-9]{1,2})$/u.test(line) && ready) {
         const code = Number(line.slice(10));
         if (code > 255) {
-          fail("Linux owner returned an invalid exit result.");
+          fail("Linux owner returned an invalid exit result.", "invalid_status");
           return;
         }
         done = true;
+        ownerStatus = "done";
         resolveCompletion();
       } else if (/^DWO1 ERROR [1-9][0-9]*$/u.test(line) && ready && !startupError) {
         startupError = true;
@@ -197,11 +215,12 @@ export function spawnLinuxOwnedMachine(
         // A launch error and confirmed teardown are independent outcomes.
         child.emit("error", new Error("Linux Machine owner could not start the configured executable."));
       } else {
-        fail("Linux Machine owner cleanup was not confirmed.");
+        const native = /^DWO1 UNCONFIRMED ([134])$/u.exec(line);
+        fail("Linux Machine owner cleanup was not confirmed.", native ? "unconfirmed_" + native[1] : "invalid_status");
       }
     }
   });
-  control.on("error", () => fail("Linux owner control channel failed."));
+  control.on("error", () => fail("Linux owner control channel failed.", "control_error"));
   child.once("error", (error) => {
     if (startupError) return;
     startupError = true;
@@ -210,10 +229,11 @@ export function spawnLinuxOwnedMachine(
     } catch (cleanup) {
       recordImageFailure(error, cleanup);
     }
+    rejectStart(error);
     if (child.pid === undefined && !ready) {
       done = true;
       resolveCompletion();
-    } else fail("Linux owner failed to start or complete.", false);
+    } else fail("Linux owner failed to start or complete.", "child_error", false);
   });
   child.once("close", () => {
     try {
@@ -230,17 +250,18 @@ export function spawnLinuxOwnedMachine(
         }
       }
     }
-    if (!done) fail("Linux owner exited without confirmed cleanup.", false);
+    if (!done) fail("Linux owner exited without confirmed cleanup.", "missing_done", false);
     control.destroy();
   });
   return {
     child,
     ownership: {
       kind: "linux-supervisor",
+      ready: started,
       completion,
       stop,
       get diagnostics() {
-        return imageFailure;
+        return { ownerStatus, ...imageFailure };
       },
     },
   };

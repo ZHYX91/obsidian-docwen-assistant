@@ -3,8 +3,9 @@ import { diagnosticCode, diagnosticDetails } from "../src/actions/diagnostic-det
 
 describe("shareable diagnostic facts", () => {
   it.each(["confirmed", "unconfirmed"])("preserves %s Linux cleanup evidence without owner output", cleanupState => {
-    const facts = { cleanupState, ownershipState: "linux_supervisor", primaryCode: "cli_cancelled" };
+    const facts = { cleanupState, ownershipState: "linux_supervisor", primaryCode: "cli_cancelled", primaryPhase: "ready", ownerStatus: "missing_done" };
     expect(diagnosticDetails({ ...facts, ownerOutput: "/private/path" })).toEqual(facts);
+    expect(diagnosticDetails({ ownershipState: "linux_supervisor", ownerStatus: "secret" })).toEqual({ ownershipState: "linux_supervisor" });
     expect(diagnosticDetails({ cleanupState: "other", ownershipState: "secret" })).toEqual({});
   });
 

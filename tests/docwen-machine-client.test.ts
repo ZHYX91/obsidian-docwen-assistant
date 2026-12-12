@@ -46,7 +46,7 @@ vi.mock("../src/docwen/linux-native-owner", () => ({
   linuxOwnerErrorDetails: () => undefined,
   spawnLinuxOwnedMachine: (binary: string, options: Record<string, unknown>) => {
     const child = spawnMock(binary, ["serve", "--stdio"], { ...options, detached: true, stdio: ["pipe", "pipe", "pipe"] });
-    return { child, ownership: { kind: "linux-supervisor", stop: () => child.kill(),
+    return { child, ownership: { kind: "linux-supervisor", ready: Promise.resolve(), stop: () => child.kill(),
       completion: new Promise<void>((resolve) => child.once("close", () => resolve())) } };
   },
 }));

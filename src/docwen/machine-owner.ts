@@ -64,7 +64,22 @@ export class MachineOwner implements Owner {
     void this.ready.catch(() => undefined);
     void this.exit.catch(() => undefined);
     let started = !!linux;
-    if (started) ready.resolve();
+    if (linux) {
+      // Do not send initialize before the supervisor has cleaned its image and
+      // acknowledged launch. A cancellation before READY must withhold START.
+      const stopStartup = (): void => linux.stop();
+      signal.addEventListener("abort", stopStartup, { once: true });
+      if (signal.aborted) stopStartup();
+      void linux.ready.then(() => {
+        signal.removeEventListener("abort", stopStartup);
+        ready.resolve();
+      }, () => {
+        signal.removeEventListener("abort", stopStartup);
+        ready.reject(new LocalCliError("cli_spawn_failed", "Linux owner did not start.", {
+          ownershipState: "linux_supervisor", ...linux.diagnostics,
+        }));
+      });
+    }
     const fail = (failure: LocalCliError): void => {
       this.failure ??= failure;
       ready.reject(failure);

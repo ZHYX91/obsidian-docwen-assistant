@@ -965,6 +965,7 @@ async function chooseNativeFolder(directory, format, target) {
         systemCode: code(diagnostic.details?.systemCode),
         primaryCode: code(diagnostic.details?.primaryCode), primaryPhase: code(diagnostic.details?.primaryPhase),
         cleanupState: code(diagnostic.details?.cleanupState), ownershipState: code(diagnostic.details?.ownershipState),
+        ownerStatus: code(diagnostic.details?.ownerStatus),
         warnings: Array.isArray(diagnostic.warnings) ? diagnostic.warnings.map(item => code(item?.code)).filter(Boolean) : [],
       };
       throw new Error("DocWen stopped before the " + format + " folder dialog: " + JSON.stringify(summary));

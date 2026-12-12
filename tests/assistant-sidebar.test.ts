@@ -435,6 +435,34 @@ describe("Assistant sidebar layout and exports", () => {
     expect(button(view, "export-retry")).toBeNull();
   });
 
+  it("shares early active-leaf discovery with file-open even when the sidebar leaves immediately", async () => {
+    const fixture = createFixture();
+    let finish!: () => void;
+    const inspect = vi.fn((_path: string, _signal: AbortSignal) => new Promise(resolve => {
+      finish = () => resolve({
+        detectedFormat: "txt", workflowCategory: "markdown", mediaType: "text/plain",
+        decision: "allow", supportedActions: ["inspect"],
+      });
+    }));
+    const capabilities = new DocWenCapabilityService({
+      inspect, runtimeCapabilities: vi.fn().mockResolvedValue({ capabilities: [] }),
+    } as never);
+    const integration = createAssistantExportActions(
+      fixture.app as unknown as App, capabilities, {} as never, {} as never, () => {},
+    );
+    const controller = new AbortController();
+    const early = integration.getExportTargets(file("Plain.txt"), controller.signal, false);
+    const [path, ownerSignal] = inspect.mock.calls[0];
+    const opened = capabilities.preload(path, "if-needed");
+    controller.abort();
+    finish();
+    await expect(early).rejects.toMatchObject({ name: "AbortError" });
+    await opened;
+    expect(ownerSignal.aborted).toBe(false);
+    expect(inspect).toHaveBeenCalledOnce();
+    expect(capabilities.peek(path)).toHaveProperty("inspection");
+  });
+
   it("shows no available formats for a successfully inspected file without matching routes", async () => {
     const fixture = createFixture();
     fixture.current.file = file("Plain.txt");

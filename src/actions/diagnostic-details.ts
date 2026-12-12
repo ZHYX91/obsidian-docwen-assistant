@@ -23,15 +23,19 @@ export function diagnosticDetails(value: unknown, errorCode?: string): Record<st
   }
   if (read("requirement") === "procfs_task_children") details.requirement = "procfs_task_children";
   const incompatibility = read("incompatibility");
-  if (read("phase") === "initialize") details.phase = "initialize";
   for (const key of ["phase", "primaryPhase"]) {
     const phase = read(key);
-    if (["queue", "gui_control", "create_process", "owner_materialize", "owner_verify", "owner_spawn", "owner_runtime"].includes(typeof phase === "string" ? phase : "")) {
+    if (["ready", "initialize", "close", "terminate", "queue", "gui_control", "create_process", "owner_materialize", "owner_verify", "owner_spawn", "owner_runtime"].includes(typeof phase === "string" ? phase : "")) {
       details[key] = phase;
     }
   }
   const ownership = read("ownershipState");
   if (ownership === "windows_job" || ownership === "linux_supervisor") details.ownershipState = ownership;
+  const ownerStatus = read("ownerStatus");
+  if (ownership === "linux_supervisor" && typeof ownerStatus === "string" && [
+    "awaiting_ready", "awaiting_done", "done", "unconfirmed_1", "unconfirmed_3", "unconfirmed_4",
+    "invalid_status", "control_error", "child_error", "missing_done",
+  ].includes(ownerStatus)) details.ownerStatus = ownerStatus;
   if (read("ownerComponent") === "DocWenCLI") details.ownerComponent = "DocWenCLI";
   if (
     incompatibility === "machine_protocol"

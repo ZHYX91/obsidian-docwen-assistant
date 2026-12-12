@@ -22,6 +22,10 @@ export function createAssistantExportActions(
     getExportTargets: async (file, signal, refresh) => {
       const path = resolveAbsoluteFilePath(app.vault, file);
       if (!path) return [];
+      signal.throwIfAborted();
+      // active-leaf-change can precede file-open. Give both events one inspection
+      // so switching leaves releases a preview without killing a second process.
+      if (!refresh) void capabilities.preload(path, "if-needed");
       const capability = await capabilities.previewFile(path, signal, refresh);
       return (["docx", "xlsx", "md"] as const).filter((target) =>
         capabilities.findConversionRoute(capability, target) !== null);
