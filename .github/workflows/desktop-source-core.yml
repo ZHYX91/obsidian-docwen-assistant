@@ -21,5 +21,5 @@ jobs:
   source-core:
     uses: ./.github/workflows/desktop-host-acceptance.yml
     with:
-      source_core_sha: ${{ inputs.source_core_sha || 'f149b696b661765e6f6b03dfc235cefa61352816' }}
+      source_core_sha: ${{ inputs.source_core_sha || 'ad8ffb53ef713c3f43030168833a5837b763eaef' }}
       settings_screenshots: representative
