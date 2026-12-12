@@ -56,6 +56,34 @@ describe("capability-specific conversion options", () => {
     expect(options).not.toHaveProperty("render_dpi");
   });
 
+  it.each([DOCX_MEDIA_TYPE, XLSX_MEDIA_TYPE, "text/html", "application/x-evernote"])(
+    "uses the primary Markdown document for Base64 on %s regardless of OCR", media => {
+      const workbook = media === XLSX_MEDIA_TYPE;
+      const ocr = workbook ? "to_md_enable_ocr" : "recognize_text";
+      const preserve = workbook ? "to_md_keep_images" : "preserve_resources";
+      const supportedOptions = [ocr, preserve, "image_mode", "ocr_placement", "recognize_tables", "table_merge_strategy"];
+      for (const enableOcr of [false, true]) {
+        const settings = { ...DEFAULT_SETTINGS, enableOcr, imageMode: "base64" as const };
+        const projected = buildMarkdownExportOptions(settings);
+        expect(projected.ocrPlacement).toBe("main_md");
+        expect(settings.ocrPlacement).toBe("image_md");
+        const expected = {
+          [ocr]: enableOcr, [preserve]: true, image_mode: "base64", ocr_placement: "main_md", table_merge_strategy: "fill",
+        };
+        for (const ocrPlacement of ["image_md", "main_md", undefined] as const) {
+          const options = buildConversionMachineOptions(request({ ...projected, ocrPlacement, supportedOptions }), media);
+          expect(options).toEqual(expected);
+        }
+      }
+    },
+  );
+
+  it.each(["file", "embed", "omit"] as const)("keeps an explicit placement in %s mode", imageMode => {
+    expect(buildConversionMachineOptions(request({
+      target: "md", imageMode, ocrPlacement: "image_md", supportedOptions: ["image_mode", "ocr_placement"],
+    }), DOCX_MEDIA_TYPE)).toEqual({ image_mode: imageMode, ocr_placement: "image_md" });
+  });
+
   it("keeps the legacy boolean field names only for a route that advertises them", () => {
     const options = buildConversionMachineOptions(request({
       target: "md",

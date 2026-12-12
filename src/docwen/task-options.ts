@@ -1,6 +1,6 @@
 import type { ConvertRequest, ProofreadCheck } from "./client";
 import { LocalCliError } from "./errors";
-import { CONVERSION_MEDIA_TYPES } from "./formats";
+import { CONVERSION_MEDIA_TYPES, effectiveOcrPlacement } from "./formats";
 import { isJsonObject, type JsonObject } from "./machine-client";
 
 export function buildConversionMachineOptions(request: ConvertRequest, inputMediaType: string): JsonObject {
@@ -54,7 +54,7 @@ export function buildConversionMachineOptions(request: ConvertRequest, inputMedi
     ].includes(inputMediaType);
     if (!isFixedLayout || request.imageMode === "file") setOption("image_mode", request.imageMode);
     setOption("image_link_style", request.imageLinkStyle);
-    setOption("ocr_placement", request.ocrPlacement);
+    setOption("ocr_placement", effectiveOcrPlacement(accepts("image_mode") && !isFixedLayout ? request.imageMode : undefined, request.ocrPlacement));
     setOption("table_merge_strategy", request.tableMergeStrategy);
     setOption("render_dpi", request.renderDpi);
   }

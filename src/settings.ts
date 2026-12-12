@@ -2,6 +2,7 @@ import { App, PluginSettingTab, Setting, type SettingDefinition, type SettingDef
 import { t } from "./i18n";
 import { showNotice } from "./host/notices";
 import DocWenPlugin from "./main";
+import { effectiveOcrPlacement } from "./docwen/formats";
 import { setSettingValue } from "./settings-model";
 import {
   getSettingsPages,
@@ -92,6 +93,7 @@ export class SettingTab extends PluginSettingTab {
   override getControlValue(key: string): unknown {
     if (!(key in this.plugin.settings)) return undefined;
     if (key === "docwenConnectionMode") return this.plugin.connectionMode;
+    if (key === "ocrPlacement") return effectiveOcrPlacement(this.plugin.settings.imageMode, this.plugin.settings.ocrPlacement);
     return this.plugin.settings[key as SettingsControlKey];
   }
 
@@ -108,7 +110,7 @@ export class SettingTab extends PluginSettingTab {
       // The currently effective model drives all controls even when writing fails.
       if (this.tabs) {
         if (settingKey === "language") this.display();
-        else if (settingKey === "docwenConnectionMode" || settingKey === "extractImages" || settingKey === "enableOcr") {
+        else if (settingKey === "docwenConnectionMode" || settingKey === "extractImages" || settingKey === "enableOcr" || settingKey === "imageMode") {
           this.tabs.renderActivePage();
         }
       }

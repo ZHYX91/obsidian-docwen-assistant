@@ -665,6 +665,21 @@ describe("settings surface lifecycle", () => {
     expect(internals.pathStatusElements.size).toBe(0);
   });
 
+  it.each([false, true])("displays Base64 placement but preserves the file preference with OCR=%s", async enableOcr => {
+    const { DEFAULT_SETTINGS } = await import("../src/settings-model");
+    const { SettingTab } = await import("../src/settings");
+    const plugin = settingsPlugin({ ...DEFAULT_SETTINGS, enableOcr });
+    const tab = new SettingTab({} as never, plugin as never);
+    const renderActivePage = vi.fn();
+    Object.assign(tab, { tabs: { renderActivePage } });
+    await tab.setControlValue("imageMode", "base64");
+    expect(tab.getControlValue("ocrPlacement")).toBe("main_md");
+    expect(plugin.settings.ocrPlacement).toBe("image_md");
+    await tab.setControlValue("imageMode", "embed");
+    expect(tab.getControlValue("ocrPlacement")).toBe("image_md");
+    expect(renderActivePage).toHaveBeenCalledTimes(2);
+  });
+
   it("does not resurrect a hidden surface after an awaited save", async () => {
     const { DEFAULT_SETTINGS } = await import("../src/settings-model");
     const { SettingTab } = await import("../src/settings");

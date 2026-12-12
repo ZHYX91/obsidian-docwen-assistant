@@ -62,8 +62,13 @@ describe("settings page definitions", () => {
     const controls = collectControls(pages.flatMap((page) => page.items));
     expect(readDisabled(controls.get("imageMode"))).toBe(true);
     expect(readDisabled(controls.get("ocrLanguage"))).toBe(true);
+    expect(readDisabled(controls.get("ocrPlacement"))).toBe(true);
     settings.extractImages = true;
     settings.enableOcr = true;
+    settings.imageMode = "base64";
+    expect(readDisabled(controls.get("ocrPlacement"))).toBe(true);
+    settings.imageMode = "file";
+    expect(readDisabled(controls.get("ocrPlacement"))).toBe(false);
     expect(readDisabled(controls.get("imageMode"))).toBe(false);
     expect(readDisabled(controls.get("ocrLanguage"))).toBe(false);
   });

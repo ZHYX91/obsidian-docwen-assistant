@@ -96,6 +96,14 @@ describe("export summary", () => {
     await expect(review).resolves.toBe(true);
   });
 
+  it.each([false, true])("shows the enforced Base64 placement in the review with OCR=%s", enableOcr => {
+    const rows = buildExportSummary(request({
+      target: "md", imageMode: "base64", ocrPlacement: "image_md", enableOcr,
+      supportedOptions: ["image_mode", "ocr_placement", "recognize_text"],
+    }), "application/vnd.openxmlformats-officedocument.wordprocessingml.document");
+    expect(rows).toContainEqual({ label: t("settingsOcrPlacement"), value: t("settingsOcrPlacementMainMd") });
+  });
+
   it("shows only settings accepted by the actual conversion route", () => {
     const rows = buildExportSummary(request({
       template: `template.docx.${"a".repeat(64)}`, cleanNumbering: "remove", addNumbering: "scheme.not.supported",
