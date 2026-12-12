@@ -31,6 +31,8 @@ After template and destination selection, capture 1–256 Markdown notes in the 
 
 Resolve each occurrence against its own note. Wiki targets require exact cache metadata. An uncached Markdown image can use an unambiguous explicit relative path with no conflicting record. Reject stale definitions, overlapping cache positions, ambiguous decoding and out-of-Vault targets. Resolve all requests before reading any external image. Allow up to 255 unique images totaling 6,000,000 bytes. Each ordered item in `resource_bindings` names a declared image input, an approved `obsidian://open` URI or a literal non-image note embed. Bind the source and the original analysis file digest, even for an empty list. The compact binding limit is 4 MiB. Only the confirmed second plan can create the final DOCX. Recheck sources and resources before execution and publication.
 
+For a template-consumed Wiki navigation in the first note’s YAML, check the verified token range against the host’s frontmatter block. Require one matching property record with the exact spelling and destination. A body occurrence with the same spelling needs its own positioned record. Reject ambiguous properties, conflicting intervals and changes to the property key. No unrequested property authorizes a read.
+
 Re-resolve every occurrence before review, execution and publication. A new destination for the same spelling requires a fresh review even if the previous file still exists. An exact cache entry is insufficient when a distinct interval overlaps it. The review obtains an explicitly selected numbering scheme’s localized name in the open 2.1 session and keeps the scheme ID in the plan.
 
 ## Recovery after cancellation or timeout

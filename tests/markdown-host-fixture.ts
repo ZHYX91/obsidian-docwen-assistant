@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import * as path from "node:path";
 import { tmpdir } from "node:os";
 import { afterEach, vi } from "vitest";
-import { TFile, FileSystemAdapter, type App, type ReferenceCache } from "obsidian";
+import { TFile, FileSystemAdapter, type App, type CachedMetadata, type ReferenceCache } from "obsidian";
 import { sourceSegments, verifyText, type MarkdownAnalysis, type MarkdownResourceRequest } from "@zhyx91/docwen-machine-client";
 import { digest } from "../src/docwen/bound-export";
 import { bindMarkdownResources } from "../src/host/declared-markdown-snapshot";
@@ -22,7 +22,7 @@ export async function host(texts: string[]) {
   const workspace = await mkdtemp(path.join(root, "input-"));
   const controller = new AbortController();
   const registry = new Map<string, TFile>();
-  const caches = new Map<TFile, { links: ReferenceCache[]; embeds: ReferenceCache[] }>();
+  const caches = new Map<TFile, Pick<CachedMetadata, "frontmatterLinks" | "frontmatterPosition"> & { links: ReferenceCache[]; embeds: ReferenceCache[] }>();
   const add = async (name: string, bytes: Buffer = png) => {
     const file = Object.assign(new TFile(), {
       path: name, extension: name.split(".").at(-1)!, stat: { ctime: 1, mtime: 1, size: bytes.length },

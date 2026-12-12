@@ -1,7 +1,7 @@
 import { toUtf16Ranges, type MarkdownAnalysis, type MarkdownBinding, type MarkdownResourceRequest, type VerifiedText } from "@zhyx91/docwen-machine-client";
 import { lstat, realpath, writeFile } from "node:fs/promises";
 import * as path from "node:path";
-import { TFile, type App, type ReferenceCache } from "obsidian";
+import { TFile, type App, type CachedMetadata, type FrontmatterLinkCache, type Reference, type ReferenceCache } from "obsidian";
 import { assertInputCount, normalizeLogicalPath, type TaskInput } from "../docwen/client";
 import { digest } from "../docwen/bound-export";
 import { sourceFormatForExtension } from "../docwen/formats";
@@ -77,22 +77,56 @@ function referenceIndex(records: readonly ReferenceCache[] = []) {
     }
     return low;
   }
-  return (start: number, end: number, mark: string) => {
+  return (start: number, end: number, mark: string, property = false) => {
     const key = String(start) + ":" + end;
     const exact = groups.get(key);
     // Count distinct intervals intersecting [start,end), including enclosing spans.
     const overlaps = before(starts, end) - before(ends, start + 1);
+    if (property) {
+      if (overlaps !== 0) invalid();
+      return undefined;
+    }
     if (conflicts.has(key) || overlaps !== (exact ? 1 : 0)
       || (exact ? exact.original !== mark : originals.has(mark))) invalid();
     return exact;
   };
 }
 
+// Property references have no offsets. Verify the host block against the source
+// once per lookup pass, then accept only Core-requested, unambiguous occurrences.
+function navigationIndex(cache: CachedMetadata | null, text: string, first: boolean) {
+  const body = referenceIndex(cache?.links);
+  const opening = /^\uFEFF?---[ \t]*\r?\n/u.exec(text);
+  if (!opening) return body;
+  const fence = /^---[ \t]*(?:\r?\n|$)/gmu;
+  fence.lastIndex = opening[0].length;
+  const closing = fence.exec(text);
+  if (!closing) return body;
+  const blockEnd = fence.lastIndex;
+  const fenceEnd = closing.index + closing[0].replace(/\r?\n$/u, "").length;
+  const properties = new Map<string, FrontmatterLinkCache | null>();
+  for (const item of cache?.frontmatterLinks ?? []) {
+    properties.set(item.original, properties.has(item.original) ? null : item);
+  }
+  return (start: number, end: number, mark: string) => {
+    if (start >= blockEnd) return body(start, end, mark);
+    const position = cache?.frontmatterPosition;
+    const from = position?.start.offset;
+    const to = position?.end.offset;
+    if (!first || start < opening[0].length || end > closing.index
+      || !(from === 0 || (from === 1 && text.startsWith("\uFEFF")))
+      || (to !== blockEnd && to !== fenceEnd)) invalid();
+    body(start, end, mark, true);
+    const record = properties.get(mark);
+    if (!record?.key) invalid();
+    properties.delete(mark);
+    return record;
+  };
+}
+
 function targetFile(
-  app: App, source: TFile, request: MarkdownResourceRequest, mark: string,
-  start: number, end: number, lookup: ReturnType<typeof referenceIndex>,
+  app: App, source: TFile, request: MarkdownResourceRequest, record: Reference | undefined,
 ): TFile {
-  const record = lookup(start, end, mark);
   const wiki = request.syntax === "wiki";
   const { decoded, ambiguous, pathname } = parseTarget(request.target, wiki);
   const relative = path.posix.join(path.posix.dirname(source.path), decoded);
@@ -195,16 +229,18 @@ export async function bindMarkdownResources(
     })));
     const resolve = () => {
       const cache = app.metadataCache.getFileCache(source);
-      let links: ReturnType<typeof referenceIndex> | undefined;
+      let links: ReturnType<typeof navigationIndex> | undefined;
       let embeds: ReturnType<typeof referenceIndex> | undefined;
       return requests.map((request, n) => {
         const { start, end } = spans[n];
         const navigation = request.kind === "wiki_navigation";
         try {
           const records = navigation
-            ? links ??= referenceIndex(cache?.links)
+            ? links ??= navigationIndex(cache, part.text, index === 0)
             : embeds ??= referenceIndex(cache?.embeds);
-          return targetFile(app, source, request, part.text.slice(start, end), start, end, records);
+          const record = records(start, end, part.text.slice(start, end));
+          const file = targetFile(app, source, request, record);
+          return { file, property: record && "key" in record ? record.key : undefined };
         } catch (error) {
           if (navigation && error instanceof VaultWriteError && error.code === "vault_input_invalid") {
             throw new VaultWriteError("vault_input_invalid", "Wiki navigation cannot be resolved.", {
@@ -217,7 +253,8 @@ export async function bindMarkdownResources(
     };
     const resolved = resolve();
     recheck.push(() => {
-      const changed = resolve().findIndex((file, n) => file !== resolved[n]);
+      const changed = resolve().findIndex(({ file, property }, n) =>
+        file !== resolved[n].file || property !== resolved[n].property);
       if (changed >= 0) {
         throw new VaultWriteError("vault_input_invalid", "Markdown target resolution changed.",
           requests[changed].kind === "wiki_navigation" ? { linkIssue: "metadata" } : { imageIssue: "metadata" });
@@ -225,7 +262,7 @@ export async function bindMarkdownResources(
     });
     for (const [n, request] of requests.entries()) {
       const { id, kind, target } = request;
-      const file = resolved[n];
+      const { file } = resolved[n];
       const registered = logicalPathFor(file.path);
       assertRegistered(app, file, registered);
       targets.set(file, registered);

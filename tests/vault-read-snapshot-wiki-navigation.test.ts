@@ -63,3 +63,67 @@ it.each(["wiki_navigation", "image"])("rejects a changed %s resolution even when
   await expect(snapshot.check(test.controller.signal)).rejects.toMatchObject({ code: "vault_input_invalid", details });
   expect(() => snapshot.assertCurrent()).toThrow();
 });
+
+describe("Core-requested frontmatter Wiki navigation", () => {
+  const token = "[[Go]]";
+  const header = "---\nfield: '[[Go]]'\n---\n";
+  const entry = { key: "field", original: token, link: "Go" };
+  const position = (end: number) => ({
+    start: { line: 0, col: 0, offset: 0 }, end: { line: 2, col: 3, offset: end },
+  });
+  const failure = { code: "vault_input_invalid", details: { linkIssue: "metadata" } };
+
+  it("uses only a unique property link and revalidates before publication", async () => {
+    const test = await host([header]);
+    const cache = test.caches.get(test.files[0])!;
+    cache.frontmatterLinks = [{ ...entry }];
+    cache.frontmatterPosition = position(header.length - 1);
+    test.request(0, token, "Go", "wiki_navigation", "wiki", false);
+    test.resolve.mockReturnValue(await test.add("Go.md"));
+    const result = await test.run();
+    expect(result.items).toEqual([{ id: "r1", href: "obsidian://open?vault=Test%20Vault&file=Go.md" }]);
+    cache.frontmatterLinks[0].key = "moved";
+    await expect(result.check(test.controller.signal)).rejects.toMatchObject(failure);
+    cache.frontmatterLinks = [];
+    expect(result.assertCurrent).toThrow(expect.objectContaining(failure));
+    expect(test.readBinary).not.toHaveBeenCalled();
+  });
+
+  it("separates equal property and body tokens in UTF-16 across combined notes", async () => {
+    const block = "\uFEFF---\r\nfield: '😀 [[Go]]'\r\n---\r\n";
+    const test = await host([block + token, header + token]);
+    const cache = test.caches.get(test.files[0])!;
+    cache.frontmatterLinks = [entry];
+    cache.frontmatterPosition = position(block.length);
+    test.request(0, token, "Go", "wiki_navigation", "wiki", false);
+    test.request(0, token, "Go", "wiki_navigation", "wiki", true, block.length);
+    test.request(1, token, "Go", "wiki_navigation", "wiki", true, header.length);
+    const first = await test.add("note0/Go.md");
+    const second = await test.add("note1/Go.md");
+    test.resolve.mockImplementation((_, from) => from === test.files[0].path ? first : second);
+    const result = await test.run();
+    expect(result.items).toEqual([first, first, second].map((file, i) => ({
+      id: "r" + (i + 1), href: "obsidian://open?vault=Test%20Vault&file=" + encodeURIComponent(file.path),
+    })));
+    expect(test.readBinary).not.toHaveBeenCalled();
+  });
+
+  it.each(["no position", "shifted", "duplicate", "stale", "original", "overlap", "later", "body"])(
+    "blocks %s metadata before resolving a property", async mode => {
+      const index = Number(mode === "later");
+      const test = await host(index ? ["first", header] : [header + token]);
+      const cache = test.caches.get(test.files[index])!;
+      cache.frontmatterLinks = [{ ...entry }];
+      if (mode !== "no position") cache.frontmatterPosition = position(header.length - (mode === "shifted" ? 2 : 1));
+      if (mode === "duplicate") cache.frontmatterLinks.push(entry);
+      if (mode === "stale") cache.frontmatterLinks[0].link = "Old";
+      if (mode === "original") cache.frontmatterLinks[0].original = "[[Go|Old]]";
+      test.request(index, token, "Go", "wiki_navigation", "wiki", mode === "overlap",
+        mode === "body" ? header.length : header.indexOf(token));
+      test.resolve.mockReturnValue(await test.add("Go.md"));
+      await expect(test.run()).rejects.toMatchObject(failure);
+      expect(test.resolve).not.toHaveBeenCalled();
+      expect(test.readBinary).not.toHaveBeenCalled();
+    },
+  );
+});
