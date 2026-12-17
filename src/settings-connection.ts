@@ -8,12 +8,20 @@ import { getDocWenConnectionDisplay, getDocWenPathStatus, type DocWenPathStatus 
 import packageJson from "../package.json";
 import { isSettingsReadOnly } from "./settings-schema-compatibility";
 
-export function connectionDisplay(plugin: DocWenPlugin): DocWenPathStatus[] {
+export function connectionDisplay(plugin: DocWenPlugin, detailed = false): DocWenPathStatus[] {
   const mode = plugin.connectionMode;
   const path = plugin.settings.docwenCliPath;
   const gui = plugin.getGuiConnectionStatus();
   const machine = plugin.getDocWenConnectionStatus();
-  const application = getDocWenConnectionDisplay(mode, path, gui);
+  const describe = (status: typeof gui): DocWenPathStatus => {
+    if (!detailed && status.state === "error" && status.code === "cli_incompatible_version") {
+      const reason = status.details?.incompatibility;
+      if (reason === "machine_protocol") return { state: "error", message: t("settingsProtocolSummary") };
+      if (reason === "artifact_bundle") return { state: "error", message: t("settingsBundleSummary") };
+    }
+    return getDocWenConnectionDisplay(mode, path, status);
+  };
+  const application = describe(gui);
   const openLabel = t("settingsApplicationControl");
   const backgroundLabel = t("settingsBackgroundIntegration");
   // The Store alias always has the same remedy. Other errors can carry different
@@ -22,7 +30,7 @@ export function connectionDisplay(plugin: DocWenPlugin): DocWenPathStatus[] {
     && (gui.code === "cli_alias_not_found" || isDeepStrictEqual(gui.details, machine.details))) {
     return [{ state: application.state, message: `${openLabel} · ${backgroundLabel}: ${application.message}` }];
   }
-  const background = getDocWenConnectionDisplay(mode, path, machine);
+  const background = describe(machine);
   return [
     { state: application.state, message: `${openLabel}: ${application.message}` },
     { state: background.state, message: `${backgroundLabel}: ${background.message}` },
@@ -86,7 +94,7 @@ export function configureConnectionActions(setting: Setting, plugin: DocWenPlugi
       application: statuses[0],
       background: statuses[1],
     };
-    new OperationDetailsModal(plugin.app, connectionDisplay(plugin).map((line) => line.message).join("\n"), JSON.stringify(details, null, 2)).open();
+    new OperationDetailsModal(plugin.app, connectionDisplay(plugin, true).map((line) => line.message).join("\n"), JSON.stringify(details, null, 2)).open();
   }));
   return () => { state.listeners.delete(onChange); };
 }
