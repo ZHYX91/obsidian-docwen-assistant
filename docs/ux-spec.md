@@ -91,3 +91,5 @@ The UI makes the destination visible before a write and refuses to commit if sou
 ## Instruction versus operation state
 
 General scope, Markdown source-format and proofread report boundaries remain short always-visible Setting descriptions. The Word format/preset/numbering guidance is a low-emphasis native details tutorial, collapsed by default, expanded only for the current settings-window session, and reset on hide. The card has a faint theme-accent background and a neutral border in both states. Its chevron and the reading-edge line beside the expanded instructions share the theme accent. The inset narrows with the settings pane. Actual template choices, CLI location/status, connection diagnostics, check actions, save failures and unsupported-format warnings remain visible; they are operational controls, not tutorial content. No persisted setting or process protocol changes.
+
+Name the effect of a setting and explain what changes in the note. Keep searchable terms and literal syntax such as Base64, OCR, DPI intact. Use the same labels in controls, guides and examples across supported languages.

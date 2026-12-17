@@ -109,6 +109,8 @@ export interface Translations {
   settingsConnectionManualReady: string;
   settingsConnectionStoreMissing: string;
   settingsConnectionIncompatible: string;
+  settingsProtocolSummary: string;
+  settingsBundleSummary: string;
   settingsConnectionProtocolMismatch: string;
   settingsConnectionProductMismatch: string;
   settingsConnectionBundleMismatch: string;

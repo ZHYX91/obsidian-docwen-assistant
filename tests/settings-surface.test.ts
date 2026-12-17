@@ -263,11 +263,11 @@ describe("settings surface lifecycle", () => {
     const warning = settings.find((setting) => setting.nameEl.textContent === "Settings are read-only")!;
     expect(warning.settingEl.attributes.get("role")).toBe("alert");
     expect(warning.settingEl.attributes.get("aria-live")).toBe("assertive");
-    expect(warning.descEl.textContent).toContain("unsupported schema 3");
-    expect(warning.descEl.textContent).toContain("supports schema 2");
+    expect(warning.descEl.textContent).toContain("use format version 3");
+    expect(warning.descEl.textContent).toContain("supports version 2");
     expect(warning.descEl.textContent).toContain("was not rewritten");
 
-    expect(settings.filter((setting) => setting.descEl.textContent.includes("unsupported schema 3"))).toEqual([warning]);
+    expect(settings.filter((setting) => setting.descEl.textContent.includes("use format version 3"))).toEqual([warning]);
     expect(buttons.some((button) => button.label === "Retry")).toBe(false);
     expect(buttons.every((button) => button.disabled)).toBe(true);
     expect(dropdowns.every((dropdown) => dropdown.disabled)).toBe(true);
@@ -352,7 +352,7 @@ describe("settings surface lifecycle", () => {
     const names = settings.map((setting) => setting.nameEl.textContent);
     const method = names.indexOf("Connection method");
     expect(method).toBeGreaterThan(-1);
-    expect(names[method + 1]).toBe("Manual installation location");
+    expect(names[method + 1]).toBe("DocWen installation location");
     expect(names[method + 2]).toBe("DocWen connection");
     const check = buttons.findIndex((button) => button.label === "Check");
     expect(buttons[check + 1].label).toBe("Launch DocWen");
@@ -473,6 +473,27 @@ describe("settings surface lifecycle", () => {
     const distinct = connectionDisplay(plugin as never);
     expect(distinct).toHaveLength(2);
     expect(distinct[1].message).toContain("0.10.0");
+  });
+
+  it("keeps protocol and output versions in connection details", async () => {
+    const { DEFAULT_SETTINGS } = await import("../src/settings-model");
+    const { connectionDisplay } = await import("../src/settings-connection");
+    const plugin = settingsPlugin(DEFAULT_SETTINGS);
+    const error = { state: "error", mode: "automatic", code: "cli_incompatible_version" };
+    const protocolFailure = {
+      ...error, details: { incompatibility: "machine_protocol", sentProtocol: { major: 1, minor: 2 } },
+    };
+    plugin.getGuiConnectionStatus.mockReturnValue(protocolFailure);
+    plugin.getDocWenConnectionStatus.mockReturnValue({
+      ...error, details: { incompatibility: "artifact_bundle", expectedArtifactBundleSchema: "docwen.artifact_bundle.v3" },
+    });
+    const summary = connectionDisplay(plugin as never);
+    expect(summary[0].message).toContain("cannot communicate");
+    expect(summary[1].message).toContain("output format");
+    expect(summary.map(line => line.message).join(" ")).not.toMatch(/Machine|artifact_bundle|1\.2/);
+    const details = connectionDisplay(plugin as never, true);
+    expect(details[0].message).toContain("1.2");
+    expect(details[1].message).toContain("docwen.artifact_bundle.v3");
   });
 
   it("restores Check after rejection without an unhandled promise", async () => {
